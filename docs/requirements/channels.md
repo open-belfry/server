@@ -165,6 +165,11 @@ home.
 
 ## Buttons on messages
 
+- **CH-87** [apps] A to-do that is done shows no way to take it over, assign or unassign it. Its
+  screen shows the timeline instead: when it was made, edited, assigned (to whom, by whom),
+  taken and done, each with its date. Reopening it brings the assign rows back. "When a todo
+  is done, it shouldn't show the ability to reassign, instead, just show the timeline (when was
+  it created / edited / assigned / done)" (owner, 2026-11-30, web to-do screen)
 - **CH-90** [all] A message may carry up to 4 buttons; a press is signed by the person; the
   handler answers done or an error a person can read. Buttons the belfry handles show the app's
   own fixed confirmation text. → docs/actions.md
