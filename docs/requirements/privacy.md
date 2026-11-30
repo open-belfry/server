@@ -59,6 +59,11 @@ Prefix `PRIV`. Rules about what never shows, never leaves, never gets fetched. B
   (owner, 2026-11-20) → docs/remote-apps.md
 - **PRIV-36** [server] The relay surface for unknown keys stays minimal: only keys vouched for by
   an existing identity or a new sign-up get on the whitelist. (owner, 2026-11-21)
+- **PRIV-37** [all] Outgoing e-mail carries a 1×1 picture per recipient so the sender sees
+  "opened", unless the sender's read receipts are off. The picture endpoint answers the same for
+  any token, sets no cookie and keeps nothing about who fetched it but the time of the first
+  fetch. Wherever the app explains "opened" it says that mail programs may fetch or block
+  pictures on their own. (owner, 2026-11-30; MSG-83)
 
 ## Admin actions
 

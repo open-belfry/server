@@ -120,6 +120,42 @@ Encryption rules are in encryption.md.
   late authentication the subscription is sent again; "complete" and "absent" only count from
   an answer received after authentication. (lead, 2026-11-19) → iOS SPEC 19.42
 
+## Ticks: sent, delivered, read
+
+- **MSG-80** [apps] Under each of my own messages: the time and ONE mark, no words. Clock = not
+  yet at the belfry; one grey tick = arrived at the belfry; two grey ticks = delivered to at
+  least one other person; two ticks with the first blue = some have read it; two blue ticks =
+  everyone has read it; red ! = failed. The WhatsApp convention, "because that's what people
+  are used to". The same in private conversations, groups, channels and e-mail threads, on web,
+  iPhone and Android. "Don't show the verbal status update for sending. Use the WhatsApp ticks
+  reference." "Full ticks when delivered to at least one person. And only the first tick blue
+  when some have read it. Two blue ticks when all read it." (owner, 2026-11-30) → docs/receipts.md
+- **MSG-81** [apps] Tapping the mark opens the send details: the steps Sent · Arrived at the
+  belfry · Delivered · Read (e-mail: Opened), each with its time. The first step is "Sent",
+  never "Written". No summary sentence: a wait or a failure says why in one short line on the
+  step it concerns. Tries, Try again, Discard and Copy details show only after an error or
+  retries; a clean send shows only the steps. "Tapping on them should show the details."
+  "Remove the text version summary above. Remove the tries below and copy details. Only show
+  those when there has been an error and retries." "Written isn't a clear state. It should be
+  Sent". (owner, 2026-11-30)
+- **MSG-82** [apps] Tries count every attempt, the person's own Try again included; a failed
+  message always names the step that failed and the relay's or the belfry's own words. A
+  message inherited from an older build without a send job is given one or shown as failed
+  with the reason, never left as "Not being sent right now" with 0 tries. (owner, 2026-11-30:
+  "Number of tries is wrong since I tried again at least once.")
+- **MSG-83** [all] E-mail: one tick = the belfry got it; two = delivered (the mail provider
+  accepted it); blue = opened, known from a 1×1 picture the belfry adds to the outgoing mail.
+  "it's fine since the recipient can decide on their own side if they want to allow such
+  tracking pixel." (owner, 2026-11-30) See PRIV-37.
+- **MSG-84** [apps] Read receipts are a setting under Me › Privacy, on by default; off works
+  both ways (I send none, I see no blue, my e-mails carry no picture). People with receipts
+  off are left out of "everyone". (owner, 2026-11-30)
+- **MSG-85** [all] Receipts are "up to" marks (delivered up to, read up to), never one event per
+  message; a group of more than 100 people has none and stops at one tick; agents and reading
+  guests never count; Notes to myself has no delivered or read. (lead, 2026-11-30)
+- **MSG-86** [apps] A receipt in a private conversation or private group travels encrypted like
+  a message there, is never shown, never counted as unread and never pushed. (lead, 2026-11-30)
+
 ## E-mail as messages
 
 - **MSG-70** [all] Mail to username@domain lands in the member's Messages; members answer from the

@@ -149,6 +149,8 @@ invite pages, print views) and the canvas, unless the line says otherwise.
   details for a bug report. No secrets and no message text in those details. "There should be
   a timeout and a proper way to get more info about the reason it failed" (owner, 2026-11-30,
   after an e-mail reply on iPhone failed at once, then hung on retry).
+  Since MSG-80 / MSG-81 the item shows the red ! mark instead of the words "Not sent · Try
+  again · Discard · Why?", and the details open from the mark; the timeout rule stands.
 - **UI-67** [apps] One device row everywhere in an app (Me → Devices, "Who can read this",
   any other list of my devices): the same component, so a fix lands in every list at once.
   The row: an icon, what the device is (phone model or "Chrome on Mac"; else the app's name,
@@ -177,3 +179,7 @@ invite pages, print views) and the canvas, unless the line says otherwise.
 - **UI-69** [apps] A retry of an e-mail the belfry did not confirm publishes the SAME event
   again (same id), never a new one, so the belfry cannot send it twice; Discard on such an
   item warns that it may already have gone out. (lead, 2026-11-30, with UI-66)
+- **UI-70** [apps] In a form with one field, Enter (Return, the keyboard's Go) does what the
+  form's main button does, once the field is valid: on Log in, Enter after a valid e-mail sends
+  the code. "'enter' after entering a valid email should just 'send the code'." (owner,
+  2026-11-30, web Log in)
