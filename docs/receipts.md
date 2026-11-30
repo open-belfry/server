@@ -75,6 +75,10 @@ content: ""
 - "Not picked up yet: the phone may be off or offline" shows on the Delivered step only for a
   person who has written a receipt before (their app sends them) and has not for this message two
   minutes after the belfry took it. Never for someone whose app has sent none.
+- In a group, while nobody has the message yet, the steps read "Delivered · waiting" and "Read"
+  (never "0 of M"). The "Not picked up yet" line then shows on the Delivered step when nobody has
+  the message two minutes after the belfry took it and at least one person still waiting has
+  written a receipt before.
 - No Log, history or activity screen ever lists a receipt (38576, or an 8576 of §3).
 - Activity lines, cards posted by the belfry and other people's messages carry no mark.
 
