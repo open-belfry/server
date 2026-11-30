@@ -58,6 +58,31 @@ The rules:
 - A chosen address wins over a name another channel merely derives. The channel's id and its plain slug keep working for incoming mail, so nothing bounces after a change; an address an admin replaced or took away stops working and is free again.
 - Forwarded copies leave from the chosen address, a shared inbox may answer as it, and nobody can take it as a username.
 
+## Opened
+
+The contract is `docs/receipts.md` §4; the code is `mailopened.py`.
+
+- A member's outgoing e-mail (a gift wrap, a format-3 message, a reply sent as a channel) that
+  has an HTML part leaves as **one copy per recipient**, each over SMTP on its own, each with a
+  1×1 picture `https://belfry.<domain>/o/<token>.gif` just before `</body>` (at the end of the
+  HTML when there is no body tag). Headers, the plain-text part and attachments are the sender's;
+  the HTML part keeps its charset and transfer encoding. Envelope-only (Bcc) recipients get a copy
+  and a token of their own.
+- No picture, and one SMTP send as before, when: the 1301 carries `["receipts", "off"]`; there is
+  no HTML part; the mail is `multipart/signed` or `multipart/encrypted`; the belfry runs on Odoo
+  (the tokens live in the belfry's own register) or has no `CONSOLE_URL`.
+- Still one kind 7679 per e-mail. With copies: `delivered` when the provider took at least one
+  (the addresses it refused, with its words, are in `details`); `failed` or `delayed` only when
+  it took none.
+- Kept 30 days in the register's table `mail_opens`: the sha256 of the token (never the token),
+  the sender's key, the e-mail id, the recipient's address, the letterbox the 7679 was sealed to,
+  when it was made, when it was first opened. Nothing about who fetched the picture.
+- `GET /o/<anything>` answers the same GIF with `Cache-Control: no-store` and no cookie, for a
+  known token or not, and is not rate-limited by the proxy. The first GET of a known token writes
+  the **opened report**, kind 8577, built and sealed like the 7679 (`mail.opened_event`), after
+  the answer has left; a report the relay did not take is tried again by the background round.
+  The service logs only `mail: opened`.
+
 ## Protocol
 
 There is no numbered NIP for e-mail. Belfry follows **Nostr Mail** ([nogringo/nostr-mail](https://github.com/nogringo/nostr-mail)), the convention Nostr mail clients use:
