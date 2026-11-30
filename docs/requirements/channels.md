@@ -104,8 +104,12 @@ home.
 - **CH-60** [all] Per channel: one sheet "Notify me about #x": Everything / When it's for me
   (default) / Nothing, plus "Also e-mail me its announcements". (owner, round 6, 2026-11-18)
   → docs/push.md
-- **CH-61** [apps] The bell in a channel = "Notify me of everything", off by default.
-  (owner, 2026-11-22)
+- **CH-61** [apps] The bell top right of a channel opens the notification sheet of CH-60 (the
+  same one as the Notifications row in the pull-down), where the kind of notification is
+  chosen; it does not toggle anything by itself. The bell is filled when the choice is
+  Everything. "the bell top right should open the drawer to decide the type of notification
+  (same as the notification menu in the pull down)" (owner, 2026-11-30; before: the bell
+  switched "Notify me of everything" on and off).
 - **CH-62** [apps] Ask for notification permission at a moment that explains it (after a first
   hello, or a "Turn on notifications" row), never at launch.
 - **CH-63** [all] A notification carries no message text and no ids the gateway could read; my
@@ -146,9 +150,14 @@ home.
   cannot find the user" (owner, 2026-11-29) → skills/belfry-todos
 - **CH-85** [all] A run of similar activity lines by one author folds into one line that opens
   on a tap: "Leen's agent made 27 to-dos", "Friedger marked 4 to-dos done", join lines the same.
-  Folded from three in a row (lead's number, to confirm); nothing between them but lines of the
-  same kind. "We need to be able to collapse so many of those similar activities and then
-  expand on request" (owner, 2026-11-29). Web and iPhone first; Android: AND-32.
+  Folded from FOUR in a row: "when there is only one two or three no need to batch" (owner,
+  2026-11-30); nothing between them but lines of the same kind. The only control is the caret
+  at the start of the run, which opens and folds it; no "Fold the N lines" button at the
+  bottom ("Just the caret to expand or fold at the beginning of the batch is enough", owner,
+  2026-11-30). An opened run folds again when the channel is left (lead's reading). "We need
+  to be able to collapse so many of those similar activities and then expand on request"
+  (owner, 2026-11-29). Boards approved 2026-11-30 with these two changes. Web and iPhone
+  first; Android: AND-32.
 - **CH-86** [all] Any activity line takes emoji reactions like a message (a to-do made, taken,
   done; someone joined): kind 7 with `e` = the line's own event and `k` = its kind. A folded
   run shows the reactions of its lines together. "if somebody has done a to-do … we should be
@@ -162,3 +171,11 @@ home.
 - **CH-91** [all] The website changes only through a proposal in #website that an admin passes
   (an "Approve and publish" button); a proposal may be scoped to a path and the belfry says
   exactly what would change before approval. → docs/actions.md, skills/belfry-homepage
+- **CH-92** [all] A new inbound e-mail in a group or channel (a shared-inbox thread) is assigned
+  exactly like a to-do: "Assign to me" / "Assign to…" on the thread, "Take it over" /
+  "Reassign…" when someone has it, and on iPhone the same swipe right on its row (Me, then
+  Someone else…, then the people list with Me first). Who has it shows on the row and in the
+  thread header like a to-do's assignee. Wire: the existing inbox label (kind 1985
+  `belfry/inbox`, `l assigned`, `e` = the thread's root, `p` = who has it; latest wins).
+  "Reuse the same assignment mechanism for new inbound emails in a group or channel" (owner,
+  2026-11-30) → docs/mail.md
