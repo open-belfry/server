@@ -29,11 +29,12 @@ Agents and reading guests never count. A person removed from the conversation st
 
 ## 2. Channels, groups, events, proposals (the groups relay, not encrypted)
 
-One replaceable event per person per group, signed by the account:
+One addressable event per person per group, signed by the account. Its own kind, so that builds
+already on phones never fetch it (they fetch every 30078 of a group and list it in the Log):
 
 ```
-kind 30078
-tags: ["d", "belfry:receipt:<group id>"], ["h", "<group id>"],
+kind 38576
+tags: ["d", "<group id>"], ["h", "<group id>"],
       ["delivered", "<unix seconds>"],
       ["read", "<unix seconds>"]            or ["read", "off"]
       ["thread", "<root event id>", "<unix seconds>"]   (0–20, the most recently read threads)
@@ -41,22 +42,28 @@ content: ""
 ```
 
 - `delivered` = `created_at` of the newest event of the group a device of mine has received.
-- `read` = `created_at` of the newest feed event I have seen (the same moment the app clears the
-  channel's unread state).
+- `read` = the value the app writes into its read state for the channel (`c` in `belfry:read`):
+  the `created_at` of the newest kind 9 I have seen, mine included.
 - `thread` = the same for the replies of one thread (kind 1111 under that root).
 - A message M of mine in the feed is delivered to X when X's `delivered` ≥ M.created_at, read by X
   when X's `read` ≥ M.created_at. A thread reply is read by X when X's entry for its root ≥ its
   date; delivered follows `delivered`.
 - A device writes the event when a value moves forward: it first takes the highest values of the
   copy the relay holds (another device of mine may be ahead). Debounce 3 s, at most one write per
-  group per 10 s, at most one group per second, only for groups with events of the last 7 days
-  that are not mine. It rides the outbox like the read state; a failure is silent.
-- Reading: `{kinds:[30078], "#d":["belfry:receipt:<group>"]}` on the groups relay, live while the
+  group per 10 s, at most one group per second, only for groups with messages (kind 9 or 1111) of
+  the last 7 days that are not mine. A receipt is never a reason to write a receipt. It rides the outbox like the read state; a failure is silent.
+- Two devices of mine can race, and the newer copy may then carry a lower value. Readers keep,
+  per author, the highest `delivered`, `read` and thread value ever seen, never only the newest
+  copy; a lower value is not a step back.
+- Someone who has never written a receipt for the group counts as "not delivered, not read":
+  "all read" never comes early. Only `["read","off"]` takes a person out of "everyone".
+- Reading: `{kinds:[38576], "#h":["<group>"]}` on the groups relay, live while the
   channel is on screen or one of my recent messages there is not yet blue.
 - Only events from accounts in the group's member list count.
 - **More than 100 members: no receipts.** Nobody writes the event, and messages there stop at one
   grey tick. (200 people each answering every message is the relay's whole traffic.)
 - Guests write theirs like members. Reading guests (no account yet) write none.
+- No Log, history or activity screen ever lists a receipt (38576, or an 8576 of §3).
 - Activity lines, cards posted by the belfry and other people's messages carry no mark.
 
 ## 3. Private conversations, Notes, private groups
@@ -78,14 +85,22 @@ content: ""
 - "Up to" as in §2: per sender the receipt with the highest values wins; a receipt never moves a
   value back. A receipt is accepted only from a participant, and in format 3 only when its seal
   passes the same device check as a message.
-- Written when a value moves forward, debounce 3 s, at most one per conversation per 10 s.
+- Written when a value moves forward, debounce 3 s, at most one per conversation per 10 s, and
+  never when its values equal the last receipt this device sent there (kept across restarts).
+- A receipt belongs to the conversation whose people are exactly its p tags plus its author; it
+  never creates a conversation, and one whose set matches no conversation I have is dropped.
+- A silent copy (`["silent","1"]` on the outer event) that cannot be opened yet is invisible: no
+  "Opening this message…" placeholder, no unread, not in the "can't be read on this device" or
+  locked counts. It is opened later or forgotten.
 - Never shown as a message, never counted as unread, never pushed (the belfry skips silent wraps).
 - Notes to myself: no receipts; a note shows the clock, one tick, or !.
 - A conversation that is held (a device waiting, a list unknown) sends no receipt.
 - Guests on format 3 send theirs the old way, as their messages go.
-- **Before any app sends 8576**: iPhone and Android state what their released builds do with an
-  unknown rumor kind in a conversation (must be: ignore). If a released build shows it, sending
-  waits for a release that ignores it.
+- **Gate (2026-11-30).** Read from the code: released iPhone and Android builds ignore an opened
+  8576 in a people conversation, but list it in a private group's Log, and Android 0.11.0 shows
+  a placeholder and counts unread for a copy that waits to open. So no app SENDS 8576 until the
+  lead says so: after an Android release and an iPhone build with the silent rule above and the
+  Log rule of §2 have been out. Reading 8576 can ship any time.
 
 ## 4. E-mail
 
@@ -104,7 +119,8 @@ tags: ["r", "<email-id>"], ["ephemeral-pubkey", "<hex>"]   (+ ["lb", …] exactl
 content: NIP-44 as the 7679, of {"status": "opened", "recipient": "<address>", "opened_at": <unix>}
 ```
 
-  Read like the 7679: `{kinds:[8577], authors:[belfry], "#r":[email ids]}`. One per recipient,
+  Read like the 7679: `{kinds:[8577], authors:[belfry], "#r":[email ids]}`, and encrypted to the
+  same key as the 7679 (the account's, opened through the signer; the letterbox when `lb` is set). One per recipient,
   first opening only. First tick blue when some recipients opened it, both when all did (To and
   Cc; never the sender's own address).
 - A mail with no HTML part gets no picture; the apps send text + HTML.
@@ -130,13 +146,15 @@ Kept across devices in one event on the community relay, NIP-44 encrypted to mys
 kind 30078, ["d", "belfry:settings"], content = encrypt({"v": 1, "read_receipts": true|false})
 ```
 
+Encrypted NIP-44 to my own account key through the signer, on every format (as `belfry:read`).
+
 Unknown keys are kept on rewrite. Guests keep the setting on the device only.
 
 ## 6. Kinds
 
 | Kind | What | Signed by |
 |---|---|---|
-| 30078 `belfry:receipt:<group>` | receipt in a group | the account |
+| 38576, d = the group | receipt in a group | the account |
 | 8576 (rumor) | receipt in a private conversation or private group | as a message there |
 | 8577 | e-mail opened report | the belfry |
 | 30078 `belfry:settings` | my settings, encrypted to myself | the account |
@@ -146,3 +164,10 @@ Unknown keys are kept on rewrite. Guests keep the setting on the device only.
 Delivered while the app is closed (a push does not send a receipt: the mark moves when the app
 next connects); bounces after acceptance; receipts in groups of more than 100; per-message
 receipts (all marks are "up to").
+
+## 8. To verify live before the web ships group receipts
+
+The groups relay accepts kind 38576 with `h` from a member and a guest of the group, serves it by
+`#h`, keeps one copy per author and d, and deletes it on the author's kind 5. If it does not, the
+fallback is kind 30078 with d `belfry:receipt:<group>` and the web waits for the phone builds that
+keep it out of the Log.
