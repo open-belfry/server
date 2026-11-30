@@ -63,6 +63,9 @@ content: ""
 - **More than 100 members: no receipts.** Nobody writes the event, and messages there stop at one
   grey tick. (200 people each answering every message is the relay's whole traffic.)
 - Guests write theirs like members. Reading guests (no account yet) write none.
+- "Not picked up yet: the phone may be off or offline" shows on the Delivered step only for a
+  person who has written a receipt before (their app sends them) and has not for this message two
+  minutes after the belfry took it. Never for someone whose app has sent none.
 - No Log, history or activity screen ever lists a receipt (38576, or an 8576 of §3).
 - Activity lines, cards posted by the belfry and other people's messages carry no mark.
 
@@ -137,6 +140,11 @@ content: NIP-44 as the 7679, of {"status": "opened", "recipient": "<address>", "
   provider took it; a later bounce is not reported yet.
 - A reply sent as a channel (shared inbox): the report and the opened report go to the member who
   sent it; the mark shows on that member's devices only.
+  The sent card in the channel carries `["email-id", "<id>"]`, the id those reports name.
+- A mail the provider refused (`failed`): Discard and Copy details, no Try again (the same event
+  changes nothing). A mail with no report two minutes after the relay took it, while online:
+  it stays at one grey tick, never a red !, the Delivered step reads "The belfry has not confirmed
+  yet", with Try again (the same event, UI-69) and Discard (which warns it may have gone out).
 
 ## 5. The setting
 

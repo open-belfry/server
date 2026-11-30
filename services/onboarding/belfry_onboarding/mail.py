@@ -1321,6 +1321,7 @@ def sent_card(
     rcpts: list[str],
     reply_to: str,
     draft: str = "",
+    email_id: str = "",
 ) -> None:
     """What went out as the channel, in the channel: only the bridge posts these. ``draft`` is
     the id of the internal draft this mail was sent from (docs/one-shape.md): apps hide it."""
@@ -1336,6 +1337,9 @@ def sent_card(
         tags_.append(["e", reply_to, "", "reply"])
     if re.fullmatch(r"[0-9a-f]{64}", draft or ""):
         tags_.append(["draft", draft])
+    if email_id:
+        # the id its delivery and opened reports name (docs/receipts.md §4)
+        tags_.append(["email-id", email_id[:128]])
     text = text_of(msg)[:8000] or "(empty)"
     post_card(svc, channel, text, tags_, "belfry-mail-out", private_group(svc, channel))
 
@@ -1500,7 +1504,9 @@ def handle_mail(
     report(svc, sender, email_id, rcpts, code, answer, chain)
     if sent and 200 <= code < 300:
         try:
-            sent_card(svc, sent[0], sender, sent[1], rcpts, tag(rumor, "e"), tag(rumor, "draft"))
+            sent_card(
+                svc, sent[0], sender, sent[1], rcpts, tag(rumor, "e"), tag(rumor, "draft"), email_id
+            )
         except Exception as exc:  # noqa: BLE001 — the mail is gone; the card is a courtesy
             log.warning("mail: sent card in %s failed: %r", sent[0], exc)
 
