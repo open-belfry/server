@@ -184,3 +184,12 @@ home.
   `belfry/inbox`, `l assigned`, `e` = the thread's root, `p` = who has it; latest wins).
   "Reuse the same assignment mechanism for new inbound emails in a group or channel" (owner,
   2026-11-30) → docs/mail.md
+- **CH-93** [all] A note: a long-form Markdown post (NIP-23, kind 30023) with a title and a body,
+  added from the same place as other posts. On the web it opens a modal with a minimalist
+  Markdown editor (title, body). In the feed a note shows as a small preview; a click opens it
+  directly in a reading view made for focus. Agents can add notes too: the skills say how.
+  "Add the option to add a note as a long form markdown Nostr note. This should open a modal on
+  the web with a minimalist markdown editor with title, body. Make sure it's part of the skill
+  so that agents know how to add a note with markdown. The note should have a small preview and
+  then on click we should see it directly in a nice reading focus mode." (owner, 2026-11-30)
+  → docs/notes.md, the Notes canvas
