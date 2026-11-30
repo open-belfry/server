@@ -89,9 +89,13 @@ content: ""
   never when its values equal the last receipt this device sent there (kept across restarts).
 - A receipt belongs to the conversation whose people are exactly its p tags plus its author; it
   never creates a conversation, and one whose set matches no conversation I have is dropped.
-- A silent copy (`["silent","1"]` on the outer event) that cannot be opened yet is invisible: no
-  "Opening this message…" placeholder, no unread, not in the "can't be read on this device" or
-  locked counts. It is opened later or forgotten.
+- Every outer event that carries a receipt (each 1059 wrap, each 8572) is tagged
+  `["receipt","1"]` beside `["silent","1"]`. A copy with that tag that cannot be opened yet is
+  invisible: no "Opening this message…" placeholder, no unread, not in the "can't be read on
+  this device" or locked counts. It is opened later or forgotten. `silent` alone does not hide a
+  waiting copy: my own copy of a real message is silent too, and a device that cannot open it
+  still counts it (owner, 2026-11-22). The relay learns that the event is a receipt; it could
+  tell already from its size and timing.
 - Never shown as a message, never counted as unread, never pushed (the belfry skips silent wraps).
 - Notes to myself: no receipts; a note shows the clock, one tick, or !.
 - A conversation that is held (a device waiting, a list unknown) sends no receipt.
@@ -99,7 +103,7 @@ content: ""
 - **Gate (2026-11-30).** Read from the code: released iPhone and Android builds ignore an opened
   8576 in a people conversation, but list it in a private group's Log, and Android 0.11.0 shows
   a placeholder and counts unread for a copy that waits to open. So no app SENDS 8576 until the
-  lead says so: after an Android release and an iPhone build with the silent rule above and the
+  lead says so: after an Android release and an iPhone build with the `receipt` rule above and the
   Log rule of §2 have been out. Reading 8576 can ship any time.
 
 ## 4. E-mail
