@@ -623,6 +623,39 @@ def test_a_wrap_marked_silent_is_never_pushed(scene):
     assert w.handle(loud, "community") == [(cy, "dm")]
 
 
+def test_receipts_are_told_to_nobody(scene):
+    """docs/receipts.md: a receipt is silent wherever it travels. (a) a wrap, (b) a format-3
+    copy for a person, (c) a format-3 event in a private group, each tagged ["silent", "1"];
+    and a group's receipt event (kind 38576, d = the group, with h) on the groups relay."""
+    rsvc, keys, devkeys, relay, gw, w = scene
+    for n in ("Bob", "Cy"):  # everyone hears everything in #garden
+        partner = rsvc.odoo.push_devices([pk(keys[n])])[0]["partner_id"]
+        push.set_settings(rsvc, partner, {"channels": {"garden": "all"}})
+    cy, ada = pk(keys["Cy"]), keys["Ada"]
+    before = len(gw.sent)
+    silent = ["silent", "1"]
+    wrap = ev(PrivateKey(), 1059, [["p", cy], silent], "…")
+    person = ev(PrivateKey(), 8572, [["p", cy], ["d", "ab" * 32], silent], "…")
+    group = ev(ada, 8572, [["h", "garden"], ["d", "cd" * 32], ["p", cy], silent], "…")
+    assert w.handle(wrap, "community") == []
+    assert w.handle(person, "community") == []
+    assert w.handle(group, "groups") == []
+    receipt_tags = [["d", "garden"], ["h", "garden"], ["delivered", "1800000000"]]
+    receipt = ev(ada, 38576, [*receipt_tags, ["read", "1800000000"], ["p", cy]])
+    assert w.handle(receipt, "groups") == []
+    assert w.handle(ev(ada, 38576, receipt_tags, at=int(time.time()) + 1), "community") == []
+    assert len(gw.sent) == before
+    # the watcher does not even ask the relays for them
+    rsvc.settings.encrypted_format = 3
+    runner = push.Runner(rsvc, w)
+    asked = runner.groups_filters(True) + runner.community_filters(True)
+    assert all(38576 not in f["kinds"] and 30078 not in f["kinds"] for f in asked)
+    # the same events without the mark are told: the mark is what keeps them quiet
+    loud = ev(ada, 8572, [["h", "garden"], ["d", "ef" * 32]], "…")
+    assert dict(w.handle(loud, "groups")) == {pk(keys["Bob"]): "message", cy: "message"}
+    assert w.handle(ev(PrivateKey(), 1059, [["p", cy]], "…"), "community") == [(cy, "dm")]
+
+
 # ── format 3 (docs/encrypted.md §10, §17.14) ────────────────────────────────────────────────
 def test_an_encrypted_dm_is_told_once_per_person_for_a_burst(scene):
     rsvc, keys, devkeys, relay, gw, w = scene
