@@ -230,8 +230,17 @@ def tick(svc: Any) -> None:
             tell(svc, row)
 
 
+class _NoPictureLines(logging.Filter):
+    """The server's access log names each request's path: a picture's path holds its token."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        return not (isinstance(args, tuple) and len(args) > 2 and str(args[2]).startswith("/o/"))
+
+
 def register(app: FastAPI) -> None:
     headers = {"Cache-Control": "no-store"}
+    logging.getLogger("uvicorn.access").addFilter(_NoPictureLines())
 
     @app.api_route("/o/{name:path}", methods=["GET", "HEAD"], include_in_schema=False)
     async def opened_picture(request: Request, name: str) -> Response:
