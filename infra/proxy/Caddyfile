@@ -413,12 +413,12 @@ chat.{$BELFRY_DOMAIN} {
 		reverse_proxy chat:80
 	}
 	# Android App Links: guest links (chat.<domain>/join/<token>) open in Belfry for Android
-	# (sh.belfry.app, release signing certificate of opencollective/belfry-android)
+	# (sh.belfry.app, release signing certificate of Belfry for Android)
 	# iOS universal links for Belfry for iPhone (team 4MS4Y34UMJ): guest links and event addresses
 	handle /.well-known/apple-app-site-association {
 		header Content-Type application/json
 		header Cache-Control "public, max-age=3600"
-		respond `{"applinks":{"details":[{"appIDs":["4MS4Y34UMJ.sh.belfry.app"],"components":[{"/":"/join/*","comment":"guest links"},{"/":"/events/*","comment":"event addresses"},{"/":"/login/*","comment":"link your phone"},{"/":"/g/*","comment":"printed cards"}]}]}}` 200
+		respond `{"applinks":{"details":[{"appIDs":["4MS4Y34UMJ.sh.belfry.app"],"components":[{"/":"/join/*","comment":"guest links"},{"/":"/events/*","comment":"event addresses"},{"/":"/login/*","comment":"link your phone"},{"/":"/g/*","comment":"printed cards"},{"/":"/u/*","comment":"profiles"}]}]}}` 200
 	}
 	handle /.well-known/assetlinks.json {
 		header Content-Type application/json
@@ -444,6 +444,10 @@ chat.{$BELFRY_DOMAIN} {
 		# an event (chat.<domain>/events/<link>, also the phone apps' link): the chat's event page
 		@event path_regexp event ^/events/([A-Za-z0-9_-]{1,80})/?$
 		redir @event /#/events/{re.event.1} 302
+		# a person's profile (chat.<domain>/u/<username>, the link and QR code a profile shares;
+		# also the phone apps' link): by username, never by a key
+		@person path_regexp person ^/u/([a-z0-9][a-z0-9._-]{0,29})/?$
+		redir @person /#/u/{re.person.1} 302
 		# a ticket's QR (checkin.py): the event, with the check-in card for those who check in
 		@ticket path_regexp ticket ^/events/([A-Za-z0-9_-]{1,80})/t/([a-z2-7]{16})/?$
 		redir @ticket /#/events/{re.ticket.1}/t/{re.ticket.2} 302
