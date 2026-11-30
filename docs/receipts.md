@@ -45,6 +45,11 @@ content: ""
 - `read` = the value the app writes into its read state for the channel (`c` in `belfry:read`):
   the `created_at` of the newest kind 9 I have seen, mine included.
 - `thread` = the same for the replies of one thread (kind 1111 under that root).
+- A writer may leave its own messages out of the three values (the newest message of OTHER
+  people received, and the newest of theirs at or under its read state): a receipt only ever
+  answers other people's messages, and this way my own message never causes a write. Both forms
+  read the same. `read` is `"0"` while nothing is read.
+- A reader may keep listening to a group after all its messages there are blue.
 - A message M of mine in the feed is delivered to X when X's `delivered` ≥ M.created_at, read by X
   when X's `read` ≥ M.created_at. A thread reply is read by X when X's entry for its root ≥ its
   date; delivered follows `delivered`.
