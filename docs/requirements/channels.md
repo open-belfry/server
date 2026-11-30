@@ -185,7 +185,7 @@ home.
   "Reuse the same assignment mechanism for new inbound emails in a group or channel" (owner,
   2026-11-30) → docs/mail.md
 - **CH-94** [ios] A shared inbox's e-mail thread in the channel feed swipes: left = Close, and at
-  the full swipe Delete; right = Assign to me, then Someone else… (the people list). Delete shows
+  the full swipe Delete; right = "Me", then "Someone else…" (the people list), the labels of CH-92. Delete shows
   only to the channel's stewards and belfry admins, always asks first, and removes the thread for
   everyone (`POST /message-delete`, MSG-24); for everyone else a full left swipe closes. (owner,
   2026-11-30, via the iPhone agent; Delete rule by the lead)
