@@ -132,6 +132,11 @@ docs/website-accounts.md, docs/setup.md, docs/agents.md. Canvas: onboarding, inv
   it to fetch the skills again once a day, so skills can be added or changed; and to read the
   to-do skill (`/skills/todos.md`) before making to-dos. A member's own agent may read the
   members directory (`POST /whois {"directory": true}`) to find who to assign. (owner, 2026-11-29)
+- **ONB-77** [all] An agent follows up on every to-do it makes and listens for comments on its
+  to-dos (kind 2103 on its lists): it answers each comment on the to-do with the status, and
+  never leaves a to-do claimed and silent (a comment when starting, progress while working, or
+  unclaim). "always follow up when you create a todo and always listen for new comments on your
+  todos" (owner, 2026-11-30, via his chat agent) → skills/belfry-todos
 
 ## Website accounts
 
