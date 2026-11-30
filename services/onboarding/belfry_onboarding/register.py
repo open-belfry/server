@@ -182,6 +182,11 @@ class Register(OdooApi):
             CREATE INDEX IF NOT EXISTS card_claims_token ON card_claims (token_hash);
             CREATE TABLE IF NOT EXISTS session_names (
                 client TEXT PRIMARY KEY, device TEXT NOT NULL, at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS mail_opens (
+                hash TEXT PRIMARY KEY, sender TEXT NOT NULL, email_id TEXT NOT NULL,
+                recipient TEXT NOT NULL, lb TEXT NOT NULL, created INTEGER NOT NULL,
+                opened_at INTEGER, told INTEGER NOT NULL DEFAULT 0);
+            CREATE INDEX IF NOT EXISTS mail_opens_created ON mail_opens (created);
             """
         )
         # cards made before a batch chose how many go on a sheet: four (A6), as they were printed
@@ -261,6 +266,59 @@ class Register(OdooApi):
     def session_name_forget(self, client: str) -> None:
         with self._lock:
             self._db.execute("DELETE FROM session_names WHERE client = ?", (client,))
+
+    # the picture in a member's outgoing e-mail (mailopened.py, docs/receipts.md §4): one row per
+    # copy, by the sha256 of its token (the token itself is never kept)
+    MAIL_OPEN_FIELDS = "hash, sender, email_id, recipient, lb, created, opened_at, told"
+
+    def _mail_open_rows(self, rows: list[tuple]) -> list[dict[str, Any]]:
+        names = [n.strip() for n in self.MAIL_OPEN_FIELDS.split(",")]
+        return [dict(zip(names, r, strict=True)) for r in rows]
+
+    def mail_open_add(
+        self, token_hash: str, sender: str, email_id: str, recipient: str, lb: str
+    ) -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT OR IGNORE INTO mail_opens (hash, sender, email_id, recipient, lb, created) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (token_hash, sender, email_id, recipient, lb or "", int(time.time())),
+            )
+
+    def mail_open_take(self, token_hash: str, at: int) -> dict[str, Any] | None:
+        """The first fetch of a known token: its row, now opened at AT. Any other fetch (an
+        unknown token, a second time): None. The same statement runs either way."""
+        with self._lock:
+            done = self._db.execute(
+                "UPDATE mail_opens SET opened_at = ? WHERE hash = ? AND opened_at IS NULL",
+                (int(at), token_hash),
+            ).rowcount
+            if done != 1:
+                return None
+            rows = self._db.execute(
+                f"SELECT {self.MAIL_OPEN_FIELDS} FROM mail_opens WHERE hash = ?", (token_hash,)
+            ).fetchall()
+        return self._mail_open_rows(rows)[0] if rows else None
+
+    def mail_open_told(self, token_hash: str) -> None:
+        with self._lock:
+            self._db.execute("UPDATE mail_opens SET told = 1 WHERE hash = ?", (token_hash,))
+
+    def mail_opens_untold(self, limit: int = 50) -> list[dict[str, Any]]:
+        """Opened, and the report not yet on the relay (it was down at the time)."""
+        with self._lock:
+            rows = self._db.execute(
+                f"SELECT {self.MAIL_OPEN_FIELDS} FROM mail_opens "
+                "WHERE opened_at IS NOT NULL AND told = 0 ORDER BY opened_at LIMIT ?",
+                (int(limit),),
+            ).fetchall()
+        return self._mail_open_rows(rows)
+
+    def mail_opens_prune(self, before: int) -> int:
+        with self._lock:
+            return self._db.execute(
+                "DELETE FROM mail_opens WHERE created < ?", (int(before),)
+            ).rowcount
 
     def params_under(self, prefix: str) -> dict[str, str]:
         """Every param whose key starts with PREFIX (sitenotify.py: who chose what)."""

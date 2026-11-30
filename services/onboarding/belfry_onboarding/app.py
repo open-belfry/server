@@ -72,6 +72,7 @@ from . import (
     mailalias,
     mailfaces,
     mailforward,
+    mailopened,
     meetingguests,
     membership,
     mentions,
@@ -372,6 +373,7 @@ def create_app(services: Services | None = None) -> FastAPI:
     mail.register(app)  # /internal/mail/*: mail for name@ and channel@<domain> (mail.py)
     mailforward.register(app)  # /api/mail-forward, /mail-forward/<token> (mailforward.py)
     mailalias.register(app)  # /api/mail-alias: a channel's address, by an admin (mailalias.py)
+    mailopened.register(app)  # belfry.<domain>/o/<token>.gif: e-mail opened (mailopened.py)
     mailfaces.register(app)  # /api/avatar/<hash>: e-mail correspondents' faces (mailfaces.py)
     linkpreview.register(app)  # /api/link-preview: outside links' previews (linkpreview.py)
     eventdetails.register(app)  # /api/event-details: an event's website read (eventdetails.py)

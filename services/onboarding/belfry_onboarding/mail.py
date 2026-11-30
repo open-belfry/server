@@ -61,7 +61,18 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import apps, community, drops, enc, followers, homepage, imagedim, sealed, stewards
+from . import (
+    apps,
+    community,
+    drops,
+    enc,
+    followers,
+    homepage,
+    imagedim,
+    mailopened,
+    sealed,
+    stewards,
+)
 from .blossom import event_id, verify_signature
 from .core import Services
 from .nip46check import conversation_key, nip44_decrypt, nip44_encrypt, sign_event
@@ -70,6 +81,7 @@ from .relay import AUTH_KIND
 log = logging.getLogger(__name__)
 
 MAIL, SEAL, WRAP, DSN = 1301, 13, 1059, 7679
+OPENED = 8577  # the opened report (docs/receipts.md §4)
 INLINE = 60_000  # bytes of MIME never tried inline; under it the rumor decides (sealed.fits)
 MAX_RCPT = 20
 RESERVED = {"postmaster", "abuse"}
@@ -1217,11 +1229,45 @@ def smtp_send(svc: Services, mail_from: str, rcpts: list[str], raw: bytes) -> tu
     return 250, "OK"
 
 
+def _try_send(svc: Services, mail_from: str, rcpts: list[str], data: bytes) -> tuple[int, str]:
+    """``smtp_send``, with what the provider refused as a code and its words."""
+    try:
+        return smtp_send(svc, mail_from, rcpts, data)
+    except smtplib.SMTPResponseException as exc:
+        return exc.smtp_code, str(exc.smtp_error)
+    except smtplib.SMTPRecipientsRefused as exc:
+        code, why = next(iter(exc.recipients.values()))
+        return code, str(why)
+    except (smtplib.SMTPException, OSError) as exc:
+        return 451, str(exc)
+
+
+def _send_each(svc: Services, mail_from: str, each: list[tuple[str, bytes]]) -> tuple[int, str]:
+    """One copy per recipient (each with its own picture, mailopened.py), told as one result,
+    as the report is one per e-mail: delivered when the provider took at least one copy (the
+    addresses it refused and its words are in the answer), failed or delayed only when it took
+    none."""
+    results = [(rcpt, *_try_send(svc, mail_from, [rcpt], data)) for rcpt, data in each]
+    refused = [(r, c, a) for r, c, a in results if not 200 <= c < 300]
+    if not refused:
+        return results[0][1], results[0][2]
+    if len(results) == 1:
+        return refused[0][1], refused[0][2]
+    words = "; ".join(f"{r}: {c} {a}" for r, c, a in refused)
+    if len(refused) < len(results):
+        return 250, "Not delivered to " + words
+    later = [c for _, c, _ in refused if c < 500]
+    return (later[0] if later else max(c for _, c, _ in refused)), words
+
+
 def outgoing(
-    svc: Services, sender: str, rumor: dict[str, Any]
+    svc: Services, sender: str, rumor: dict[str, Any], email_id: str = "", lb: str = ""
 ) -> tuple[list[str], int, str, tuple[str, EmailMessage] | None]:
     """Send a member's kind 1301: (recipients, SMTP code, answer, (channel, message) when sent
-    as a shared inbox). MailError: refused here."""
+    as a shared inbox). MailError: refused here. With EMAIL_ID (and LB, the letterbox its
+    delivery report is sealed to, "" for the account key) a mail with an HTML part leaves as
+    one copy per recipient, each with its own picture (docs/receipts.md §4), unless the rumor
+    says ``["receipts", "off"]``."""
     mail_from = tag(rumor, "mail-from").lower()
     rcpts = [r.strip() for r in tags(rumor, "rcpt-to") if "@" in r][:MAX_RCPT]
     local, _, dom = mail_from.rpartition("@")
@@ -1257,15 +1303,13 @@ def outgoing(
     data = msg.as_bytes(policy=email.policy.SMTP)
     if len(data) > svc.settings.mail_max_bytes:
         raise MailError(552, "This mail is too big.")
-    try:
-        code, answer = smtp_send(svc, mail_from, rcpts, data)
-    except smtplib.SMTPResponseException as exc:
-        code, answer = exc.smtp_code, str(exc.smtp_error)
-    except smtplib.SMTPRecipientsRefused as exc:
-        code, why = next(iter(exc.recipients.values()))
-        answer = str(why)
-    except (smtplib.SMTPException, OSError) as exc:
-        code, answer = 451, str(exc)
+    each = None
+    if mailopened.wanted(svc, msg, rumor, email_id):
+        each = mailopened.copies(svc, msg, sender, email_id, lb, rcpts, email.policy.SMTP)
+    if each:
+        code, answer = _send_each(svc, mail_from, each)
+    else:
+        code, answer = _try_send(svc, mail_from, rcpts, data)
     return rcpts, code, answer, (as_channel, msg) if as_channel else None
 
 
@@ -1309,11 +1353,16 @@ def report(
     Encrypted to the head letterbox of CHAIN (the sender's), named in an ``lb`` tag, when it is
     ready (docs/sealed.md §7); else to their account key. The caller reads the chain, before
     anything is sent (handle_wrap)."""
-    sealed_to = chain.lb if chain is not None and chain.ready else ""
+    sealed_to = report_lb(chain)
     event = report_event(
         _belfry(svc).secret, sender, sealed_to, email_id, rcpts, code, answer, int(time.time())
     )
     _publish(svc, event)
+
+
+def report_lb(chain: sealed.Chain | None) -> str:
+    """The letterbox a report to the owner of CHAIN is sealed to; "" = their account key."""
+    return chain.lb if chain is not None and chain.ready else ""
 
 
 def report_event(
@@ -1342,6 +1391,39 @@ def report_event(
         ("delivered_at" if status == "delivered" else "failed_at"): now,
         "details": answer[:500],
     }
+    return _report(DSN, body, belfry_secret, sender, lb, email_id, now, temp, nonce, aux)
+
+
+def opened_event(
+    belfry_secret: bytes,
+    sender: str,
+    lb: str,
+    email_id: str,
+    recipient: str,
+    opened_at: int,
+    now: int,
+    temp: bytes | None = None,
+    nonce: bytes | None = None,
+    aux: bytes | None = b"",
+) -> dict[str, Any]:
+    """The opened report (kind 8577, docs/receipts.md §4): RECIPIENT's copy of the e-mail
+    EMAIL_ID was first opened at OPENED_AT. Built, sealed and tagged as the 7679."""
+    body = {"status": "opened", "recipient": recipient, "opened_at": int(opened_at)}
+    return _report(OPENED, body, belfry_secret, sender, lb, email_id, now, temp, nonce, aux)
+
+
+def _report(
+    kind: int,
+    body: dict[str, Any],
+    belfry_secret: bytes,
+    sender: str,
+    lb: str,
+    email_id: str,
+    now: int,
+    temp: bytes | None,
+    nonce: bytes | None,
+    aux: bytes | None,
+) -> dict[str, Any]:
     once = temp or PrivateKey().secret
     content = nip44_encrypt(
         conversation_key(once, bytes.fromhex(lb or sender)), json.dumps(body), nonce
@@ -1349,7 +1431,7 @@ def report_event(
     return sealed.sign(
         belfry_secret,
         {
-            "kind": DSN,
+            "kind": kind,
             "created_at": now,
             "tags": [
                 ["r", email_id],
@@ -1411,7 +1493,7 @@ def handle_mail(
             raise Later(f"the chain of {sender[:8]}… could not be read: {exc!r}") from exc
     sent = None
     try:
-        rcpts, code, answer, sent = outgoing(svc, sender, rumor)
+        rcpts, code, answer, sent = outgoing(svc, sender, rumor, email_id, report_lb(chain))
     except MailError as exc:
         rcpts, code, answer = tags(rumor, "rcpt-to")[:MAX_RCPT], exc.code, exc.message
     log.info("mail: out from %s… to %d recipients: %s", sender[:8], len(rcpts), code)

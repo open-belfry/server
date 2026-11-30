@@ -824,6 +824,7 @@ def tick(svc: Services) -> None:
     from .drops import ensure_profile
     from .events import watch as events_watch
     from .mailcheck import tick as mailcheck
+    from .mailopened import tick as mail_opened
     from .sales import tick as sales_tick
     from .welcome import tick as welcome_mails
 
@@ -838,6 +839,7 @@ def tick(svc: Services) -> None:
         membership_round,
         sales_tick,
         welcome_mails,
+        mail_opened,  # e-mail pictures: 30 days kept, late reports (mailopened.py)
         mailcheck,  # port 25 from outside, aside in its own thread (mailcheck.py)
     ):
         try:

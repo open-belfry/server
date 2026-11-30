@@ -1878,6 +1878,7 @@ def map_host(request: Request) -> Response | None:
                     "/notifications/",
                     "/mail-forward/",
                     "/skills/",
+                    "/o/",  # the picture in outgoing e-mail (mailopened.py)
                 )
             )
             and path != "/skill.md"
