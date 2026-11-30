@@ -61,6 +61,9 @@ content: ""
   channel is on screen or one of my messages there of the last 7 days (kind 9, or a thread reply
   1111) is not yet blue. One subscription for the whole set, re-sent only when the set changes.
 - Only events from accounts in the group's member list count.
+- Every copy carries the `h` tag. The relay accepts a 38576 without it, which replaces the one
+  with `h` and is then no longer served by `#h`: a writer that forgets it hides its own receipt.
+  Readers ignore a 38576 whose `h` differs from its `d`.
 - **More than 100 members: no receipts.** Nobody writes the event, and messages there stop at one
   grey tick. (200 people each answering every message is the relay's whole traffic.)
 - Guests write theirs like members. Reading guests (no account yet) write none.
@@ -178,9 +181,9 @@ Delivered while the app is closed (a push does not send a receipt: the mark move
 next connects); bounces after acceptance; receipts in groups of more than 100; per-message
 receipts (all marks are "up to").
 
-## 8. To verify live before the web ships group receipts
+## 8. Verified live (2026-11-30, belfry.sh, by the web)
 
-The groups relay accepts kind 38576 with `h` from a member and a guest of the group, serves it by
-`#h`, keeps one copy per author and d, and deletes it on the author's kind 5. If it does not, the
-fallback is kind 30078 with d `belfry:receipt:<group>` and the web waits for the phone builds that
-keep it out of the Log.
+The groups relay accepts kind 38576 with `h` from a member of the group, serves it by `#h` and
+by `#d`, keeps one copy per author and d (the newer one), and deletes it on the author's kind 5
+(`e`, `a` = `38576:<pubkey>:<d>`, `k`, `h`). A key that is not on the relay is refused and reads
+nothing. So 38576 it is: no 30078 fallback. Not tested: a guest of the group.
