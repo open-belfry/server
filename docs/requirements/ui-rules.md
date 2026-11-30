@@ -140,3 +140,12 @@ invite pages, print views) and the canvas, unless the line says otherwise.
   Me page links to one's agents (a row per agent that opens its profile). No swipe to delete on
   the agents list, and no remove in a hold menu there: "it requires reviewing first the
   profile." (owner, 2026-11-29)
+- **UI-66** [apps] A send never stays on "Sending…" without end. Each attempt has a timeout;
+  when the time is up, or the relay / the belfry refuses, the item reads "Not sent" with Try
+  again / Discard (UI-61). A retry follows the same rule: it either goes out or fails again
+  within the timeout. Tapping a failed or still-waiting item opens "Why?": in plain words what
+  step failed (no connection, the relay refused, the signer did not answer, the belfry could
+  not send the e-mail…), the relay's or the belfry's own words, when, how many tries, and Copy
+  details for a bug report. No secrets and no message text in those details. "There should be
+  a timeout and a proper way to get more info about the reason it failed" (owner, 2026-11-30,
+  after an e-mail reply on iPhone failed at once, then hung on retry).
