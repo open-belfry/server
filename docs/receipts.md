@@ -58,7 +58,8 @@ content: ""
 - Someone who has never written a receipt for the group counts as "not delivered, not read":
   "all read" never comes early. Only `["read","off"]` takes a person out of "everyone".
 - Reading: `{kinds:[38576], "#h":["<group>"]}` on the groups relay, live while the
-  channel is on screen or one of my recent messages there is not yet blue.
+  channel is on screen or one of my messages there of the last 7 days (kind 9, or a thread reply
+  1111) is not yet blue. One subscription for the whole set, re-sent only when the set changes.
 - Only events from accounts in the group's member list count.
 - **More than 100 members: no receipts.** Nobody writes the event, and messages there stop at one
   grey tick. (200 people each answering every message is the relay's whole traffic.)
