@@ -149,3 +149,14 @@ invite pages, print views) and the canvas, unless the line says otherwise.
   details for a bug report. No secrets and no message text in those details. "There should be
   a timeout and a proper way to get more info about the reason it failed" (owner, 2026-11-30,
   after an e-mail reply on iPhone failed at once, then hung on retry).
+- **UI-67** [apps] One device row everywhere in an app (Me → Devices, "Who can read this",
+  any other list of my devices): the same component, so a fix lands in every list at once.
+  The row: an icon, what the device is (phone model or "Chrome on Mac"; else the app's name,
+  never "A device"), a "This device" chip, and ONE second line: when it was last seen /
+  active ("active now", "active 3 days ago", with date and time available); no "Added" date.
+  Removing is a red trash icon on the right of every device but this one, then the
+  confirmation; not a "Remove" word and not a swipe. Other people's devices are never listed,
+  only counted. "List of devices should allow me to remove them … make sure it records and
+  says what device it is." "Better use the trash icon. Also make sure you reuse the same code
+  for consistency so that it's also fixed everywhere at once. Only show last seen / active."
+  (owner, 2026-11-30)
