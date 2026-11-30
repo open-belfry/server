@@ -160,3 +160,20 @@ invite pages, print views) and the canvas, unless the line says otherwise.
   says what device it is." "Better use the trash icon. Also make sure you reuse the same code
   for consistency so that it's also fixed everywhere at once. Only show last seen / active."
   (owner, 2026-11-30)
+- **UI-68** [apps] A profile's header is short and carries no labels: face, name, address, then
+  the place, the tags and the role(s) as plain text and chips, nothing else. Labels ("Place",
+  "Tags", "Role") show only when editing. Below (after the to-dos of UI-64): "Recent activity"
+  with the 5 latest items and "Active in" with the 5 latest channels the person is active in,
+  each with a "View all" link to a list screen of all activities / all channels (only what the
+  viewer may read, as UI-62). Instead of Share: a QR code button that reveals the QR code that
+  opens the profile, the link under it with Copy, and a switch between sharing the profile's
+  link and the e-mail address (QR and text change with it). The link names the person by
+  username, never by an id (names-not-ids): `https://chat.<domain>/u/<username>`. "Show in
+  the header of the profile the location, tags and roles. No need for labels. Keep it short.
+  When editing you can show the labels. Show only 5 latest activities and 5 latest channels
+  in which the user is active with in both cases a link to view all … Instead of the share
+  button show a QR code button … with the link below with a way to copy it. Show a switch to
+  switch between sharing profile url and email." (owner, 2026-11-30)
+- **UI-69** [apps] A retry of an e-mail the belfry did not confirm publishes the SAME event
+  again (same id), never a new one, so the belfry cannot send it twice; Discard on such an
+  item warns that it may already have gone out. (lead, 2026-11-30, with UI-66)
