@@ -184,6 +184,11 @@ home.
   `belfry/inbox`, `l assigned`, `e` = the thread's root, `p` = who has it; latest wins).
   "Reuse the same assignment mechanism for new inbound emails in a group or channel" (owner,
   2026-11-30) → docs/mail.md
+- **CH-94** [ios] A shared inbox's e-mail thread in the channel feed swipes: left = Close, and at
+  the full swipe Delete; right = Assign to me, then Someone else… (the people list). Delete shows
+  only to the channel's stewards and belfry admins, always asks first, and removes the thread for
+  everyone (`POST /message-delete`, MSG-24); for everyone else a full left swipe closes. (owner,
+  2026-11-30, via the iPhone agent; Delete rule by the lead)
 - **CH-93** [all] A note: a long-form Markdown post (NIP-23, kind 30023) with a title and a body,
   added from the same place as other posts. On the web it opens a modal with a minimalist
   Markdown editor (title, body). In the feed a note shows as a small preview; a click opens it
