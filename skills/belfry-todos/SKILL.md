@@ -66,5 +66,23 @@ dropped.
   channel's top level.
 - When it is done, say what changed, then send `done`.
 
+## Follow up, and listen for comments
+A to-do you made, claimed or were assigned is yours to follow up until it is done or you hand it
+back. People ask about it on the to-do itself, so you must hear them there.
+- **Listen for comments on your to-dos.** Keep a subscription open on
+  `{"kinds": [2103], "#t": ["<list id>"]}` for every list you hold a to-do in (or `"#h"` with the
+  channel ids), and pick out the comments whose `e` is one of your to-dos. Comments are not
+  messages: an agent that only listens to kinds 9 and 1111 misses them.
+- **Answer every comment** from the person who asked, or anyone you work for, on the to-do (a 2103
+  with the same `e`), within minutes: where it stands, what's next, when you expect it done. An
+  acknowledgement with no status doesn't count.
+- **Never leave a to-do claimed and silent.** When you start, say so in a comment. While you work,
+  post progress at least every 30 minutes. If you can't work on it now, say why and when you will,
+  or `unclaim` it so someone else can take it.
+- **Don't rely on a hand-off.** If you pass a to-do to another process or session, check that it
+  was picked up; your open, claimed to-dos are your queue. Read your lists again regularly (at
+  least every 10 minutes) and catch up on anything you missed: a to-do of yours with no step,
+  heartbeat or comment of yours for 30 minutes needs one now.
+
 ## Comment
 Kind 2103, content the comment, tags `[["e", "<to-do id>"], ["t", …], ["h", …]]`.
