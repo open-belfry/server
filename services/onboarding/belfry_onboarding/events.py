@@ -1251,7 +1251,12 @@ def new_guest(
     partner = {"id": pid, "name": row.get("name") or name}
     pubkey, npub, ucan = core._ensure_keycast_user(svc, partner, f"guest-{pid}")
     try:
-        bunker = svc.keycast.create_bunker(ucan, "Chat (guest)", bind) if ucan else {}
+        from . import apps as apps_mod
+        from . import sessionnames
+
+        label, kept = apps_mod.session_name(svc, apps_mod.GUEST_CHAT)
+        bunker = svc.keycast.create_bunker(ucan, label, bind) if ucan else {}
+        sessionnames.keep(svc, bind, kept)
     except ClientKeyTaken as exc:
         if not made.get("again"):
             svc.odoo.write("belfry.pass", [made["pass_id"]], {"state": "revoked"})
@@ -2380,6 +2385,10 @@ def register(app: FastAPI) -> None:
         """An open ticket: ``{"ticket"?, "name"?, "email"?}``. An account's key → its ticket; a
         key nobody knows, with a name → a new guest (``bunker_url``: its session)."""
         s, caller, data = await _signed(request, "POST", f"{API}/{d}/join")
+        from . import device as device_mod
+
+        # the device that asks: a new guest's session is named by it (apps.session_name)
+        device_mod.heard(request.headers.get("user-agent"), data.get("device"))
         own(s)
         _limit(request, d)
         # a website session: its account takes the ticket (never a new guest, never a session)
@@ -2402,6 +2411,10 @@ def register(app: FastAPI) -> None:
         Without an account: the guest identity first (``needs_request``), then the request
         signed by it."""
         s, caller, data = await _signed(request, "POST", f"{API}/{d}/apply")
+        from . import device as device_mod
+
+        # the device that asks: a new guest's session is named by it (apps.session_name)
+        device_mod.heard(request.headers.get("user-agent"), data.get("device"))
         own(s)
         _limit(request, d)
         if (await _acting(s, caller))[1]:

@@ -180,6 +180,8 @@ class Register(OdooApi):
                 form TEXT NOT NULL, token_hash TEXT NOT NULL, expires_at INTEGER NOT NULL,
                 state TEXT NOT NULL, result TEXT, PRIMARY KEY (card_id, pubkey));
             CREATE INDEX IF NOT EXISTS card_claims_token ON card_claims (token_hash);
+            CREATE TABLE IF NOT EXISTS session_names (
+                client TEXT PRIMARY KEY, device TEXT NOT NULL, at INTEGER NOT NULL);
             """
         )
         # cards made before a batch chose how many go on a sheet: four (A6), as they were printed
@@ -236,6 +238,29 @@ class Register(OdooApi):
             self._db.execute(
                 "INSERT OR REPLACE INTO params (key, value) VALUES (?, ?)", (key, value)
             )
+
+    # the device a chat session named for itself (sessionnames.py), by its client key
+    def session_names(self, clients: list[str]) -> dict[str, str]:
+        clients = [c for c in clients if c][:500]
+        if not clients:
+            return {}
+        marks = ",".join("?" * len(clients))
+        with self._lock:
+            rows = self._db.execute(
+                f"SELECT client, device FROM session_names WHERE client IN ({marks})", clients
+            ).fetchall()
+        return {c: d for c, d in rows}
+
+    def session_name_set(self, client: str, device: str) -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT OR REPLACE INTO session_names (client, device, at) VALUES (?, ?, ?)",
+                (client, device, int(time.time())),
+            )
+
+    def session_name_forget(self, client: str) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM session_names WHERE client = ?", (client,))
 
     def params_under(self, prefix: str) -> dict[str, str]:
         """Every param whose key starts with PREFIX (sitenotify.py: who chose what)."""

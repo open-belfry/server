@@ -732,6 +732,9 @@ def ended(
     if account is None:
         return
     if client:
+        from . import sessionnames
+
+        sessionnames.forget(svc, client)  # the name it gave its device goes with the session
         store(svc).mark_removed(client, account, int(time.time()), by_name)
     schedule(svc, account)
 

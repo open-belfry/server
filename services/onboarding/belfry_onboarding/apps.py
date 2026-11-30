@@ -62,6 +62,12 @@ def native_name(uri: str, client_id: str) -> str:
     return NATIVE_CLIENTS.get(client_id or "", NATIVE_APPS[uri])
 
 
+def native_names() -> set[str]:
+    """The names of the phone apps' sessions: the only ones a free-text device may follow in a
+    connection's name (device.split)."""
+    return {*NATIVE_APPS.values(), *NATIVE_CLIENTS.values()}
+
+
 def app_uri(raw: str) -> str:
     """The app's identity: its return address without query or fragment. https only (http for
     localhost, to develop an app), or one of Belfry's own native apps. Raises ValueError."""
@@ -334,9 +340,38 @@ def session_label(svc: Services, uri: str, client_id: str = "") -> str:
     if native:
         return native
     label = display_name(svc, uri)
-    if uri != app_url(svc.settings, "chat") and label in chat_names(svc):
+    # nor a name that reads as one of them with a device after it ("Chat · Safari on iPhone",
+    # "Belfry for Android · Pixel 8"): discovery.chat_session judges the part before it
+    from . import device
+
+    names = chat_names(svc)
+    if uri != app_url(svc.settings, "chat") and (label in names or device.split(label)[0] in names):
         return address(uri)
     return label
+
+
+def session_name(
+    svc: Services, label: str, agent: str | None = None, hint: str | None = None
+) -> tuple[str, str]:
+    """(the name of a new signer session, a device to keep for it in the register or "").
+
+    LABEL is the app's name (``session_label``, "Chat", …); AGENT the User-Agent of the request
+    that makes the session and HINT the device its client named (both default to what the
+    endpoint heard, device.heard). A phone app's session carries the device it named in its
+    name ("Belfry for Android · Pixel 8"), else the system its requests tell. Any other
+    session carries the browser and system of the User-Agent ("Chat · Chrome on Mac"); a device
+    named by the client of one of the belfry's own chat sessions (a phone app that joined as a
+    guest: "Chat (guest)") goes to the register instead, keyed by the session's client key
+    (sessionnames.keep): never into a name that is not a phone app's own."""
+    from . import device
+
+    heard = device.current()
+    agent = heard[0] if agent is None else agent
+    hint = heard[1] if hint is None else device.clean(hint)
+    if label in native_names():
+        return device.join(label, hint or device.system(agent)), ""
+    keep = hint if hint and label in chat_names(svc) else ""
+    return device.name(label, agent), keep
 
 
 def own_app(svc: Services, uri: str) -> bool:

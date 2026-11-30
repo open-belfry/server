@@ -1580,3 +1580,36 @@ def test_a_topic_without_a_title_is_named_by_its_hashtag(land):
         assert "Rye and spelt · " not in said
         assert _follows(rsvc, "bread")
         assert rsvc.odoo.card_get(card)["title"] == "bread"
+
+
+def test_the_session_is_named_by_the_device_that_started_not_the_one_that_confirmed(
+    land, monkeypatch
+):
+    """The waiting page's browser gets the session and its name; the phone that opened the
+    mail's button says nothing about it."""
+    rsvc = land.rsvc
+    mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131 Safari/537"
+    iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Safari/604.1"
+    card = land.card()
+    with TestClient(create_app(rsvc)) as c:
+        key, phone = PrivateKey(), PrivateKey()
+        c.headers["user-agent"] = mac
+        call(c, key, f"/cards/{card}/claim-start", START)
+        _code_, token = _confirm_mail()
+        c.headers["user-agent"] = iphone
+        r = call(c, phone, f"/cards/{card}/claim-confirm", {"token": token})
+        assert r.status_code == 200, r.text
+    assert [b["app_name"] for b in land.keycast.bunkers] == ["Chat · Chrome on Mac"]
+
+
+def test_a_phone_app_that_claims_a_card_names_its_device(land):
+    rsvc = land.rsvc
+    card = land.card()
+    with TestClient(create_app(rsvc)) as c:
+        key = PrivateKey()
+        start = {**START, "client": "belfry-android", "device": "Pixel 8"}
+        call(c, key, f"/cards/{card}/claim-start", start)
+        code, _token = _confirm_mail()
+        r = call(c, key, f"/cards/{card}/claim-verify", {"email": START["email"], "code": code})
+        assert r.status_code == 200, r.text
+    assert [b["app_name"] for b in land.keycast.bunkers] == ["Belfry for Android · Pixel 8"]

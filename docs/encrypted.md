@@ -696,3 +696,76 @@ The web's core.ts (enc-v3) and vectors/encrypted.json are the rule where this te
   (§18.7).
 - A key that is both a device and a reader on one list makes that list invalid.
 - §6's "rumor's date" reads "the outer event's date" everywhere (§18.2, §21).
+
+## 29. What device a session is (2026-11-30)
+
+"List of devices should allow me to remove them. Also show date time not only date and make sure
+it records and says what device it is." (Xavier, 2026-11-30; requirement ENC-17.) Most rows of a
+person's own device list read "A device": a session was named by its app only ("Chat", "Belfry
+for Android"). From here on every chat session says what it runs on. This is about a person's
+OWN list (`GET /api/me/sessions`); the published lists of §3 carry keys only, as before.
+
+**The name of a session.** `application_name` in the signer is `<app>` or `<app> · <device>`:
+
+- a browser: the browser and system of the request's User-Agent, "Chat · Chrome on Mac"
+  ("Chat (guest) · Safari on iPhone" for a guest). Every path that makes a browser's chat
+  session does it: the e-mail-code login, applying, a guest link, saving a guest account, a
+  printed card, a ticket, the sign-in page.
+- a phone app: the optional body field **`device`**, sent with the call that makes the session:
+  "Belfry for Android · Pixel 8". Without it: the system of the app's User-Agent when it names
+  one ("Belfry for Android · Android"), else the app's name alone.
+
+`device` is taken on `POST /api/v1/session` and `/session/verify` (verify's wins),
+`/login/verify`, `/apply/start` (with a proof), `/apply/verify`, `/apply/status`,
+`/guest/save/verify` (with `session_key`), `/channel-invites/<token>/join`,
+`/cards/<id>/claim-start` and `/claim-verify` (a card's Confirm button is opened by any
+browser: the session is named by the device that started the claim), `/events/<d>/join` and
+`/apply`. The value: a string, trimmed, 1 to 40 characters, no control characters; "·" becomes
+a space. Anything else is ignored without an error, as if it was not sent. A `device` sent by a
+client whose session is not named after a phone app (a phone that joined as a guest:
+"Chat (guest)") is kept in the register beside the session, not in its name.
+
+**Reading a name.** `<app> · <device>` splits into the two only when the device is one of the
+known browser/system labels, or when the app is exactly one of the phone apps' names ("Belfry
+for iPhone", "Belfry for Android", "Belfry app"). Anything else is one app name, whole. Whether a
+session is a chat session (`chat`, §3: a device) is decided on that app part and the origin the
+signer recorded, never on a device label, and no other app's session is given a name that reads
+as a chat client's with a device after it (apps.session_label).
+
+**`POST /api/v1/sessions/device`**: a session names its device after the fact (this is how the
+sessions made before today get a name: the app calls it once at start when its own row has no
+`device`, and again when the name changes). NIP-98 signed by the session's own client key (the
+device key), like `GET /api/v1/sessions/removed`.
+
+```
+body   {"device": "Pixel 8", "pubkey": "<the account's key, 64 hex>"}
+       device  optional. Present: the rule above, but an unusable value is 422 here.
+               Absent: the browser and system of the request's User-Agent (a browser sends {}).
+       pubkey  optional, recommended: the account the session is on. Without it the belfry
+               finds the account only for sessions it saw being made since device lists exist
+               (2026-11-23). It is only a hint: the signer's list of that account must hold a
+               live session with this client key.
+200    {"application_name": "Belfry for Android", "device": "Pixel 8"}
+404    no_session   the key is no live session (of that account)
+409    not_chat     the session is not one of the belfry's chat clients
+409    unsupported  the belfry runs on Odoo's register (no place to keep it)
+422    invalid      device unusable, or nothing to say (no device, a User-Agent that tells none)
+503    signer       the signer did not answer
+429    slow_down    more than 30 a minute from one address
+```
+
+It names only the caller's own session and never changes the app part. The signer cannot rename
+a connection, so the name is kept in the belfry's register by the session's client key (table
+`session_names`), dropped when the session is revoked; it wins over a device in the signer's
+name.
+
+**`GET /api/me/sessions`** rows are unchanged in shape: `device` is the name the session gave
+itself, else the device part of its name, else `""`; `created_at` and `last_activity` as before.
+Only a chat session's row shows a name from the register.
+
+**What apps show** in "Who can read this" and Me › Devices, for my own devices: the name =
+`device`; when it is empty the app's name ("Belfry for Android", "Belfry for iPhone", and "Chat
+in a browser" for `Chat`), never "A device". Under it: the app when the name is a device, the
+date AND time it signed in (`created_at`, the viewer's time zone), and when it was last active
+(`last_activity`). Each row but this device's own has Remove (§7.6). Other people's devices
+stay a person and a count.

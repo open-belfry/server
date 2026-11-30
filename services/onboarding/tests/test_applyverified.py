@@ -564,3 +564,26 @@ def test_an_accepted_applicant_is_never_an_admin(belfry, monkeypatch):
     console._admins["at"] = 0.0
     assert NORA not in console.admin_emails(rsvc)
     assert p.get("belfry_role") != "admin"
+
+
+def test_a_login_names_the_session_by_its_browser_or_the_phone_it_names(belfry, monkeypatch):
+    rsvc, _k, _ada, _rule, _g = belfry
+    bound = bound_keys(rsvc, monkeypatch)
+    chrome = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131"
+    tab, phone = PrivateKey(), PrivateKey()
+    with TestClient(create_app(rsvc)) as c:
+        c.headers["user-agent"] = chrome
+        assert login(c, tab, "admin@belfry.test").json()["state"] == "signed_in"
+        c.headers["user-agent"] = "Belfry/42 CFNetwork/1568 Darwin/24"
+        call(c, phone, "/login/start", {"email": "admin@belfry.test"})
+        body = {
+            "email": "admin@belfry.test",
+            "code": _code(),
+            "client": "belfry-ios",
+            "device": "Lina's iPhone",
+        }
+        assert call(c, phone, "/login/verify", body).json()["state"] == "signed_in"
+    assert bound == [
+        ("Chat · Chrome on Mac", pk(tab)),
+        ("Belfry for iPhone · Lina's iPhone", pk(phone)),
+    ]

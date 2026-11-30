@@ -9,7 +9,7 @@ from coincurve import PrivateKey
 
 from belfry_onboarding import apps, nostr, sessions, steward
 
-from .test_holder_invites import BASE, post
+from .test_holder_invites import BASE, nip98, post
 
 
 @pytest.fixture
@@ -170,3 +170,36 @@ def test_a_signer_that_does_not_answer_is_not_an_own_key(services, odoo, keycast
     services.keycast.create_bunker = down
     r = post(client, key, "/api/session/verify", {"code": odoo.mailed_codes["ana@example.org"]})
     assert r.status_code == 503 and r.json()["error"] == "signer"
+
+
+def test_the_phone_app_says_what_device_it_is(services, odoo, keycast, member, client):
+    """``device`` with the call that makes the session; nothing usable sent: the system its
+    requests tell, else the app's name alone. Never an error."""
+    app = "sh.belfry.app://connect"
+    ua = {"User-Agent": "Belfry/0.10 (Linux; Android 15) okhttp/4.12"}
+
+    def sign_in(client_id, verify_more, headers=None):
+        key = PrivateKey()
+        body = json.dumps({"nip05": nip05(services), "app": app, "client": client_id}).encode()
+        r = client.post(
+            "/api/session",
+            content=body,
+            headers={"Authorization": nip98(key, BASE + "/api/session", "POST", body)},
+        )
+        assert r.status_code == 200, r.text
+        body = json.dumps({"code": odoo.mailed_codes["ana@example.org"], **verify_more}).encode()
+        r = client.post(
+            "/api/session/verify",
+            content=body,
+            headers={
+                "Authorization": nip98(key, BASE + "/api/session/verify", "POST", body),
+                **(headers or {}),
+            },
+        )
+        assert r.status_code == 200 and r.json()["state"] == "open", r.text
+        return keycast.bunkers[-1]["app_name"]
+
+    assert sign_in("belfry-android", {"device": " Pixel 8 "}) == "Belfry for Android · Pixel 8"
+    assert sign_in("belfry-ios", {"device": "Lina · iPhone"}) == "Belfry for iPhone · Lina iPhone"
+    assert sign_in("belfry-android", {}, ua) == "Belfry for Android · Android"
+    assert sign_in("belfry-ios", {"device": ["no"]}) == "Belfry for iPhone"

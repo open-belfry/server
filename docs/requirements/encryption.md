@@ -43,6 +43,15 @@ Teaching page: the "How encryption works" explainer (private preview).
 - **ENC-16** [all] A member's own agent may read their encrypted conversations only through a
   setting on the agent's profile, off by default ("Give access to my private messages and private
   groups"), and only "from that moment on". (owner, 2026-11-23)
+- **ENC-17** [all] My own list of devices says what each one is, when it signed in and lets me
+  remove it: "List of devices should allow me to remove them. Also show date time not only date
+  and make sure it records and says what device it is." (owner, 2026-11-30) Every chat session
+  records its device when it is made (a browser: its browser and system; a phone app: the
+  `device` it sends) and a session made before names itself at the next start
+  (`POST /api/v1/sessions/device`). A row shows the device, else the app's name ("Belfry for
+  Android", "Chat in a browser"), never "A device"; the date and time it signed in; when it was
+  last active; Remove. Names are for the owner only: the published lists stay keys (ENC-12).
+  → encrypted.md §29
 
 ## Conversations and keys
 

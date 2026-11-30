@@ -47,6 +47,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from . import device
 from .core import Services, m2o_id, pass_fields
 from .events import Limiter
 from .holder_invites import ApiError, authenticate
@@ -589,9 +590,17 @@ def _visitor_form(svc: Services, card: dict[str, Any], data: dict[str, Any]) -> 
     form["name"] = name
     form["summary"] = followers.summary_choice(data)
     form["client"] = str(data.get("client") or "")[:40]
+    # what this device is, for its session's name: the mail's Confirm button may be opened
+    # by another browser, which must not name it
+    form["agent"], form["device"] = device.current()
     if card["kind"] == "topic" and hashtag_state(svc, form["hashtag"]) != "free":
         raise ApiError(409, "hashtag_taken", "This hashtag is taken. Try another one.")
     return form
+
+
+def _heard(form: dict[str, Any]) -> tuple[str, str]:
+    """(User-Agent, named device) of the device that fills in FORM."""
+    return str(form.get("agent") or "")[:400], device.clean(form.get("device"))
 
 
 def claim_start(
@@ -652,7 +661,9 @@ def _signer_down(exc: Exception) -> ApiError:
     return ApiError(503, "signer", "The signer isn't answering: try again in a moment.")
 
 
-def _existing(svc: Services, member: dict[str, Any], key: str, client: str) -> tuple[dict, dict]:
+def _existing(
+    svc: Services, member: dict[str, Any], key: str, client: str, heard: tuple[str, str]
+) -> tuple[dict, dict]:
     """The account that has the proven address: a session on it bound to KEY. 409 ``agent``,
     ``own_key`` (it signs with its own key: no session to hand out), ``key_taken``; 503."""
     from . import guests
@@ -662,7 +673,7 @@ def _existing(svc: Services, member: dict[str, Any], key: str, client: str) -> t
     partner = int(member["partner"])
     if guests._is_agent(svc, pubkey):
         raise ApiError(409, "agent", "This address is an agent's: agents sign with their key.")
-    opened = guests._sign_in_as(svc, partner, key, client)
+    opened = guests._sign_in_as(svc, partner, key, client, heard)
     if not opened:
         raise ApiError(409, "own_key", "This account signs in with its own key.")
     row = svc.odoo.read_one("res.partner", partner, ["name"]) or {}
@@ -676,7 +687,7 @@ def _existing(svc: Services, member: dict[str, Any], key: str, client: str) -> t
 
 
 def _new_guest(
-    svc: Services, group: str, name: str, email: str, key: str, client: str
+    svc: Services, group: str, name: str, email: str, key: str, client: str, heard: tuple[str, str]
 ) -> tuple[dict, dict, int]:
     """A new guest of GROUP with this proven address and name: a contact, a pending guest pass,
     an account in the signer and its first session, bound to KEY. The pass opens once the group
@@ -700,8 +711,13 @@ def _new_guest(
             svc.odoo.write(
                 "belfry.pass", [pass_id], {"keycast_pubkey": pubkey, "guest_client": key}
             )
-            label = apps_mod.NATIVE_CLIENTS.get(client, "Chat")
+            from . import sessionnames
+
+            label, kept = apps_mod.session_name(
+                svc, apps_mod.NATIVE_CLIENTS.get(client, "Chat"), *heard
+            )
             bunker = svc.keycast.create_bunker(token, label, key) if token else {}
+            sessionnames.keep(svc, key, kept)
         except ClientKeyTaken as exc:
             raise ApiError(
                 409, "key_taken", "This device's key is linked to another account: start again."
@@ -743,10 +759,12 @@ def _make(
     with _ids_lock:
         group = choose_group(svc, card, form)
         if member is not None:
-            who, opened = _existing(svc, member, key, form["client"])
+            who, opened = _existing(svc, member, key, form["client"], _heard(form))
             start(svc, card, form, who, group)
         else:
-            who, opened, pass_id = _new_guest(svc, group, form["name"], email, key, form["client"])
+            who, opened, pass_id = _new_guest(
+                svc, group, form["name"], email, key, form["client"], _heard(form)
+            )
             start(svc, card, form, who, group, pass_id)
     return (*_as_member(svc, card, who, opened), group)
 
@@ -794,6 +812,9 @@ def claim_verify(svc: Services, card_id: str, key: str, data: dict[str, Any]) ->
             raise ApiError(409, "hashtag_taken", "This hashtag is taken. Try another one.")
     if "client" in data:
         form["client"] = str(data.get("client") or "")[:40]
+    # the code is typed on the device that gets the session: its own word, when it has one
+    agent, hint = device.current()
+    form["agent"], form["device"] = agent or _heard(form)[0], hint or _heard(form)[1]
     _refuse_taken(card)
     _check_code(svc, email, key, str(data.get("code") or ""), card["id"])
     with _card_lock(card["id"]):
@@ -946,6 +967,8 @@ def register(app: FastAPI) -> None:
             body = None
         if not isinstance(body, dict):
             raise ApiError(400, "invalid_json", "Send a JSON object.")
+        # the device that asks, for the name of a session this may make (apps.session_name)
+        device.heard(request.headers.get("user-agent"), body.get("device"))
         return key, body
 
     @app.get(API + "/hashtag/{name}")

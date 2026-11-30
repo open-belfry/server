@@ -367,11 +367,22 @@ def chat_session(svc: Any, r: dict[str, Any], names: set[str] | None = None) -> 
 def _session_rows(svc: Any, rows: list[dict[str, Any]], keep: tuple[str, ...]) -> list[dict]:
     """The signer's sessions as /api/me/sessions gives them: the kept fields, ``device`` split
     off the name, and ``chat`` (the phone apps decode this list strictly: fields are only
-    ever added)."""
-    from . import apps
+    ever added). A chat session that named its device itself (sessionnames.py) shows that one;
+    ``chat`` is decided on the signer's name and origin alone."""
+    from . import apps, sessionnames
 
     names = apps.chat_names(svc) if rows else set()
-    return [{**_session_row(r, keep), "chat": chat_session(svc, r, names)} for r in rows]
+    kept = sessionnames.stored(
+        svc, [str(r.get("client_pubkey") or "").lower() for r in rows if r.get("client_pubkey")]
+    )
+    out = []
+    for r in rows:
+        row = {**_session_row(r, keep), "chat": chat_session(svc, r, names)}
+        named = kept.get(str(r.get("client_pubkey") or "").lower())
+        if named and row["chat"]:
+            row["device"] = named
+        out.append(row)
+    return out
 
 
 def _revoked_and_by(
@@ -390,7 +401,9 @@ def _revoked_and_by(
         if r.get("bunker_pubkey") == bunker:
             client = key
         elif by and key == by and not name:
-            name = str(r.get("application_name") or "")
+            from . import sessionnames
+
+            name = device.join(*sessionnames.shown(svc, r))
     return (client if re.fullmatch(r"[0-9a-f]{64}", client) else None), (name or None)
 
 

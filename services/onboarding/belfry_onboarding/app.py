@@ -91,6 +91,7 @@ from . import (
     salesconsole,
     salespay,
     salesstripe,
+    sessionnames,
     sessions,
     setup,
     signerguard,
@@ -391,6 +392,7 @@ def create_app(services: Services | None = None) -> FastAPI:
     applyverified.register(app)  # /api/apply/*, /api/login/*: the chat's own form and log-in
     villagers.register(app)  # /api/villagers: a profile page per person (villagers.py)
     sitesessions.register(app)  # /api/site/*: the website's own accounts (sitesessions.py)
+    sessionnames.register(app)  # POST /api/sessions/device (docs/encrypted.md §29)
     devices.register(app)  # /api/sessions/removed (docs/encrypted.md §16.6; devices.py)
     remoteapps.register(app)  # /api/remote-apps: sign in to other Nostr apps (remoteapps.py)
     eventchat.register(app)  # /api/events/<link>/chat, photos, links, participants

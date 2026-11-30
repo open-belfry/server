@@ -574,6 +574,10 @@ def register(app: FastAPI) -> None:
             body = None
         if not isinstance(body, dict):
             raise ApiError(400, "invalid_json", "Send a JSON object.")
+        from . import device
+
+        # the device that asks, for the name of a session this may make (apps.session_name)
+        device.heard(request.headers.get("user-agent"), body.get("device"))
         return s, key, body
 
     @app.post("/api/apply/start")

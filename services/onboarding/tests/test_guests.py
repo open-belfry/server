@@ -958,3 +958,47 @@ def test_only_someone_who_has_the_channel_makes_a_guest_link(rsvc, monkeypatch):
     state["closed"] = None
     assert guests.may_invite(rsvc, me, "garden", False) is False  # the relay can't say
     assert guests.may_invite(rsvc, me, "garden", True) is True
+
+
+def test_a_guests_session_says_what_device_it_is(rsvc, published, keycast, monkeypatch):
+    """From a browser: its browser and system. From a phone app (it names its device): the
+    session stays the guests' own, the device is kept beside it and shown in the list."""
+    from belfry_onboarding import discovery, sessionnames
+
+    link, join = _guest_link(rsvc, monkeypatch)
+    token = link("garden")
+    safari = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Safari/604.1"
+    with TestClient(create_app(rsvc)) as c:
+        c.headers["user-agent"] = safari
+        assert join(c, token, PrivateKey(), "Gus").status_code == 200
+        phone = PrivateKey()
+        body = json.dumps({"name": "Hal", "device": "Pixel 8"}).encode()
+        url = f"https://belfry.belfry.test/api/v1/channel-invites/{token}/join"
+        from .test_holder_invites import nip98
+
+        r = c.post(
+            f"/api/v1/channel-invites/{token}/join",
+            content=body,
+            headers={
+                "Host": "belfry.belfry.test",
+                "Content-Type": "application/json",
+                "User-Agent": "Belfry/0.10 (Linux; Android 15) okhttp/4.12",
+                "Authorization": nip98(phone, url, "POST", body),
+            },
+        )
+        assert r.status_code == 200, r.text
+    assert [b["app_name"] for b in keycast.bunkers] == [
+        "Chat (guest) · Safari on iPhone",
+        "Chat (guest) · Android",
+    ]
+    key = phone.public_key_xonly.format().hex()
+    assert sessionnames.stored(rsvc, [key]) == {key: "Pixel 8"}
+    rows = [
+        {"application_name": b["app_name"], "client_pubkey": b["client_pubkey"]}
+        for b in keycast.bunkers
+    ]
+    shown = discovery._session_rows(rsvc, rows, ("application_name", "client_pubkey"))
+    assert [(s["application_name"], s["device"], s["chat"]) for s in shown] == [
+        ("Chat (guest)", "Safari on iPhone", True),
+        ("Chat (guest)", "Pixel 8", True),
+    ]

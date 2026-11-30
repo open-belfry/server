@@ -51,7 +51,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from . import apps as apps_mod
-from . import homepage, nostr
+from . import device, homepage, nostr, sessionnames
 from .blossom import event_id, verify_signature
 from .clients.keycast import ClientKeyTaken
 from .clients.odoo import OdooError
@@ -206,6 +206,8 @@ class Sessions:
                 "email": email,
                 "app": app,
                 "client": client[:40],
+                # what the asking request said of its device; verify's own word wins
+                "heard": device.current(),
                 "at": now,
             }
         log.info("sessions: key %s asks for %s@%s (%s)", session[:12], name, domain, app or "app")
@@ -274,6 +276,10 @@ class Sessions:
         if result.get("pubkey") != req["pubkey"]:
             raise SessionError(409, "mismatch", "The member's key moved; ask again.")
         label = apps_mod.session_label(self.svc, req["app"], req.get("client", ""))
+        # with the device: what the app named ("Belfry for Android · Pixel 8"), or the browser
+        agent, hint = device.current()
+        asked = req.get("heard") or ("", "")
+        label, kept = apps_mod.session_name(self.svc, label, agent or asked[0], hint or asked[1])
         try:
             # bound to the session key when it is made: the URL alone opens nothing
             # what the signer may sign follows the app, as in the browser's sign-in
@@ -304,6 +310,7 @@ class Sessions:
             ) from exc
         with self._lock:
             self.pending.pop(session, None)
+        sessionnames.keep(self.svc, session, kept)
         log.info("sessions: opened a session for %s with key %s", name, session[:12])
         return {
             "state": "open",
@@ -430,6 +437,7 @@ def register(app: FastAPI) -> None:
             body = None
         if not isinstance(body, dict):
             raise ApiError(400, "invalid_json", "Send a JSON object.")
+        device.heard(request.headers.get("user-agent"), body.get("device"))
         return request.app.state.sessions, pubkey, body
 
     async def run(fn, *args) -> JSONResponse:

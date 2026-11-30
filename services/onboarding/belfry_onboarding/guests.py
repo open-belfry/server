@@ -811,7 +811,12 @@ def join_new(svc: Services, token: str, name: str, client: str = "") -> dict[str
         partner = {"id": pid, "name": row.get("name") or name}
         pubkey, npub, ucan = core._ensure_keycast_user(svc, partner, f"guest-{pid}")
         try:
-            bunker = svc.keycast.create_bunker(ucan, "Chat (guest)", bind) if ucan else {}
+            from . import apps as apps_mod
+            from . import sessionnames
+
+            label, kept = apps_mod.session_name(svc, apps_mod.GUEST_CHAT)
+            bunker = svc.keycast.create_bunker(ucan, label, bind) if ucan else {}
+            sessionnames.keep(svc, bind, kept)
         except ClientKeyTaken as exc:
             if not made.get("again"):  # the pass just made stays unused
                 svc.odoo.write("belfry.pass", [made["pass_id"]], {"state": "revoked"})
@@ -1244,7 +1249,11 @@ def _move_to_account(svc: Services, pubkey: str, other_partner: int) -> bool:
 
 
 def _sign_in_as(
-    svc: Services, other_partner: int, session_key: str, client: str
+    svc: Services,
+    other_partner: int,
+    session_key: str,
+    client: str,
+    heard: tuple[str, str] | None = None,
 ) -> dict[str, Any] | None:
     """A session on the account that owns a proven address, for the device that proved it: the
     right code is the same proof the e-mail-code sign-in asks for, so the person is not asked a
@@ -1252,7 +1261,9 @@ def _sign_in_as(
     the guest account: one key, one identity); the session is bound to it when it is made, so
     the address in the answer opens nothing for anyone else. None when that account can't be
     signed in here (no key in the signer: it holds its own key, or has no pass); ApiError 409
-    ``key_taken`` / 503 ``signer``."""
+    ``key_taken`` / 503 ``signer``. The session's name says what device it is
+    (apps.session_name): from what this request said (device.heard), or HEARD (User-Agent,
+    named device) when another request speaks for the device (a card's Confirm button)."""
     from . import apps as apps_mod
     from . import community, nostr, usernames
     from .clients.keycast import ClientKeyTaken
@@ -1268,9 +1279,14 @@ def _sign_in_as(
     name = usernames.current(svc, token)
     if not name:  # no name, no session: they sign in the usual way
         return None
-    label = apps_mod.NATIVE_CLIENTS.get(client, "Chat")
+    from . import sessionnames
+
+    label, kept = apps_mod.session_name(
+        svc, apps_mod.NATIVE_CLIENTS.get(client, "Chat"), *(heard or (None, None))
+    )
     try:
         bunker = svc.keycast.create_bunker(token, label, session_key)
+        sessionnames.keep(svc, session_key, kept)
     except ClientKeyTaken as exc:
         raise ApiError(
             409, "key_taken", "This device's key is linked to another account: start again."
@@ -1438,6 +1454,10 @@ def register_join_routes(app: FastAPI) -> None:
             data = None
         if not isinstance(data, dict):
             raise ApiError(400, "invalid_json", "Send a JSON object.")
+        from . import device
+
+        # the device that joins, for the name of its session (apps.session_name)
+        device.heard(request.headers.get("user-agent"), data.get("device"))
         inv = await run_in_threadpool(s.odoo.invite_by_token, token)
         if inv and inv.get("agent_owner"):
             raise ApiError(410, "for_agent", "This link is for an agent, not a person.")
@@ -1481,6 +1501,10 @@ def register_join_routes(app: FastAPI) -> None:
             data = None
         if not isinstance(data, dict):
             raise ApiError(400, "invalid_json", "Send a JSON object.")
+        from . import device
+
+        # the device that asks, for the name of a session this may make (apps.session_name)
+        device.heard(request.headers.get("user-agent"), data.get("device"))
         return s, pubkey, data
 
     @app.post("/api/guest/save")
