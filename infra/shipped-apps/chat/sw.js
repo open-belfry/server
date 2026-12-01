@@ -27,12 +27,14 @@ const assetsIn = (html) => new Set([...html.matchAll(/\/assets\/[^"'\s)]+/g)].ma
 
 async function page(req) {
   const cache = await caches.open(CACHE)
+  const cached = await cache.match(PAGE)
+  const ctrl = cached ? new AbortController() : null
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 4000) : null
   try {
-    const res = await fetch(req, { cache: 'no-store' })
+    const res = await fetch(req, ctrl ? { cache: 'no-store', signal: ctrl.signal } : { cache: 'no-store' })
     if (res.ok && isHtml(res)) {
       const html = await res.clone().text()
-      const old = await cache.match(PAGE)
-      const oldHtml = old ? await old.text() : ''
+      const oldHtml = cached ? await cached.clone().text() : ''
       await cache.put(PAGE, res.clone())
       // a new build: the previous build's files go (the server keeps them a while for open tabs)
       if (oldHtml && oldHtml !== html) {
@@ -45,7 +47,9 @@ async function page(req) {
     }
     return res
   } catch {
-    return (await cache.match(PAGE)) || Response.error()
+    return cached || Response.error()
+  } finally {
+    if (timer) clearTimeout(timer)
   }
 }
 
