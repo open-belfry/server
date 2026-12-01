@@ -162,11 +162,25 @@ Push and "as soon as possible" mails: a push notification leaves the moment the 
 arrives and cannot be called back (the phone shows it until opened; the message is then gone).
 Announcement mails leave five minutes after the post and skip a message deleted in between.
 
+## Verified live (2026-12-01, belfry.sh)
+
+A test channel made by an agent (its creator, so its steward), an e-mail card and a sent answer
+posted by the groups key, a thread reply, a reply to that reply and a reaction; then
+`POST /message-delete` with `thread: true` on the card, NIP-98 by the agent:
+
+- `200 {"deleted": 5, "remaining": 0}`: one 9005 by the groups key with five `e` tags, and zooid
+  dropped all five (kinds 9, 1111, 7; the card and the sent answer are the groups key's own);
+- zooid keeps the 9005 and serves it by `#h` and by `#e`, with `by`, `p`, `k` and `thread`;
+- the same call again: `200 {"already": true}`;
+- zooid indexes the uppercase `E` tag (the thread read found both replies).
+
+A `belfry/inbox` label (kind 1985, Open / Closed / assigned) that names the card is **not**
+deleted with it: it stays on the relay, naming a card that is gone. Apps ignore a label whose
+card they do not have.
+
 ## Not verified on a live relay
 
-- that zooid applies a 9005 by the groups key to every kind above (8572, 2100–2103, 1985, 7,
-  1010) and to several `e` tags in one event;
-- that it stores and serves the 9005 afterwards (the Activity log and `already` need it; if it
-  does not, a second call answers 404 and the log has no line);
-- that it indexes the uppercase `E` tag for the thread read (the lowercase `e` read covers
-  direct replies either way).
+- kinds 8572 (a private group), 2100–2103 (a to-do with its claims and comments), 1010 (an
+  edit) and a `belfry/pin` label;
+- more than 50 ids (the `part` 9005s) and `more`;
+- a steward by role (not the creator) and an event's co-host as the caller.
