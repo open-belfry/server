@@ -129,7 +129,7 @@ def _relay(svc: Services) -> tuple[RelayPublisher, Any] | None:
     def _sign(template: dict[str, Any]) -> dict[str, Any]:
         return signed(key, template)
 
-    _sign._pool_key = f"groups:{key.pubkey}"  # type: ignore[attr-defined]
+    _sign._pool_key = f"groups:{key.public_key_xonly.format().hex()}"  # type: ignore[attr-defined]
     return RelayPublisher(url, internal_addr=internal), _sign
 
 

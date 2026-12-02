@@ -181,3 +181,32 @@ def test_internal_addr_uses_direct_tcp_and_preserves_public_auth_url(monkeypatch
     assert connect_calls[0][1] is not None
     auth_ev = [m[1] for m in opened[0].sent if m[0] == "AUTH"][0]
     assert ["relay", "wss://groups-relay.opensourcevillage.org"] in auth_ev["tags"]
+
+
+def test_belfry_and_groups_signers_set_pool_key_with_real_private_key():
+    from types import SimpleNamespace
+
+    from coincurve import PrivateKey
+
+    from belfry_onboarding import community, followers
+
+    k = PrivateKey()
+    pk = k.public_key_xonly.format().hex()
+    svc = SimpleNamespace(
+        settings=SimpleNamespace(
+            groups_relay_public_url="wss://groups-relay.example",
+            groups_api_url="http://groups-relay:3334",
+        ),
+        groups=SimpleNamespace(key=k),
+    )
+    rel, gsign = followers._relay(svc)  # type: ignore[arg-type,misc]
+    assert rel.internal_addr == ("groups-relay", 3334)
+    assert getattr(gsign, "_pool_key") == f"groups:{pk}"
+
+    monkey_orig = community.belfry_key
+    try:
+        community.belfry_key = lambda _s: k  # type: ignore[assignment]
+        bsign = community.belfry_signer(svc)  # type: ignore[arg-type]
+        assert getattr(bsign, "_pool_key") == f"belfry:{pk}"
+    finally:
+        community.belfry_key = monkey_orig

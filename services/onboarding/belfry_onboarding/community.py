@@ -93,7 +93,7 @@ def belfry_signer(svc: Services):
     def _sign(event: dict[str, Any]) -> dict[str, Any]:
         return sign_event(key.secret, event)
 
-    _sign._pool_key = f"belfry:{key.pubkey}"  # type: ignore[attr-defined]
+    _sign._pool_key = f"belfry:{key.public_key_xonly.format().hex()}"  # type: ignore[attr-defined]
     return _sign
 
 
