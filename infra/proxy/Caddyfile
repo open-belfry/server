@@ -63,9 +63,22 @@
 }
 
 # Browsers (Accept: text/html) get errors/error.html with the status code; API clients, wallets
-# and relays get the message as plain text, as before.
+# and relays get the message as plain text, as before. Proxy-generated /api/* errors (429, 502,
+# 503, 504) keep CORS headers for this belfry's own origins so browsers read the real status
+# instead of reporting a misleading connection failure.
 (errors) {
 	handle_errors {
+		@api_cors {
+			path /api/*
+			expression `{http.request.header.Origin} == "https://{$BELFRY_DOMAIN}" || {http.request.header.Origin} == "https://chat.{$BELFRY_DOMAIN}" || {http.request.header.Origin} == "https://preview.{$BELFRY_DOMAIN}"`
+		}
+		header @api_cors {
+			Access-Control-Allow-Origin "{http.request.header.Origin}"
+			Access-Control-Allow-Methods "GET, POST, PUT"
+			Access-Control-Allow-Headers "Authorization, Content-Type, X-Thread-Key"
+			Access-Control-Expose-Headers "X-Belfry-Replayed, Retry-After"
+			Vary Origin
+		}
 		@page header Accept *text/html*
 		handle @page {
 			root * /etc/caddy/errors
@@ -158,7 +171,7 @@
 	import limit {args[0]}-drop 60 1m /drop/*
 	import limit {args[0]}-apply 30 1m /apply
 	import limit {args[0]}-signin 120 1m /signin/* /welcome/*
-	import limit {args[0]}-api 60 1m /api/*
+	import limit {args[0]}-api 300 1m /api/*
 	# the pages carry their own small inline scripts and the QR codes as data: images
 	import csp_default "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self' https://login.{$BELFRY_DOMAIN}"
 	reverse_proxy onboarding:8100
@@ -184,8 +197,10 @@ belfry.{$BELFRY_DOMAIN} {
 	# sign-in with a passkey (passkeys.py): options and verify, per address
 	import limit console-passkey 30 1m /connect/passkey/* /me/login/passkey/*
 	import limit setup-code 10 1m /setup/code
-	# the belfry's API (/api/v1/…, the same endpoints pass.<domain>/api/… had), rate-limited alike
-	import limit console-api 60 1m /api/*
+	# the belfry's API (/api/v1/…, the same endpoints pass.<domain>/api/… had): generous for
+	# public pages and apps that share a venue IP, stricter on login code endpoints
+	import limit console-api-auth 30 1m /api/v1/login/* /api/login/*
+	import limit console-api 300 1m /api/*
 	# the mail-in service's hand-over (mail.py) stays on the Compose network
 	error /internal/* 404
 	# images: the branding's logo may be an https:// image on another host (branding.py)

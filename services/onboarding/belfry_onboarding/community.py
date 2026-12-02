@@ -89,7 +89,12 @@ def belfry_signer(svc: Services):
     key = belfry_key(svc.settings)
     if key is None:
         raise RuntimeError("no belfry key (secret belfry_nsec)")
-    return lambda event: sign_event(key.secret, event)
+
+    def _sign(event: dict[str, Any]) -> dict[str, Any]:
+        return sign_event(key.secret, event)
+
+    _sign._pool_key = f"belfry:{key.pubkey}"  # type: ignore[attr-defined]
+    return _sign
 
 
 def member_signer(svc: Services, partner_id: int):

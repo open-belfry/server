@@ -172,8 +172,8 @@ def store(svc: Services) -> Store:
 # were 500s. So reads are shared: the same question within READ_SECONDS gets the same answer
 # (one flight per question), at most READ_SLOTS connections are open at a time, and a read that
 # fails on the connection is tried once more. Own writes (publish) empty the cache.
-READ_SECONDS = 2.0
-READ_SLOTS = threading.BoundedSemaphore(4)
+READ_SECONDS = 15.0
+READ_SLOTS = threading.BoundedSemaphore(8)
 _reads: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 _read_locks: dict[str, threading.Lock] = {}
 _reads_lock = threading.Lock()

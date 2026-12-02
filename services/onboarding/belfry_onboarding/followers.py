@@ -53,7 +53,7 @@ from .claim import page
 from .clients.odoo import OdooError
 from .core import Services, m2o_id
 from .groups_members import signed
-from .relay import RelayPublisher
+from .relay import RelayPublisher, internal_addr_of
 
 log = logging.getLogger(__name__)
 E = html.escape
@@ -124,7 +124,13 @@ def _relay(svc: Services) -> tuple[RelayPublisher, Any] | None:
     if svc.groups is None or not url:
         return None
     key = svc.groups.key
-    return RelayPublisher(url), (lambda template: signed(key, template))
+    internal = internal_addr_of(svc.settings.groups_api_url) if url.startswith("wss://") else None
+
+    def _sign(template: dict[str, Any]) -> dict[str, Any]:
+        return signed(key, template)
+
+    _sign._pool_key = f"groups:{key.pubkey}"  # type: ignore[attr-defined]
+    return RelayPublisher(url, internal_addr=internal), _sign
 
 
 def _publish(relay: RelayPublisher, sign: Any, kind: int, tags: list[list[str]]) -> None:
