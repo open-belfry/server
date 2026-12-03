@@ -651,3 +651,8 @@ pass.{$BELFRY_DOMAIN} {
 	import security
 	import onboarding_site pass
 }
+
+# The belfry's other domains (docs/domains.md): site blocks that redirect every page to this
+# domain, written by `belfry apply` from REDIRECT_DOMAINS (infra/data/apps/_domains/). No file
+# there (no other domain, or a belfry installed before this): the import matches nothing.
+import /srv/apps/_domains/*.caddy

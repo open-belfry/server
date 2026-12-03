@@ -127,6 +127,9 @@ class Settings(BaseSettings):
     osv_apps: bool = Field(default=False, alias="OSV_APPS")
     # the ones of that suite an admin added (appshome.EXTRAS keys, space-separated)
     extra_apps: str = Field(default="", alias="EXTRA_APPS")
+    # The belfry's other domains that redirect to this one (docs/domains.md, domains.py): names,
+    # space- or comma-separated. The proxy's file is written from the same setting by the host.
+    redirect_domains: str = Field(default="", alias="REDIRECT_DOMAINS")
     # the pass pages' sign-in: belfry (own e-mail + code page, passlogin.py) or authentik
     pass_signin: str = Field(default="belfry", alias="PASS_SIGNIN")
     # /changelog (community.py): written by infra/scripts/changelog.sh on the host, mounted here

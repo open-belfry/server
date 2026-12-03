@@ -68,6 +68,12 @@ def _groups_key(settings: Any) -> dict[str, str]:
     return {"pubkey": pk, "npub": hex_to_npub(pk)} if pk else {}
 
 
+def _redirects(settings: Any) -> list[str]:
+    from . import domains
+
+    return domains.redirects(settings)
+
+
 def document(settings: Any) -> dict[str, Any]:
     """The discovery document. Addresses not configured here are left out."""
     public = _url(settings.public_url)
@@ -100,6 +106,9 @@ def document(settings: Any) -> dict[str, Any]:
         "code": _code(settings),
         "name": settings.community_name,
         "domain": domain,
+        # docs/domains.md: the one name in links and addresses, and the belfry's other domains
+        # whose pages redirect to it
+        "domains": {"primary": domain, "redirects": _redirects(settings)},
         "nip05_domain": settings.nip05_domain,
         "site": site,
         "pass": public,

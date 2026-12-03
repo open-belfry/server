@@ -1,0 +1,327 @@
+"""A belfry's other domains (docs/domains.md): the admins' list, and adding or removing one.
+
+A belfry has one **primary** domain (BELFRY_DOMAIN): the name in links, addresses and mail. This
+is step 1 of holding more than one: other domains that **redirect**. Every page of such a domain
+(the domain itself, www., chat. and belfry.) goes to the same place on the primary, with a
+temporary redirect; nothing else answers there. The names are the setting REDIRECT_DOMAINS
+(infra/.env); the host's ``belfry apply`` writes the proxy's file from it (domainrules.py, the
+same rules as here).
+
+A domain is accepted only when its DNS points at the belfry: every address it has is one of the
+primary's, and it has at least one.
+
+A change made here travels like an added app: it is written to the setup folder's pending.env
+(setup.write_pending, ``BELFRY_REDIRECT_DOMAINS``), the host applies it (``belfry setup-apply``),
+and the service starts again with the new setting. Until then the list shows the name as
+``"pending": "add" | "remove"`` (what was asked is kept in ``domains-wanted.json`` next to
+pending.env, for an hour at most: an apply that failed is not "pending" for ever).
+
+API (belfry.<domain>/api/v1/…, NIP-98, the belfry's admins only):
+
+- ``GET /domains`` → ``{"primary": "<domain>", "domains": [{"name", "role": "primary" |
+  "redirect", "dns": "points_here" | "not_yet" | "unknown", "wildcard": bool, "records": [{"type":
+  "A" | "AAAA", "name": "@" | "*", "value"}] (only when not_yet), "ready": bool, "pending"?}]}``.
+  ``ready``: the name is in the applied setting and https://<name>/ answers a redirect to the
+  primary (asked from here, kept 60 s).
+- ``POST /domains`` ``{"add": "<name>", "role": "redirect"}`` → 202 ``{"queued": true, …the
+  list}``. 422 ``invalid`` with ``reason`` (``format``, ``primary``, ``under_primary``,
+  ``overlap``, ``role``), 409 ``exists``, 409 ``limit``, 409 ``dns`` with ``records`` (the DNS
+  does not point here yet), 503 ``dns_unknown`` (DNS could not be asked), 409 ``unsupported``
+  (this belfry has no setup folder: ``belfry domains add`` over SSH).
+- ``POST /domains`` ``{"remove": "<name>"}`` → 202 the same. 409 ``primary`` for the primary,
+  404 ``not_found``.
+- ``POST /domains`` ``{"check": "<name>"}`` → ``{"name", "dns", "wildcard", "records"?}``: the
+  DNS state only; changes nothing.
+
+Other errors: 403 ``not_admin``, 400 ``invalid_json``, 422 ``invalid`` ``reason: body`` (not
+exactly one of add / remove / check).
+
+The functions (``listing``, ``add``, ``remove``, ``check``) are what a console page calls.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import logging
+import os
+import secrets
+import threading
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+
+import httpx
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
+
+from . import domainrules, pages
+from .core import Services
+
+log = logging.getLogger(__name__)
+
+NO_STORE = {"Cache-Control": "no-store"}
+KEY = "BELFRY_REDIRECT_DOMAINS"
+WANTED_FILE = "domains-wanted.json"
+WANTED_SECONDS = 3600
+READY_SECONDS = 60.0
+READY_TIMEOUT = 4.0
+
+
+def primary(settings: Any) -> str:
+    return domainrules.normal(pages.site_domain(settings) or settings.nip05_domain or "")
+
+
+def redirects(settings: Any) -> list[str]:
+    """The redirect domains of the applied setting (what the proxy answers for)."""
+    return domainrules.accepted(getattr(settings, "redirect_domains", "") or "", primary(settings))
+
+
+# ── DNS ─────────────────────────────────────────────────────────────────────────────────────
+def check(settings: Any, name: str) -> dict[str, Any]:
+    """Where NAME points (domainrules.check). Blocking, at most DNS_SECONDS: call it off the
+    event loop."""
+    name = domainrules.normal(name)
+    got = domainrules.check(name, primary(settings), domainrules.RESOLVE)
+    if got["dns"] != "not_yet":
+        got.pop("records", None)
+    return {"name": name, **got}
+
+
+# ── ready: the name answers a redirect to the primary ───────────────────────────────────────
+def _head(name: str) -> tuple[int, str]:
+    """(status, Location) of https://NAME/, not following it."""
+    with httpx.Client(timeout=READY_TIMEOUT, follow_redirects=False) as c:
+        r = c.get(f"https://{name}/")
+    return r.status_code, r.headers.get("location", "")
+
+
+FETCH: Callable[[str], tuple[int, str]] = _head  # tests: no network
+_ready: dict[tuple[str, str], tuple[float, bool]] = {}
+_ready_lock = threading.Lock()
+
+
+def forget() -> None:
+    with _ready_lock:
+        _ready.clear()
+
+
+def answers(name: str, to: str) -> bool:
+    """https://NAME/ redirects to https://TO/…; asked at most once a minute; never raises."""
+    now = time.monotonic()
+    with _ready_lock:
+        hit = _ready.get((name, to))
+        if hit and now - hit[0] < READY_SECONDS:
+            return hit[1]
+    try:
+        status, location = FETCH(name)
+        ok = status in (301, 302, 303, 307, 308) and (
+            location == f"https://{to}" or location.startswith(f"https://{to}/")
+        )
+    except Exception as exc:  # noqa: BLE001 — a check, never an error
+        log.info("domains: https://%s/ did not answer: %s", name, type(exc).__name__)
+        ok = False
+    with _ready_lock:
+        _ready[(name, to)] = (now, ok)
+    return ok
+
+
+# ── what was asked and is not applied yet ───────────────────────────────────────────────────
+def _folder(settings: Any):
+    from . import setup
+
+    return setup.setup_dir(settings)
+
+
+def wanted(settings: Any) -> list[str]:
+    """The list an admin last asked for while the host has not applied it; else the applied
+    one."""
+    applied = redirects(settings)
+    folder = _folder(settings)
+    if folder is None:
+        return applied
+    try:
+        data = json.loads((folder / WANTED_FILE).read_text())
+        names, at = data["domains"], float(data["at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return applied
+    if not isinstance(names, list) or time.time() - at > WANTED_SECONDS:
+        return applied
+    return domainrules.accepted(" ".join(str(n) for n in names), primary(settings))
+
+
+def _queue(settings: Any, names: list[str], by: str) -> None:
+    """Hand the new list to the host (pending.env) and remember it was asked."""
+    from . import setup
+
+    try:
+        setup.write_pending(settings, {KEY: " ".join(names)}, by or "an admin")
+    except (ValueError, OSError) as exc:
+        log.warning("domains: could not queue the change: %s", exc)
+        raise Refusal(
+            409, "unsupported", "This belfry can't change its domains from here."
+        ) from exc
+    folder = _folder(settings)
+    if folder is not None:
+        tmp = folder / f".{WANTED_FILE}.{secrets.token_hex(4)}"
+        with contextlib.suppress(OSError):
+            tmp.write_text(json.dumps({"domains": names, "at": int(time.time())}))
+            os.replace(tmp, folder / WANTED_FILE)
+
+
+class Refusal(Exception):
+    """A change that is not made: ``error`` is a fixed key, ``extra`` more fields of the answer."""
+
+    def __init__(self, status: int, error: str, message: str, **extra: Any):
+        super().__init__(message)
+        self.status, self.error, self.message, self.extra = status, error, message, extra
+
+
+# ── the list ────────────────────────────────────────────────────────────────────────────────
+def _row(settings: Any, name: str, applied: bool, pending: str = "") -> dict[str, Any]:
+    row: dict[str, Any] = {"role": "redirect", **check(settings, name)}
+    row["ready"] = applied and answers(name, primary(settings))
+    if pending:
+        row["pending"] = pending
+    return row
+
+
+def listing(settings: Any) -> dict[str, Any]:
+    """The belfry's domains, the primary first. Blocking (DNS, HTTPS)."""
+    p = primary(settings)
+    applied, want = redirects(settings), wanted(settings)
+    rows: list[dict[str, Any]] = [
+        {"name": p, "role": "primary", "dns": "points_here", "wildcard": True, "ready": True}
+    ]
+    jobs = [(n, True, "" if n in want else "remove") for n in applied]
+    jobs += [(n, False, "add") for n in want if n not in applied]
+    if jobs:  # each row asks DNS and the name itself: together, not one after the other
+        with ThreadPoolExecutor(max_workers=len(jobs), thread_name_prefix="domains") as pool:
+            rows += list(pool.map(lambda j: _row(settings, *j), jobs))
+    return {"primary": p, "domains": rows}
+
+
+def check_name(settings: Any, name: Any) -> dict[str, Any]:
+    """The DNS state of a name someone typed: only a plain domain name is ever looked up."""
+    name = domainrules.normal(name) if isinstance(name, str) else ""
+    try:
+        domainrules.validate(name, primary(settings), [])
+    except domainrules.Refused as exc:
+        raise Refusal(422, "invalid", "This domain can't be added.", reason=exc.reason) from exc
+    return check(settings, name)
+
+
+def add(settings: Any, name: str, role: str = "redirect", by: str = "") -> dict[str, Any]:
+    """Queue NAME as a redirect domain, or Refusal. Blocking (DNS)."""
+    if role != "redirect":
+        raise Refusal(422, "invalid", "A domain is added as a redirect.", reason="role")
+    if not isinstance(name, str):
+        raise Refusal(422, "invalid", "That is not a domain name.", reason="format")
+    name = domainrules.normal(name)
+    want = wanted(settings)
+    try:
+        domainrules.validate(name, primary(settings), want)
+    except domainrules.Refused as exc:
+        if exc.reason == "duplicate":
+            raise Refusal(409, "exists", "This domain is on the list already.") from exc
+        if exc.reason == "limit":
+            raise Refusal(409, "limit", "A belfry holds at most ten other domains.") from exc
+        raise Refusal(422, "invalid", "This domain can't be added.", reason=exc.reason) from exc
+    dns = check(settings, name)
+    if dns["dns"] == "unknown":
+        raise Refusal(503, "dns_unknown", "The domain's DNS could not be read. Try again.")
+    if dns["dns"] != "points_here":
+        raise Refusal(
+            409,
+            "dns",
+            "This domain does not point at the belfry yet.",
+            records=dns.get("records") or [],
+        )
+    _queue(settings, [*want, name], by)
+    log.info("domains: %s queued as a redirect", name)
+    return {"queued": True, **listing(settings)}
+
+
+def remove(settings: Any, name: str, by: str = "") -> dict[str, Any]:
+    """Queue NAME's removal, or Refusal."""
+    name = domainrules.normal(name) if isinstance(name, str) else ""
+    if name and name == primary(settings):
+        raise Refusal(409, "primary", "The belfry's own domain can't be removed.")
+    want = wanted(settings)
+    if name not in want:
+        raise Refusal(404, "not_found", "This domain is not on the list.")
+    _queue(settings, [n for n in want if n != name], by)
+    log.info("domains: %s queued for removal", name)
+    return {"queued": True, **listing(settings)}
+
+
+# ── the API ─────────────────────────────────────────────────────────────────────────────────
+def register(app: FastAPI) -> None:
+    from . import membership
+    from .holder_invites import ApiError, authenticate
+
+    def admin_of(request: Request, method: str, body: bytes) -> str:
+        s: Services = request.app.state.services
+        caller = authenticate(
+            s,
+            request.app.state.api_seen,
+            request.headers.get("authorization"),
+            method,
+            "/api/domains",
+            body,
+        )
+        return caller
+
+    def refuse(exc: Refusal) -> JSONResponse:
+        return JSONResponse(
+            {"error": exc.error, "message": exc.message, **exc.extra},
+            status_code=exc.status,
+            headers=NO_STORE,
+        )
+
+    def only_admins(s: Services, caller: str) -> None:
+        if not membership.is_admin(s, caller):
+            raise ApiError(403, "not_admin", "Only the belfry's admins manage its domains.")
+
+    @app.get("/api/domains")
+    async def domains_get(request: Request) -> JSONResponse:
+        s: Services = request.app.state.services
+        caller = admin_of(request, "GET", b"")
+
+        def run() -> dict[str, Any]:
+            only_admins(s, caller)
+            return listing(s.settings)
+
+        return JSONResponse(await run_in_threadpool(run), headers=NO_STORE)
+
+    @app.post("/api/domains")
+    async def domains_post(request: Request) -> JSONResponse:
+        s: Services = request.app.state.services
+        body = await request.body()
+        caller = admin_of(request, "POST", body)
+        try:
+            data = json.loads(body or b"{}")
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):
+            raise ApiError(400, "invalid_json", "Send a JSON object.")
+
+        def run() -> tuple[int, dict[str, Any]]:
+            only_admins(s, caller)
+            asked = [k for k in ("add", "remove", "check") if k in data]
+            if len(asked) != 1 or not isinstance(data[asked[0]], str):
+                raise Refusal(422, "invalid", "Send one of add, remove or check.", reason="body")
+            if asked[0] == "check":
+                return 200, check_name(s.settings, data["check"])
+            by = membership._admin_email(s, caller)[1]
+            if asked[0] == "add":
+                return 202, add(s.settings, data["add"], data.get("role", "redirect"), by)
+            return 202, remove(s.settings, data["remove"], by)
+
+        try:
+            status, out = await run_in_threadpool(run)
+        except Refusal as exc:
+            return refuse(exc)
+        return JSONResponse(out, status_code=status, headers=NO_STORE)

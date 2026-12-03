@@ -53,6 +53,7 @@ from . import (
     dbcheck,
     devices,
     discovery,
+    domains,
     drops,
     email_code,
     eudi,
@@ -365,6 +366,7 @@ def create_app(services: Services | None = None) -> FastAPI:
     whois.register(app)  # /api/whois: member, agent or guest, per key (whois.py)
     passkeys.register(app)  # /api/passkeys: members' passkeys (passkeys.py)
     membership.register(app)  # /api/membership, /api/applications (membership.py)
+    domains.register(app)  # /api/domains: the belfry's other domains, for admins (domains.py)
     charter.register(app)  # /api/charter: the belfry's agreements, for guests (charter.py)
     vouches.register(app)  # /api/group-requests/check: groups accept by vouches (vouches.py)
     usernames.register(app)  # /api/username: a member changes their address (usernames.py)

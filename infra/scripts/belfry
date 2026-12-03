@@ -31,6 +31,12 @@
 #   (apply and update pull prebuilt images when GitHub has them for this code; BELFRY_BUILD_LOCAL=1
 #   builds everything here. After a successful apply the superseded image versions are removed,
 #   all but the newest one; BELFRY_KEEP_IMAGES=1 keeps them)
+#   belfry domains                   the belfry's domains: its own, and the ones that redirect
+#                                    to it (docs/domains.md)
+#   belfry domains add NAME [--no-check]   every page of NAME, www.NAME, chat.NAME and
+#                                    belfry.NAME goes to the same place on the belfry's domain.
+#                                    NAME's DNS must point at this server (--no-check: not asked)
+#   belfry domains remove NAME       NAME stops answering
 #   belfry app install NAME DIR      serve a built web app at <domain>/NAME/ (list, remove NAME;
 #                                    the shipped one, the chat at chat.<domain>, comes with belfry apply)
 #   belfry compose ARGS…             docker compose with the right files and profile
@@ -39,6 +45,8 @@
 #   BELFRY_NAME                      community name (start page, belfry.json, mails)
 #   BELFRY_THEME                     belfry (the only base look; own files: belfry theme)
 #   BELFRY_EXTRA_APPS                apps added on apps.<domain>: calendar vote wallet groups village
+#   BELFRY_REDIRECT_DOMAINS          other domains whose pages redirect to this belfry's (space-
+#                                    separated; empty: none; docs/domains.md)
 #   BELFRY_REGISTER                  belfry | odoo: who is who lives in the belfry's own register
 #                                    (no Odoo) or in Odoo (the add-on: billing, shifts, CRM)
 #   BELFRY_SIGNER                    keycast | belfry: who holds the members' keys. belfry =
@@ -293,6 +301,12 @@ cmd_config() {
       [[ " ${EXTRA_KEYS[*]} " == *" $a "* ]] || die "BELFRY_EXTRA_APPS: $a is not one of ${EXTRA_KEYS[*]}"
     done
     pairs+=(EXTRA_APPS "$(echo $BELFRY_EXTRA_APPS)")
+  fi
+  if [[ -n "${BELFRY_REDIRECT_DOMAINS+set}" ]]; then  # may be empty: none
+    local rd
+    rd=$(python3 "$DOMAINRULES" normalize "$(env_get BELFRY_DOMAIN)" "$BELFRY_REDIRECT_DOMAINS" 2>&1) \
+      || die "BELFRY_REDIRECT_DOMAINS: $(domain_refusal "$rd")"
+    pairs+=(REDIRECT_DOMAINS "$rd")
   fi
   if [[ -n "${BELFRY_GIT_REPO:-}" ]]; then
     [[ "$BELFRY_GIT_REPO" =~ ^(nostr|https):// ]] || die "BELFRY_GIT_REPO is a nostr:// (ngit) or https:// URL"
@@ -549,6 +563,7 @@ cmd_apply() {
     say "No prebuilt images for this version of the code: building them here (the signer takes 15 to 30 minutes)"
   fi
   shipped_apps
+  write_domains || say "  warning: the domain redirects could not be written"  # before the proxy starts or reloads
   # the signer's token and master key, on a belfry installed before they existed
   if own_signer && [[ ! -s "$SECRETS/signer_token" || ! -s "$SECRETS/signer_master_key" ]]; then
     infra/scripts/gen-secrets.sh >/dev/null
@@ -823,7 +838,7 @@ SETUP_DIR="$INFRA/data/setup"
 SETUP_KEYS=(BELFRY_RESEND_API_KEY BELFRY_LETTERMINT_API_KEY BELFRY_MAIL_FROM BELFRY_NAME BELFRY_THEME BELFRY_ENV_HOMEPAGE
   BELFRY_GIT_REPO BELFRY_STRIPE_PUBLISHABLE_KEY BELFRY_STRIPE_SECRET_KEY BELFRY_MOLLIE_API_KEY
   BELFRY_ACCOUNTING_ODOO_URL BELFRY_ACCOUNTING_ODOO_DB BELFRY_ACCOUNTING_ODOO_ISSUER
-  BELFRY_ACCOUNTING_ODOO_API_KEY BELFRY_EXTRA_APPS)
+  BELFRY_ACCOUNTING_ODOO_API_KEY BELFRY_EXTRA_APPS BELFRY_REDIRECT_DOMAINS)
 
 setup_folder() {
   mkdir -p "$SETUP_DIR"
@@ -851,6 +866,7 @@ def secret(n):
     return os.path.isfile(p) and os.path.getsize(p) > 0
 names = {"BELFRY_NAME": "COMMUNITY_NAME", "BELFRY_MAIL_FROM": "MAIL_FROM", "BELFRY_THEME": "THEME",
          "BELFRY_ENV_HOMEPAGE": "HOMEPAGE", "BELFRY_GIT_REPO": "GIT_REPO", "BELFRY_EXTRA_APPS": "EXTRA_APPS",
+         "BELFRY_REDIRECT_DOMAINS": "REDIRECT_DOMAINS",
          "BELFRY_STRIPE_PUBLISHABLE_KEY": "STRIPE_PUBLISHABLE_KEY",
          "BELFRY_ACCOUNTING_ODOO_URL": "ACCOUNTING_ODOO_URL",
          "BELFRY_ACCOUNTING_ODOO_DB": "ACCOUNTING_ODOO_DB",
@@ -1261,6 +1277,92 @@ cmd_app() {
   esac
 }
 
+# ── the belfry's other domains (docs/domains.md) ──
+# One primary domain (BELFRY_DOMAIN) and domains that redirect to it (REDIRECT_DOMAINS in .env).
+# The rules (which names, the proxy's file, the DNS check) are one file the onboarding service
+# uses too: services/onboarding/belfry_onboarding/domainrules.py (standard library only).
+DOMAINRULES="$ROOT/services/onboarding/belfry_onboarding/domainrules.py"
+domain_refusal() {  # "<reason>: <name>" from domainrules.py, in words
+  local reason=${1%%:*} name=${1#*: }
+  case "$reason" in
+    format) echo "$name is not a domain name (like example.org: no https://, no path, no port)" ;;
+    primary) echo "$name is this belfry's own domain" ;;
+    under_primary) echo "$name is under this belfry's own domain" ;;
+    overlap) echo "$name shares a host (www., chat. or belfry.) with another of the belfry's domains" ;;
+    duplicate) echo "$name is on the list already" ;;
+    limit) echo "a belfry holds at most ten other domains" ;;
+    *) echo "$1" ;;
+  esac
+}
+# The proxy's file for the redirect domains: infra/data/apps/_domains/redirects.caddy, imported
+# at the top level of the Caddyfile (/srv/apps/_domains/*.caddy). Written from checked names with
+# a fixed template; no names, no file. If the running proxy refuses its configuration with the
+# file and takes it without, the file is put aside (a proxy that can't load is every site down).
+write_domains() {
+  local dir="$APPS_DIR/_domains" text
+  local file="$dir/redirects.caddy"
+  mkdir -p "$dir"; chmod 755 "$dir" 2>/dev/null || true
+  if ! text=$(python3 "$DOMAINRULES" caddy "$(env_get BELFRY_DOMAIN)" "$(env_get REDIRECT_DOMAINS)" 2>&1); then
+    say "  warning: REDIRECT_DOMAINS in infra/.env is not accepted ($(domain_refusal "$text")): no domain redirects until it is fixed"
+    text=""
+  fi
+  if [[ -z "$text" ]]; then rm -f "$file"; return 0; fi
+  printf '%s\n' "$text" > "$file.new"
+  chmod 644 "$file.new"
+  mv "$file.new" "$file"
+  compose ps --status running -q proxy 2>/dev/null | grep -q . || return 0
+  local check=(compose exec -T proxy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile)
+  if ! "${check[@]}" >/dev/null 2>&1; then
+    mv "$file" "$file.refused"
+    if "${check[@]}" >/dev/null 2>&1; then
+      say "  warning: the proxy refuses the domain redirects (kept in $file.refused): none until this is fixed"
+    else
+      mv "$file.refused" "$file"  # not this file's doing
+    fi
+  fi
+}
+cmd_domains() {
+  [[ -f "$ENV_FILE" ]] || die "$ENV_FILE missing: run install.sh first"
+  local primary now d name="" nocheck=0 a
+  primary=$(env_get BELFRY_DOMAIN); now=$(env_get REDIRECT_DOMAINS)
+  local action=${1:-list}; shift || true
+  for a in "$@"; do
+    if [[ "$a" == --no-check ]]; then nocheck=1; elif [[ -z "$name" ]]; then name=${a,,}; name=${name%.}
+    else die "usage: belfry domains [add NAME [--no-check] | remove NAME]"; fi
+  done
+  case "$action" in
+    list)
+      say "$primary  primary"
+      for d in $now; do say "$d  redirects to $primary"; done
+      ;;
+    add)
+      [[ -n "$name" ]] || die "usage: belfry domains add NAME [--no-check]"
+      local new out rc=0
+      new=$(python3 "$DOMAINRULES" normalize "$primary" "$now $name" 2>&1) || die "$(domain_refusal "$new")"
+      if [[ $nocheck -eq 0 ]]; then
+        out=$(python3 "$DOMAINRULES" check "$primary" "$name") || rc=$?
+        case $rc in
+          0) if grep -qx wildcard_missing <<<"$out"; then say "  note: chat.$name does not point here yet (the * record): chat.$name and belfry.$name answer once it does"; fi ;;
+          3) say "$name does not point at this belfry yet. Set these records at its DNS provider (@ is the domain itself, * every name under it), then run this again:"
+             tail -n +2 <<<"$out" | sed 's/^/  /'
+             exit 1 ;;
+          *) die "the DNS of $name could not be read; try again (or --no-check when you know it points here)" ;;
+        esac
+      fi
+      BELFRY_REDIRECT_DOMAINS="$new" cmd_config
+      ;;
+    remove)
+      [[ -n "$name" ]] || die "usage: belfry domains remove NAME"
+      [[ "$name" != "$primary" ]] || die "$name is this belfry's own domain"
+      [[ " $now " == *" $name "* ]] || die "$name is not one of this belfry's other domains (belfry domains)"
+      local keep=()
+      for d in $now; do [[ "$d" == "$name" ]] || keep+=("$d"); done
+      BELFRY_REDIRECT_DOMAINS="${keep[*]:-}" cmd_config
+      ;;
+    *) die "usage: belfry domains [add NAME [--no-check] | remove NAME]" ;;
+  esac
+}
+
 case "${1:-help}" in
   status) cmd_status ;;
   config) shift; cmd_config "$@" ;;
@@ -1282,6 +1384,7 @@ case "${1:-help}" in
   setup-units) cmd_setup_units ;;
   theme) shift; cmd_theme "$@" ;;
   app) shift; cmd_app "$@" ;;
+  domains) shift; cmd_domains "$@" ;;
   logs) shift; compose --profile app logs -f --tail=100 "$@" ;;
   compose) shift; compose "$@" ;;
   help|-h|--help) sed -n '2,/^set -euo/p' "$SELF" | sed '$d; s/^# \{0,1\}//' ;;

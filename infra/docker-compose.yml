@@ -774,6 +774,9 @@ services:
       OSV_APPS: ${OSV_APPS:-1}
       # the ones an admin added on apps.<domain> (calendar vote wallet groups village)
       EXTRA_APPS: ${EXTRA_APPS:-}
+      # the belfry's other domains, which redirect to this one (docs/domains.md; the proxy's
+      # file is written from the same setting by `belfry apply`)
+      REDIRECT_DOMAINS: ${REDIRECT_DOMAINS:-}
       PASS_SIGNIN: ${PASS_SIGNIN:-authentik}
       # push notifications to the phone apps go through this gateway (push.py); empty: no push
       PUSH_GATEWAY_URL: ${PUSH_GATEWAY_URL-https://push.belfry.sh}
