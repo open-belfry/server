@@ -161,6 +161,14 @@ belfry domains remove NAME
 `"domains": {"primary": "<domain>", "redirects": ["…"]}` (the applied setting). `domain` and
 everything else are unchanged.
 
+## Mail on the other domains (built)
+
+Incoming mail for `name@D`, D any of the belfry's other domains, is delivered as `name@<primary>`
+(`mail.domains_in`, `mail.resolve`): members, channels, aliases and postmaster alike. Nothing is
+set per address. D receives once it has an MX record naming the primary's mail host
+(`D MX 10 <primary>.`; the mail front's certificate is the primary's, which is the name the MX
+gives). Mail members send still leaves from `name@<primary>`.
+
 ## What steps 2 and 3 will have to change (not built)
 
 The primary is assumed in many places as the only name: the NIP-98 URL check, the relays' AUTH

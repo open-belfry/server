@@ -732,3 +732,13 @@ def test_a_sent_card_names_the_draft_it_was_sent_from(m, inbox, monkeypatch):
         ),
     )
     assert ["draft", draft] in inbox[-1]["tags"]
+
+
+def test_the_belfrys_other_domains_are_the_same_mailboxes(m, monkeypatch):
+    """docs/domains.md: name@other-domain is name@domain; a domain not on the list is not ours."""
+    assert mail.resolve(m, "ana@other.example") is None
+    monkeypatch.setattr(m.settings, "redirect_domains", "other.example second.example", raising=False)
+    assert mail.resolve(m, "Ana@other.example") == mail.resolve(m, "ana@belfry.test")
+    assert mail.resolve(m, "garden@second.example") == {"kind": "channel", "channel": "garden"}
+    assert mail.resolve(m, "ana@chat.other.example") is None
+    assert mail.resolve(m, "ana@elsewhere.org") is None

@@ -116,6 +116,16 @@ def domain(svc: Services) -> str:
     return (svc.settings.nip05_domain or "").lower()
 
 
+def domains_in(svc: Services) -> set[str]:
+    """The domains whose mail is this belfry's: its own, and its other domains (docs/domains.md).
+    name@other is the same mailbox as name@domain; a domain receives only once its MX points here."""
+    from . import domainrules
+
+    own = domain(svc)
+    others = domainrules.accepted(getattr(svc.settings, "redirect_domains", "") or "", own)
+    return {own, *others}
+
+
 def _limited(key: str, limit: int, seconds: float) -> bool:
     now = time.monotonic()
     with _lock:
@@ -356,7 +366,7 @@ def resolve(svc: Services, address: str) -> dict[str, Any] | None:
     """What ADDRESS is here: a member, a channel or the admins (cached a minute), else None."""
     local, _, dom = address.strip().lower().rpartition("@")
     local = local.split("+", 1)[0]
-    if dom != domain(svc) or not LOCAL.match(local):
+    if dom not in domains_in(svc) or not LOCAL.match(local):
         return None
     with _lock:
         held = _cache.get(local)

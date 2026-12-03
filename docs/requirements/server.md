@@ -113,6 +113,10 @@ Prefix `SRV`. The belfry server (`open-belfry/server`, branch `main`; until 2026
   records to set. At most ten; never a name under the primary. (lead, 2026-12-03)
 - **SRV-59** [server] An old name of a belfry never stops answering by itself: a belfry's primary
   is not switched before the old name can "still answer". LATER, not built. (owner, 2026-12-03)
+- **SRV-60** [server] Mail to `name@<another domain of the belfry>` is mail to `name@<domain>`:
+  the same members, channels and aliases. A domain receives once its MX points at the belfry.
+  Answers leave from the primary's address. (owner, 2026-12-03: "Make sure that I'm reachable at
+  xavier@openbelfry.org and that there is an email hello@openbelfry.org")
 
 ## The signer and sessions
 
