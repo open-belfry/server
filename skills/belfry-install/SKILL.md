@@ -6,7 +6,7 @@ description: Set up a new Belfry (a digital belfry for a community) on a VPS, or
 # Installing a Belfry on a server
 
 A Belfry runs a community's sign-in, members' Nostr keys, relays, files, membership passes and
-apps on one VM. One script sets it up: `https://belfry.sh/install.sh` (the source is
+apps on one VM. One script sets it up: `https://raw.githubusercontent.com/open-belfry/server/main/install.sh` (the source is
 `install.sh` in github.com/open-belfry/server). Everything below happens over SSH as root.
 
 ## Before you start, ask the person for
@@ -50,7 +50,7 @@ Never ask for or print secrets in the chat.
 ## Steps
 
 1. Check first, changing nothing:
-   `ssh root@<host> 'curl -fsSL https://belfry.sh/install.sh | bash -s -- --dry-run --domain <domain> --email <email> --yes'`.
+   `ssh root@<host> 'curl -fsSL https://raw.githubusercontent.com/open-belfry/server/main/install.sh | bash -s -- --dry-run --domain <domain> --email <email> --yes'`.
    Fix what it marks with ✗ (usually DNS; records can take a few minutes).
 2. Write the settings to `/root/belfry.env` on the server, mode 600, one `BELFRY_*=value` per
    line: `BELFRY_DOMAIN`, `BELFRY_EMAIL`, `BELFRY_NAME`, `BELFRY_RESEND_API_KEY`
@@ -59,7 +59,7 @@ Never ask for or print secrets in the chat.
    `BELFRY_MOLLIE_API_KEY`, `BELFRY_ACCOUNTING_ODOO_URL`, `_DB`, `_ISSUER`, `_API_KEY`,
    `BELFRY_CUSTODY_RECIPIENTS="age1… age1…"`. Send the file over SSH's standard input, not as
    a command-line argument.
-3. Install: `ssh root@<host> 'curl -fsSL https://belfry.sh/install.sh | bash -s -- --config /root/belfry.env --yes'`.
+3. Install: `ssh root@<host> 'curl -fsSL https://raw.githubusercontent.com/open-belfry/server/main/install.sh | bash -s -- --config /root/belfry.env --yes'`.
    The first run takes about 10 minutes when prebuilt images exist for the code, and 20 to 40
    when the server builds the signer itself; run it in the background or with a long timeout. The log is `/var/log/belfry-install.log`. Running it again resumes and keeps
    what exists.

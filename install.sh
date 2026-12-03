@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Belfry installer: a digital belfry for your community on a fresh VPS.
 #
-#   curl -fsSL https://belfry.sh/install.sh | sudo bash
-#   curl -fsSL https://belfry.sh/install.sh | sudo bash -s -- --domain belfry.example.org
+#   curl -fsSL https://raw.githubusercontent.com/open-belfry/server/main/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/open-belfry/server/main/install.sh | sudo bash -s -- --domain belfry.example.org
 #
 # It asks for what it needs at the start (or takes it from flags, BELFRY_* variables or a config
 # file), checks the server and the DNS, and only then changes the server:
@@ -32,7 +32,7 @@
 #   BELFRY_ACCOUNTING_ODOO_DB=…  BELFRY_ACCOUNTING_ODOO_API_KEY=…  BELFRY_ACCOUNTING_ODOO_ISSUER=…
 #   BELFRY_CUSTODY_RECIPIENTS="age1… age1…"   # optional: stewards' age/YubiKey recipients
 #   EOF
-#   curl -fsSL https://belfry.sh/install.sh | bash -s -- --config /root/belfry.env --yes
+#   curl -fsSL https://raw.githubusercontent.com/open-belfry/server/main/install.sh | bash -s -- --config /root/belfry.env --yes
 #
 # Later changes: `belfry config FILE` (same names), `belfry status`, `belfry help`.
 # Docs: https://belfry.sh/docs/install/ · source: https://github.com/open-belfry/server
@@ -181,7 +181,7 @@ EOF
   # ── 1. The server ────────────────────────────────────────────────────────────────────────────
   step "This server"
   local problems=0
-  [[ "$(id -u)" -eq 0 ]] && ok "running as root" || { if [[ $DRY_RUN -eq 1 ]]; then warn "not root (needed for the real run)"; else die "run as root: curl -fsSL https://belfry.sh/install.sh | sudo bash"; fi; }
+  [[ "$(id -u)" -eq 0 ]] && ok "running as root" || { if [[ $DRY_RUN -eq 1 ]]; then warn "not root (needed for the real run)"; else die "run as root: curl -fsSL https://raw.githubusercontent.com/open-belfry/server/main/install.sh | sudo bash"; fi; }
   local os_id='' os_ver='' os_name=''
   if [[ -r /etc/os-release ]]; then
     os_id=$(. /etc/os-release; echo "${ID:-}"); os_ver=$(. /etc/os-release; echo "${VERSION_ID:-}"); os_name=$(. /etc/os-release; echo "${PRETTY_NAME:-}")
