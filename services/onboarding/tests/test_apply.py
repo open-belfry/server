@@ -10,7 +10,7 @@ from .test_steward import stewarding, web  # noqa: F401 - fixtures are used by n
 def test_apply_form_and_submit(web, odoo, authentik):  # noqa: F811
     page = web.get("/apply")
     assert page.status_code == 200
-    # volunteers and their shifts were Odoo's: the register's form has no such choice
+    # no volunteer choice: volunteering is asked for on the requests page
     assert 'action="/apply"' in page.text and 'name="kind"' not in page.text
     r = web.post(
         "/apply",

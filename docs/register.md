@@ -13,7 +13,7 @@ applications, e-mail codes, reports, feedback and followers. It speaks the same 
 (`OdooApi`), so the rest of the service is unchanged. Ids never get reused: the bunker derives every
 key from `odoo-partner-<id>` (the name is historical), so a moved belfry keeps every key.
 
-What it does not keep: invoices, payments, tiers and prices, volunteer shifts.
+What it does not keep: invoices, payments, tiers and prices. Volunteering is asked for on the requests page.
 
 Selling passes is separate from the register's RPC: products, prices and codes, orders with
 invoices in the community's own Odoo (Odoo Online works), Stripe or bank transfer

@@ -104,7 +104,6 @@ from . import (
     theme,
     usernames,
     villagers,
-    volunteer,
     vouches,
     wallet_tokens,
     webrequests,
@@ -391,7 +390,6 @@ def create_app(services: Services | None = None) -> FastAPI:
     remoteapps.register(app)  # /api/remote-apps: sign in to other Nostr apps (remoteapps.py)
     eventchat.register(app)  # /api/events/<link>/chat, photos, links, participants
     sitenotify.register(app)  # /api/site/notifications, /notifications/<token> (sitenotify.py)
-    volunteer.register(app)  # /shifts, /admin/shifts: volunteers' shifts (volunteer.py)
     wallet_tokens.register(app)  # /wallet/pass-tokens: the pass's tokens for the wallet
     holder_invites.register(app)  # /api/invites: invites by e-mail, signed with the holder's key
     discovery.register(app)  # /.well-known/belfry.json, /api/me, CORS of /api/* (discovery.py)

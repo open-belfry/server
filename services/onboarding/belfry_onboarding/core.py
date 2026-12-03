@@ -782,7 +782,7 @@ def _finish_activation(
     extra: dict[str, Any],
 ) -> str:
     """Accounts, keys, sign-in link, tokens and the activating write, for a pass whose payment
-    (or, for volunteers, shifts) is settled. ``extra``: more pass fields for the same write."""
+    is settled. ``extra``: more pass fields for the same write."""
     partner_id = partner["id"]
     member_number = _ensure_member_number(svc, partner)
     own_pubkey = own_key_of(pass_row)

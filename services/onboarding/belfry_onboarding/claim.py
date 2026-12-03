@@ -92,7 +92,7 @@ someone who is already in, or <a href="/apply">apply</a> and the stewards answer
 <li><strong>Use the apps and show your pass</strong> at the door, on your phone or in a wallet.</li>
 </ol>
 <p class="muted">No invite yet? Ask a friend who is coming, or <a href="/apply">apply to join</a>
-(as a visitor or as a volunteer).</p>
+.</p>
 </div>
 <h2 class="section">Already in?</h2>
 <ul class="links">{items}</ul>

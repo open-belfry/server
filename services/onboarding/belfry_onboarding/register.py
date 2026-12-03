@@ -10,7 +10,7 @@ service's code is the same with either. What it keeps:
 - invites (from admins, from members, by e-mail), applications, e-mail codes,
 - reports, feedback and followers.
 
-What it does not do: invoices, payments, tiers and prices, volunteer shifts. Those are the Odoo
+What it does not do: invoices, payments, tiers and prices. Those are the Odoo
 add-on's; asking for them here says so. A membership is free: an accepted invite or an admin
 opens it (core.activate_free_pass), it has no invoice.
 
@@ -74,8 +74,6 @@ BILLING = {
     "belfry.shift",
     "belfry.stripe.event",
 }
-# Read-only calls of the steward and shift pages: empty here, so those pages still open.
-SHIFT_LISTS = {"belfry_shift_board", "belfry_steward_volunteers", "belfry_volunteer_of_partner"}
 NEEDS_ODOO = "This needs the Odoo add-on (billing and shifts are not in the belfry's own register)."
 
 INVITE_DAYS = 14
@@ -393,8 +391,6 @@ class Register(OdooApi):
         return result
 
     def _dispatch(self, model: str, method: str, args: list[Any], kwargs: dict[str, Any]) -> Any:
-        if method in SHIFT_LISTS:  # the pages that list shifts and volunteers show none
-            return False if method == "belfry_volunteer_of_partner" else []
         if model in BILLING:
             if method in ("search_read", "read"):
                 return []
