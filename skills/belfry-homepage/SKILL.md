@@ -20,7 +20,8 @@ The apex of a belfry (`https://<domain>/`) is the community's front door. One se
 
 Whatever it is set to, the apex keeps:
 - Belfry's discovery files (`/.well-known/belfry.json`, `/.well-known/nostr.json`);
-- the short names (`/chat`, `/calendar`, `/apps`, …), which redirect to the apps.
+- the short names (`/chat`, `/calendar`, `/apps`, …), which redirect to the apps (each only
+  while that app runs on the belfry; otherwise the path is the website's).
 
 Belfry's own pages that used to answer on the apex (`/me`, `/apply`, `/claim/…`) redirect to
 `https://pass.<domain>`, and `https://pass.<domain>/` shows the join page. Link to it from the homepage
@@ -234,7 +235,7 @@ The belfry's own pages take these paths on the apex:
 
 - `/.well-known/belfry.json`, `/.well-known/nostr.json`
 - `/chat`, `/groups`, `/calendar`, `/programme`, `/vote`, `/people`, `/market`, `/photos`,
-  `/wallet`, `/apps`, `/shop` (the short names)
+  `/wallet`, `/apps` (the short names, each only while that app runs here)
 - the onboarding pages: `/me`, `/apply`, `/claim/…`, `/check/…`, `/door`, `/feedback`,
   `/help`, `/privacy`, `/terms`, `/refunds`, `/rules`, `/brand/…`, `/signin/…`, `/welcome/…`,
   `/proposals`, `/changelog`, `/monitor`, `/drop/…`, `/invite/…`, `/api/…` and every other path

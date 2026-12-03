@@ -6,7 +6,7 @@ description: Let people open a session in your app (web, mobile, bot or agent) w
 # Sign in with a belfry address
 
 Every member of a belfry has an address like `xavier@belfry.sh`: a Nostr NIP-05 name whose key
-the belfry's signer (Keycast) holds for them. Your app never sees that key. The person opens a
+the belfry's signer holds for them. Your app never sees that key. The person opens a
 **session** in your app with their own account: a NIP-46 connection on which their key signs what
 your app asks it to.
 

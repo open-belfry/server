@@ -40,8 +40,9 @@ An app finds every address of a Belfry (relays, file server, APIs, apps) in
   7 days.
 - **The visitor's details only.** Use the visitor's own name and e-mail address. The receipt and
   the sign-in codes are sent there. Never use your own address or one you made up.
-- **Payment is the visitor's.** The order returns `card_url` (Stripe Checkout: card,
-  Bancontact, Apple Pay, Google Pay) and `pay_url` (the bank transfer page). Give them to the
+- **Payment is the visitor's.** The order returns `card_url` (the belfry's online payment
+  page, Stripe or Mollie: card, Bancontact and the other methods the community switched on) and
+  `pay_url` (the bank transfer page). Give them to the
   visitor. Pay yourself only if the visitor told you to and gave you a payment method for this.
 - **The order's key is a credential.** The checkout is signed with a key you make for this
   visitor; whoever holds it can follow the order and, once paid, is signed in as the buyer
@@ -58,7 +59,7 @@ An app finds every address of a Belfry (relays, file server, APIs, apps) in
 - **Buying**: the website's `https://<domain>/tickets`, or the API (section 2). Anyone can buy;
   no invite is needed.
 - **In kind or sponsored**: `https://<domain>/tickets/in-kind` (help at the village, e.g.
-  cleaning shifts, instead of paying) and `/tickets/sponsored`. These are **public requests**
+  volunteering, instead of paying) and `/tickets/sponsored`. These are **public requests**
   (`POST /offers`, see the `belfry-sales` skill): the request and the name are shown publicly,
   the e-mail address never. The hosts answer in the request's thread; an approved request comes
   with a personal code by mail that makes the checkout free or cheaper.
@@ -124,7 +125,7 @@ Tell the visitor to expect the following. You can't do these steps for them.
 
 `https://chat.<domain>` is the app: channels, events, direct messages, e-mail, people.
 `https://apps.<domain>` lists the others the belfry runs; the older hosts (`groups.`,
-`calendar.`, `wallet.`, …) forward there.
+`calendar.`, `wallet.`, …) forward there unless the belfry runs that app.
 
 The apps run on Nostr. Each participant has a Nostr key, which Belfry keeps for them unless they
 move to a key of their own. A ticket and the key are separate: a refunded ticket ends access to
@@ -215,7 +216,7 @@ also `["payload", "<SHA-256 hex of the body>"]`. Send it as
   answers `401`, even if the request reaches the server.
 - **At most 60 requests a minute** from one address to `https://pass.<domain>/api/*`; more answer
   `429`. Wait a minute. Following an invite every few minutes is plenty: nothing changes until the
-  invitee pays.
+  invitee confirms their address.
 
 **The command.** The Belfry repository has one that does all of this for you
 (`services/onboarding`, `pip install ./services/onboarding`, Python 3.12):
@@ -251,8 +252,8 @@ for the holder to pass on (section 10).
 
 - The invitee confirms their address on the page, themselves. Their npub exists only once the
   membership is open. Until then `npub` is `false`.
-- `GET /api/invites/<id>` follows one invite: `state` is `open`, `reserved` (they ordered and the
-  payment is outstanding), `used`, `expired` or `revoked`; `pass_state` becomes `active` and `npub`
+- `GET /api/invites/<id>` follows one invite: `state` is `open`, `reserved` (they filled in the
+  form and haven't confirmed their address yet), `used`, `expired` or `revoked`; `pass_state` becomes `active` and `npub`
   is their key (`npub1…`) once they have joined.
 - `GET /api/invites` lists the holder's invites (by e-mail and as codes, `email` `""` for a code)
   and says whether the holder is a steward.
@@ -347,16 +348,16 @@ the code.
 ```json
 {"pubkey": "<hex>", "npub": "npub1…", "member": true, "steward": false,
  "nip05": "osv-0042@<domain>", "email": "dana@example.org",
- "passes": [{"id": 17, "state": "active", "tier": "week", "date_start": "2027-01-25",
-             "date_end": "2027-01-31", "payment": "paid", "tokens": 350}]}
+ "passes": [{"id": 17, "state": "active", "tier": "member", "date_start": "2026-11-02",
+             "date_end": "2099-12-31", "payment": null, "tokens": 0}]}
 ```
 
 `member` is true while a pass is `active`. A pass ordered with this key that isn't paid yet
 shows as `pending`; past ones as `expired` or `revoked`. A key Belfry doesn't know gets
 `"member": false, "passes": []`. `email` is the address behind the passes, or the one the key
-proved with `/api/email-code` (section 8); `null` otherwise. `tokens` is what the pass brought
-(50 village tokens per pass day): `GET /wallet/pass-tokens` returns them until a wallet
-collects them, afterwards they are in the participant's wallet, whose balance only the wallet
+proved with `/api/email-code` (section 8); `null` otherwise. `tokens` is what a sold pass brought
+(50 village tokens per pass day; a membership, a guest pass and an event ticket bring none):
+`GET /wallet/pass-tokens` returns them until a wallet collects them, afterwards they are in the participant's wallet, whose balance only the wallet
 app knows. Use it to show the holder where they stand, and wait for
 `member` before connecting to the relays (they refuse keys without an active pass).
 
@@ -442,15 +443,15 @@ app on the participant's own device. Then:
   address already holds another key in this Belfry: its `npub` is in the answer; the participant
   uses that key or moves to the new one on their account page; nothing changed), `409 key_taken`
   (the key is someone else's).
-- **Join with it.** Order the pass with `nostr_pubkey` and `nostr_proof` (section 2): the proof is
-  a kind-27235 event signed with the new key, tags `["u", "<the full order URL>"]` and
-  `["method", "POST"]`, no more than 10 minutes old. The key must not belong to anyone else.
-- **Wait for the pass.** Order with `return_url` (section 2) so the payer comes back to the app.
-  After payment, poll `GET /api/me` (section 6) until `member` is true; only then do the relays
-  let the key in (NIP-42 AUTH, signed by the app with the key). A key Belfry keeps is reached by
-  signing in (section 9) once the pass is active.
+- **The checkout does not take the app's key as the participant's.** A key the belfry doesn't
+  know that signs `POST /checkout` (section 2) is only the order's key: the ticket goes on a new
+  account whose key Belfry keeps. The participant reaches it by signing in (section 9). To use
+  the app's key instead, they move their account to it on their account page (see `other_key`
+  above).
+- **Wait for the pass.** Poll `GET /api/me` (section 6) with the app's key until `member` is
+  true; only then do the relays let the key in (NIP-42 AUTH, signed by the app with the key).
 - **Belfry can't recover this key.** The mnemonic is the backup; tell the participant. A lost
-  mnemonic means a lost key (the pass stays in Odoo; ask a steward).
+  mnemonic means a lost key (the pass stays in the belfry's register; ask a steward).
 - **Signing in to Belfry's own apps** (chat, calendar, wallet) then goes through the app's own
   signer, for example as a NIP-46 bunker or a NIP-07 browser extension, not "Sign in with Open
   Source Village", which serves keys Belfry keeps.
@@ -467,8 +468,10 @@ the permissions **Belfry event apps**. This is for keys Belfry keeps; a particip
 own key signs in with their own signer (section 8).
 
 It is OAuth 2.0 authorization code with PKCE (S256) against Keycast, `sign_in.keycast` in
-`/.well-known/belfry.json` (`https://apps.<domain>`). No registration is needed: pick a
-`client_id` (a short name of your app). `redirect_uri` must be `https://`, or `http://localhost`
+`/.well-known/belfry.json` (`https://apps.<domain>`). Pick a `client_id` (a short name of your
+app). With Keycast no registration is needed; on a belfry that runs its own signer these
+addresses lead to Belfry's own sign-in, which opens sessions only for apps an admin approved
+(the `belfry-app` skill, step 0). `redirect_uri` must be `https://`, or `http://localhost`
 while developing.
 
 1. Keep a random `state` and a `code_verifier` (43 to 128 characters) in the browser, then send it

@@ -17,9 +17,9 @@ covers what a steward, or an agent or app acting for one, can do and where.
   The steward pages on `pass.<domain>/steward` need Authentik; `shop.<domain>` is gone.
 - **Passes are event tickets** (`docs/sales.md` §10, `docs/checkin.md`): the 2-week pass is a
   ticket of the umbrella event, a day pass a ticket of one day's event, sold to anyone through
-  the checkout (Stripe or bank transfer). Invites open a free membership, not a pass, and a ticket
+  the checkout (Stripe, Mollie or bank transfer). Invites open a free membership, not a pass, and a ticket
   brings no village tokens.
-- **Money**: the belfry's admins switch sales on, set Stripe and the bank on
+- **Money**: the belfry's admins switch sales on, set Stripe or Mollie and the bank on
   `belfry.<domain>/sales` and `/plugins`, and mark transfers paid there.
 - **Who admits people to an event** is that event's hosts, not the belfry's admins (below,
   "Events: who decides who gets in").
@@ -74,8 +74,8 @@ tells an app where its own key stands, not someone else's:
 ```json
 {"pubkey": "<hex>", "npub": "npub1…", "member": true, "steward": true,
  "nip05": "osv-0042@<domain>", "email": "dana@example.org",
- "passes": [{"id": 17, "state": "active", "tier": "full", "date_start": "2027-01-25",
-             "date_end": "2027-01-31", "payment": "paid"}]}
+ "passes": [{"id": 17, "state": "active", "tier": "member", "date_start": "2026-11-02",
+             "date_end": "2099-12-31", "payment": null, "tokens": 0}]}
 ```
 
 - `member` is true while one pass is `active`. `passes` also lists a pass ordered with this key
@@ -90,9 +90,9 @@ On a belfry with its own register (Open Source Village) an invite opens a free *
 at `https://belfry.<domain>/invite/<token>`, not a pass: people who want to come to the village's
 days buy a ticket at `https://<domain>/tickets`. As in the participant skill (section 6, "Invites by e-mail or as a code"). For a steward:
 - `GET /api/invites` says `"steward": true`, and creating invites is not limited.
-- `POST /api/invites` `{"email", "name"?, "note"?}` mails the invite link. The invitee chooses
-  a pass and pays on the page. Their npub appears on `GET /api/invites/<id>` once the pass is
-  active, and then you can add them to groups.
+- `POST /api/invites` `{"email", "name"?, "note"?}` mails the invite link. The invitee gives a
+  name and confirms their address on the page. Their npub appears on `GET /api/invites/<id>`
+  once their membership is active, and then you can add them to groups.
 - An address whose owner holds an active pass already answers `{"state": "member", "npub"}`:
   nobody is invited twice.
 - The participant skill shows the command that makes these calls for you

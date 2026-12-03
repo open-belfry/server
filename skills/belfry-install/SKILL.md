@@ -62,7 +62,9 @@ Never ask for or print secrets in the chat.
    when the server builds the signer itself; run it in the background or with a long timeout. The log is `/var/log/belfry-install.log`. Running it again resumes and keeps
    what exists.
 4. Check: `ssh root@<host> belfry status`. The public checks should answer 200, and
-   `https://<domain>/.well-known/belfry.json` describes the new belfry for apps.
+   `https://<domain>/.well-known/belfry.json` describes the new belfry for apps. Once the first
+   admin has claimed the setup page, `belfry smoke` runs the end-to-end test (it leaves a test
+   person with a revoked pass; before the claim it refuses).
 5. Tell the person what is left by hand (`infra/DEPLOY.md`): the admin network (ZeroTier) for the
    steward pages, the backups, and the custody seed under YubiKeys if it is still on the disk.
    Delete `/root/belfry.env` once they no longer need it (`shred -u`).
@@ -70,10 +72,12 @@ Never ask for or print secrets in the chat.
 ## Changing settings later
 
 `https://belfry.<domain>/setup` (an admin, or a code from `belfry setup-code`) covers mail,
-payments, accounting, the name, the theme, the homepage and `/git`. Over SSH: write the changed `BELFRY_*` lines to a file on the server and run `belfry config <file>`; it
+accounting, the name, the theme, the homepage and `/git`; online payments are in the console,
+Plugins › Stripe / Mollie. Over SSH: write the changed `BELFRY_*` lines to a file on the server and run `belfry config <file>`; it
 writes them, runs bootstrap again and restarts what needs it. `BELFRY_ENV_<NAME>=<value>` sets
 any other `infra/.env` setting. `belfry update` moves to the latest code. `belfry help` lists the
-rest. The domain cannot be changed this way. The look of the pages: the `belfry-theme` skill.
+rest. The domain is not a setting: `belfry domains …` adds other domains and moves the belfry
+to a new one (`docs/domains.md`). The look of the pages: the `belfry-theme` skill.
 
 ## What the installer does to the server
 

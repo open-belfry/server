@@ -1,6 +1,6 @@
 ---
 name: belfry-sales
-description: Build a ticket or pass checkout on a community's website against a Belfry that sells passes (products, codes, card or bank transfer, invoices in the community's Odoo), or help a Belfry admin set up selling. Use when asked to add "buy a pass" / "get tickets" to a site, to make discount codes or pay links, or to explain how an order becomes a pass.
+description: Build a ticket or pass checkout on a community's website against a Belfry that sells passes (products, event tickets, codes, card through Stripe or Mollie, bank transfer, invoices in the community's Odoo when one is connected), or help a Belfry admin set up selling. Use when asked to add "buy a pass" / "get tickets" to a site, to connect Stripe or Mollie, to make discount codes or pay links, or to explain how an order becomes a pass.
 ---
 
 # Selling passes on a Belfry
@@ -17,7 +17,7 @@ an agent building the website's checkout, or helping an admin.
   payments go through Mollie (card, Bancontact, iDEAL…) instead of Stripe; the API stays the
   same (`pay: "card"`, `card_url`). Secrets are typed there, never in chat.
 - Trying it out: add a **Tester** (Members → +, Tester; a new person). Whatever a tester's address
-  buys goes through the Test sections (Stripe test mode, a test Odoo database): test cards, no
+  buys goes through the Test sections (Stripe's or Mollie's test mode, a test Odoo database): test cards, no
   real money, no place taken. Order answers carry `"test": true`; show a banner then.
 - Bank transfer page: `https://belfry.<domain>/pay/<order>`.
 - `https://<domain>/.well-known/belfry.json` lists the hosts.
@@ -52,11 +52,14 @@ an agent building the website's checkout, or helping an admin.
 5. On the return page, poll `GET /checkout/<order>` (signed by the same key) every few seconds
    until `state` is `active`; its `bunker_url` (NIP-46) signs the browser in to the
    community's apps. States: `pending` → `invoiced` → `paid` → `active`, or `cancelled` /
-   `expired` (unpaid after 7 days).
+   `expired` (unpaid after 7 days). Without an Odoo there is no invoice: `invoiced` never
+   comes, `invoice` stays null, and `reference` (`ORDER XXXX-XXXX`) is the transfer's
+   communication; an admin marks a transfer paid in the console.
 
 Errors are `{"error", "message"}`: `unknown_product`, `not_on_sale`, `sold_out`,
 `unknown_code`, `code_used`, `invalid_email`, `invalid_billing`, `invalid_vat`, `cannot_sell`,
-`email_mismatch`, `too_many` (limits per key, address and IP), `accounting`. `invoice.url` is
+`no_transfer` (a transfer with no bank details), `email_mismatch`, `too_many` (limits per key,
+address and IP), `accounting`. `invoice.url` is
 Belfry's own page of the order; the PDF comes by mail. Show the message, keep the form filled in.
 
 Never tell a buyer whether an address is already a member: Belfry doesn't either.
@@ -91,7 +94,7 @@ Offers in kind are public, like GitHub issues, on the belfry's requests page
 `"offers": true` when there is one). Say so plainly on the form: the request and the name are
 public; the e-mail address is never shown on the public page.
 
-`POST /offers {"product", "name", "email", "offer", "percent"}` (percent 50–100, default 50)
+`POST /offers {"product" | "ticket", "name", "email", "offer", "percent"}` (percent 50–100, default 50)
 → `{offer, state: "confirm"}`; the requester confirms the mailed link, then the request is public.
 `GET /offers/<id>` by the same key → `state`, `url` (the public thread), `my_url` (theirs, to
 comment). The admins answer in the thread; the personal code comes only by mail and works only
