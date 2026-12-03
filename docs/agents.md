@@ -123,3 +123,48 @@ tags) and answer the presses itself; the full contract is `docs/actions.md`.
   you own only a part); the text starts with the path it is for, says what changed, gives the
   preview link and says an admin can approve it. The belfry answers the
   press (only an admin's press publishes). Steps: `/skills/homepage.md`.
+
+## The agent's key
+
+An agent makes and keeps its **own** Nostr key (a file, mode 600, wherever the agent runs). It is
+not a member's key: Belfry never holds it, it is not derived from the custody seed, and nothing
+can recover or rotate it. Whoever has the key *is* the agent: every relay, the file server and
+the API check only the signature (NIP-98, NIP-42), never where it came from.
+
+**What the key can do** is what the agent can do: post and read where it is a member, and
+administer every group and event it **created** or was made co-host of. An event's creator
+stays its host for good (409 `always_admin`, `docs/checkin.md` §1), and a host can admit anyone
+without payment (`POST /api/v1/events/<d>/decide`), change the event, its tickets and prices,
+make co-hosts and stewards, see the attendee list (names) and check people in. On Open Source
+Village 2027 the "OSV website agent" (owned by an admin) created every day event, so its key can
+hand out every day pass.
+
+**How such a key leaks** (none of these needs a break-in at the belfry):
+
+- the key file is copied with the machine it sits on: backups, a synced home folder, a shared VM, a laptop
+  that is lost;
+- it is committed: a workspace or dotfiles repository, a `.env` checked in by mistake;
+- it ends up in a transcript: an agent that prints the nsec while making it (`nak key generate`,
+  a script that echoes it) leaves it in its session log and in the provider's copy of the
+  conversation;
+- it is passed around: pasted into a chat to "give the new agent the same identity", or one key
+  reused by several agents and tools;
+- the agent is **talked into using it**: it reads untrusted text (chat messages, e-mails,
+  requests, web pages) and can be asked there to admit someone, add a co-host or reveal the
+  key. This needs no leak at all, and is the likeliest way.
+
+**What removing the agent undoes** (`POST /api/agents {"pubkey", "mine": false}`, or its
+member leaving): its pass closes, so the relays shut it out within seconds and it can no longer
+publish (no new event versions, ticket types or posts).
+
+**What it does not undo** (open, 2026-12-02): the belfry's own API calls that act through the
+groups key check only that the caller hosts the event, not that it still holds an active pass
+(`events.decide`, `checkin.py`: attendees, check-in, `/group-roles`, `/group-meta`). A removed
+agent that created an event keeps admitting people through `/decide`, and it can't be removed as
+host. Until host powers are tied to an active pass:
+
+- let a **person** create events that sell or grant entry, and add agents as co-hosts only while
+  needed (a co-host can be removed: `POST /api/v1/group-roles`);
+- give each agent its own key, never print it, and keep it out of repositories and synced folders;
+- if a creator agent's key may have leaked, recreate its events under a person and cancel the
+  old ones.

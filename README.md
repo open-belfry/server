@@ -9,6 +9,23 @@ Participant-facing pages say "Open Source Village, run by Belfry". Belfry is the
 
 ## What a participant does
 
+Since 2027, Open Source Village runs on the belfry's own register (no Odoo) and sells its passes
+as **event tickets**: the 2-week pass is a ticket of the umbrella event, a day pass a ticket of
+one day's event, a 2-week pass holder takes a free "Day RSVP" for each day they come.
+
+1. **Buys a ticket** at `<domain>/tickets` (anyone, no invite), or asks for one in kind or
+   sponsored there. Payment by card (Stripe) or bank transfer (`docs/sales.md` §10).
+2. **Is admitted** to the event's group once the order is paid; a new buyer gets a guest account
+   for that event. A receipt comes by e-mail.
+3. **Signs in** at `chat.<domain>` with the e-mail address and a 6-digit code.
+4. **Shows the ticket's QR code** from the chat at the door; the event's hosts, co-hosts and
+   stewards check people in (`docs/checkin.md`).
+
+Who admits people to an event is decided per event by its hosts: the person who created it and
+the co-hosts they invited (`docs/checkin.md` §1), not the belfry's admins.
+
+The first setup, with Odoo as the register (`--odoo`; `docs/register.md`), worked like this:
+
 1. **Gets invited.** A steward sends a single-use invite link.
 2. **Buys a pass** (day, week or full access) on the invite page and pays by card. Odoo issues
    the invoice; payment goes through Stripe.

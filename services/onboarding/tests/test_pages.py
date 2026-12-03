@@ -83,7 +83,8 @@ def test_skill_is_served_with_the_domain(services, client):
     assert r.status_code == 200
     assert r.headers["content-type"] == "text/markdown; charset=utf-8"
     assert r.text.startswith("---\nname: open-source-village\n")
-    assert "https://shop.belfry.test/belfry/api/invites/<token>" in r.text
+    assert "https://belfry.belfry.test/api/v1" in r.text  # the checkout, with the domain filled in
+    assert "shop.belfry.test/belfry" not in r.text
     assert "<domain>" not in r.text
 
 

@@ -10,6 +10,22 @@ keys (Keycast, or the participant's own), sign-in (Authentik), the pass in EUDI 
 community relays, files and village tokens. Stewards run the community. This skill covers what a
 steward, or an agent or app acting for one, can do and where.
 
+**Which setup you are on.** Most of this skill describes a belfry whose register is Odoo
+(`REGISTER=odoo`): passes in Odoo, invite links on `shop.<domain>`, Authentik sign-in, tokens per
+pass day. New belfries and **Open Source Village since 2027** run differently:
+
+- **Own register, no Odoo** (`docs/register.md`): members are kept by the belfry itself; admins
+  (the people listed as `admins` in `belfry.json`) work in the console at `https://belfry.<domain>`.
+  The steward pages on `pass.<domain>/steward` and Authentik are not used; `shop.<domain>` is gone.
+- **Passes are event tickets** (`docs/sales.md` §10, `docs/checkin.md`): the 2-week pass is a
+  ticket of the umbrella event, a day pass a ticket of one day's event, sold to anyone through
+  the checkout (Stripe or bank transfer). Invites open a free membership, not a pass, and a ticket
+  brings no village tokens.
+- **Money**: the belfry's admins switch sales on, set Stripe and the bank on
+  `belfry.<domain>/sales` and `/plugins`, and mark transfers paid there.
+- **Who admits people to an event** is that event's hosts, not the belfry's admins (below,
+  "Events: who decides who gets in").
+
 The hosts are on `<domain>`. Everything below is also listed, with this Belfry's exact
 addresses, at `https://<domain>/.well-known/belfry.json`. Read it first when you build an app.
 The participant-side skill (passes, ordering, posting, groups) is at `https://belfry.<domain>/skill.md`.
@@ -72,7 +88,9 @@ tells an app where its own key stands, not someone else's:
 
 ### Invite people by e-mail: `https://belfry.<domain>/api/v1/invites`
 
-As in the participant skill (section 6, "Invites by e-mail or as a code"). For a steward:
+On a belfry with its own register (Open Source Village) an invite opens a free **membership**
+at `https://belfry.<domain>/invite/<token>`, not a pass: people who want to come to the village's
+days buy a ticket at `https://<domain>/tickets`. As in the participant skill (section 6, "Invites by e-mail or as a code"). For a steward:
 - `GET /api/invites` says `"steward": true`, and creating invites is not limited.
 - `POST /api/invites` `{"email", "name"?, "note"?}` mails the invite link. The invitee chooses
   a pass and pays on the page. Their npub appears on `GET /api/invites/<id>` once the pass is
@@ -100,9 +118,25 @@ participant skill, section 7, has the steps: the event's tags, the group's id, a
 links that join them (`h` on the event, the event's coordinate in the group). The calendar and
 the programme app show the session; the groups app shows the room.
 
+### Events: who decides who gets in
+
+Each event has its own group (`ev-<d>`) and its own **hosts**: the person who created it, who
+stays host for good, and the co-hosts they invited (`docs/checkin.md` §1). Only hosts change the
+event, its tickets and prices, accept applications (`POST /api/v1/events/<d>/decide`, which can
+admit anyone for free) and make co-hosts and stewards. An event's **stewards** only check people
+in. The belfry's admins host nothing unless invited. A ticket also comes, without anyone
+deciding, from a paid checkout or a free ticket taken with `/join`.
+
+When you set up events that sell or grant entry, let a person create them and add agents as
+co-hosts only for as long as they are needed: a co-host can be removed, a creator can't
+(`docs/agents.md`, "The agent's key"). To see an event's hosts: `GET /api/v1/events/<link>` →
+`hosted_by`.
+
 ### Village tokens
 
-Each pass brings tokens (50 per pass day) from the mint (`https://mint.<domain>`, unit `osv`),
+Only for passes with a tier (an Odoo belfry). The mint runs on Open Source Village, but an event
+ticket opens no such pass: a buyer is a guest or a member, and those get no tokens
+(`core.py`, `token_allowance`). Each pass brings tokens (50 per pass day) from the mint (`https://mint.<domain>`, unit `osv`),
 which are minted when the pass activates. Participants pass them on as nutzaps from the wallet
 (`wallet.<domain>`). There is no API to issue extra tokens (rewards, prizes) yet.
 

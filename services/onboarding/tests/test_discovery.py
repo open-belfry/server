@@ -35,7 +35,8 @@ def test_discovery_document(services, client, monkeypatch):
     assert doc["blossom"] == "https://blossom.belfry.test"
     assert doc["git"] == "https://git.belfry.test"
     assert doc["api"]["me"] == BASE + "/api/me"
-    assert doc["api"]["invite_offer"] == "https://shop.belfry.test/belfry/api/invites/{token}"
+    # shop.<domain> (Odoo's invite pages) is gone: nothing points there any more
+    assert "shop" not in doc and "invite_offer" not in doc["api"]
     assert doc["apps"] == [
         {"name": "Chat", "url": "https://chat.belfry.test", "description": "Messages"}
     ]

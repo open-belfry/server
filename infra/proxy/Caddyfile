@@ -177,17 +177,6 @@
 	reverse_proxy onboarding:8100
 }
 
-# Registry and billing: invite pages, Odoo payment links, back office. Host shop.<domain>
-# (ODOO_HOST_PREFIX).
-{$ODOO_HOST_PREFIX:shop}.{$BELFRY_DOMAIN} {
-	import security
-	# The back office, its login and the database manager only over the admin network;
-	# participants keep the invite, payment and portal pages (access-token links).
-	import admin_only /odoo /odoo/* /web /web/ /web/login /web/login/* /web/reset_password* /web/signup* /web/database/* /web/session/* /web/become /xmlrpc/* /jsonrpc /json/*
-	import limit odoo-invite 120 1m /belfry/invite/* /belfry/api/*
-	reverse_proxy odoo:8069
-}
-
 # The belfry's own page (services/onboarding/belfry_onboarding/console.py): overview, status,
 # members (admins add and remove them by e-mail), website versions. The onboarding service maps
 # this host's paths under /console; sign-in goes through pass.<domain>/me.
@@ -344,7 +333,6 @@ apps.{$BELFRY_DOMAIN} {
 	import vanity photos photos village
 	import vanity wallet wallet wallet
 	import vanity apps apps -
-	import vanity shop {$ODOO_HOST_PREFIX:shop} -
 	# Everything else: the start page (the onboarding service's landing page, SITE_URL) and the
 	# onboarding site it links to.
 	handle {

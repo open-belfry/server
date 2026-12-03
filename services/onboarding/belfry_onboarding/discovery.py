@@ -72,7 +72,6 @@ def document(settings: Any) -> dict[str, Any]:
     """The discovery document. Addresses not configured here are left out."""
     public = _url(settings.public_url)
     site = _url(settings.site_url) or public
-    shop = _url(settings.odoo_public_url)
     domain = pages.site_domain(settings) or settings.nip05_domain
     relays = {
         "community": _url(settings.community_relay_public_url),
@@ -92,7 +91,6 @@ def document(settings: Any) -> dict[str, Any]:
         "cards": base + "/cards",
         "follows": base + "/me/follows",
         "apply": site + "/apply",
-        "invite_offer": shop + "/belfry/api/invites/{token}" if shop else "",
         "wallet_pass_tokens": public + "/wallet/pass-tokens",
     }
     doc = {
@@ -103,7 +101,6 @@ def document(settings: Any) -> dict[str, Any]:
         "nip05_domain": settings.nip05_domain,
         "site": site,
         "pass": public,
-        "shop": shop,
         "api": {k: v for k, v in api.items() if v},
         "relays": {k: v for k, v in relays.items() if v},
         "blossom": _url(settings.blossom_public_url),

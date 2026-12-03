@@ -76,8 +76,7 @@ The rest of this page is the same installation by hand, and what each part does.
 
 - A VM with Docker and Compose v2, 4 vCPU and 8 GB RAM, ports 80 and 443 open. amd64: the relay
   image has no ARM build.
-- A domain. Every service gets a subdomain: `shop.` (Odoo; `ODOO_HOST_PREFIX` changes the
-  name), `login.`, `apps.`, `pass.`, `relay.`, `bunker.`, `blossom.`, `mint.`, `issuer.`,
+- A domain. Every service gets a subdomain: `login.`, `apps.`, `pass.`, `relay.`, `bunker.`, `blossom.`, `mint.`, `issuer.`,
   `verifier.`, `chat.`, `calendar.`, `wallet.`, `vote.`, `people.`, `market.`, `photos.`, `programme.`, `git.`, plus the
   domain itself (NIP-05 names are `<member>@<domain>`). A wildcard record covers them all: A and
   AAAA for `<domain>` and `*.<domain>`. The participant apps also have short names on the domain
@@ -448,7 +447,6 @@ $C --profile app exec -T onboarding python -m belfry_onboarding add-steward <e-m
 
 | Host | Serves | Restricted |
 | --- | --- | --- |
-| `shop.` | Odoo: invite pages, payment, invoices | back office, login, database manager, RPC: admin network only |
 | `login.` | Authentik | admin interface and password login: admin network only |
 | `apps.` | the signer: participants' account page and API | `/api/admin/*` denied; `/admin` admin network only |
 | `<domain>` | the start page (`SITE_URL`: what the village is, how to join with an invite) and the rest of the onboarding site with the same rules as `pass.`; `/.well-known/nostr.json` (NIP-05) from the signer | as `pass.` |
