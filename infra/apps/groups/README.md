@@ -33,10 +33,9 @@ Blossom directly.
 - `0004-…` AUTH is always answered on the build's own relays: Flotilla answers only relays from
   the user's lists, which a new device cannot read from the AUTH-only community relay.
 
-**Checks.** Smoke step 6u (app, bundle, relay NIP-11, the participant on the member list, the
-group kinds signed; step 11: a revoked pass leaves the relay). `infra/scripts/groups-check.mjs`
+**Checks.** `infra/scripts/groups-check.mjs`
 in Chromium (`WIDTH=390` for a phone): silent sign-in with the participant's Authentik session
-(`SAVE_AK_JAR` from the smoke test), the space with its members, a room created by the
+(a curl cookie jar), the space with its members, a room created by the
 participant who then administers it ("Create invite"), a message posted and read back after a
 reload.
 

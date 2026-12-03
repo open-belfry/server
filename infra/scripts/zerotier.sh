@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The admin network: ZeroTier on the VM, so the admin pages (Odoo's back office, Authentik's
+# The admin network: ZeroTier on the VM, so the admin pages (Authentik's
 # admin, the steward pages) answer only over it (ADMIN_NETS in infra/.env, proxy/Caddyfile).
 # Run on the VM as the deploy user (uses sudo). The network itself lives in ZeroTier Central
 # (my.zerotier.com): create it there as private, then authorise the VM and each admin device.
@@ -20,7 +20,7 @@ set -euo pipefail
 ZT_KEY_FPR=74A5E9C458E1A431F1DA57A71657198823E52A61
 ZT_KEY_URL="https://download.zerotier.com/contact%40zerotier.com.gpg"
 KEYRING=/usr/share/keyrings/zerotier.gpg
-# The VM itself: bootstrap and the smoke test on the VM reach the proxy from its own public
+# The VM itself: bootstrap on the VM reaches the proxy from its own public
 # addresses (the proxy sees real source addresses) or from Docker's ranges
 local_nets() {
   echo "127.0.0.1/8 172.16.0.0/12 $(ip -o addr show scope global | awk '$3 == "inet" && $2 !~ /^(zt|docker|br-|veth)/ {split($4, a, "/"); printf "%s/32 ", a[1]} $3 == "inet6" && $2 !~ /^(zt|docker|br-|veth)/ {split($4, a, "/"); printf "%s/128 ", a[1]}')"

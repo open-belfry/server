@@ -394,12 +394,6 @@ def allowed(
 
 
 # ── the register's rows ─────────────────────────────────────────────────────────────────────
-def own(svc: Services) -> bool:
-    from . import invite
-
-    return invite.own(svc) and hasattr(svc.odoo, "remote_put")
-
-
 def _now() -> int:
     return int(time.time())
 
@@ -465,8 +459,6 @@ def token_of(svc: Services, partner: int, pubkey: str) -> str:
 def closed(svc: Services, pass_row: dict[str, Any]) -> None:
     """A pass closed (core._close_pass): the contact's connections end unless they are still
     a member."""
-    if not own(svc):
-        return
     partner = m2o_id(pass_row.get("partner_id"))
     if not partner:
         return
@@ -1043,14 +1035,13 @@ async def running(app: FastAPI):
     hub: Hub | None = None
     tasks: list[asyncio.Task[None]] = []
     app.state.remote_apps = None
-    if own(svc):
-        try:
-            hub = Hub(svc)
-            tasks = [asyncio.create_task(job) for job in hub.tasks()]
-            app.state.remote_apps = hub
-        except Exception as exc:  # noqa: BLE001 — the service runs without remote apps
-            log.warning("remote apps: not started: %s", type(exc).__name__)
-            hub = None
+    try:
+        hub = Hub(svc)
+        tasks = [asyncio.create_task(job) for job in hub.tasks()]
+        app.state.remote_apps = hub
+    except Exception as exc:  # noqa: BLE001 — the service runs without remote apps
+        log.warning("remote apps: not started: %s", type(exc).__name__)
+        hub = None
     try:
         yield
     finally:
@@ -1104,8 +1095,6 @@ def register(app: FastAPI) -> None:
         key = authenticate(
             s, request.app.state.api_seen, request.headers.get("authorization"), method, path, raw
         )
-        if not own(s):
-            raise ApiError(409, "unsupported", "Remote apps need the belfry's own register.")
         try:
             body = json.loads(raw or b"{}")
         except ValueError:

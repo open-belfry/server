@@ -370,7 +370,7 @@ def register(app: FastAPI) -> None:
     @app.get("/console/pay", include_in_schema=False)
     async def pay(request: Request):
         s = request.app.state.services
-        if not sales.own(s) or not sales.bank_ready(s):
+        if not sales.bank_ready(s):
             return _frame("<p>Not found.</p>", 404)
         cents, comm, desc = free_request(s, dict(request.query_params))
         return _frame(page_html(sales.settings(s), cents, comm, desc))
@@ -378,8 +378,6 @@ def register(app: FastAPI) -> None:
     @app.get("/console/pay/{oid}", include_in_schema=False)
     async def pay_order(oid: str, request: Request):
         s = request.app.state.services
-        if not sales.own(s):
-            return _frame("<p>Not found.</p>", 404)
         o = sales.store(s).order(oid) if sales.ORDER_RE.match(oid) else None
         if o is None or not o["total"]["gross"]:
             return _frame("<p>Not found.</p>", 404)
@@ -395,7 +393,7 @@ def register(app: FastAPI) -> None:
         s = request.app.state.services
         form = await request.form()
         given = str(form.get("t") or "").encode("utf-8", "replace")
-        if not sales.own(s) or not sales.ORDER_RE.match(oid):
+        if not sales.ORDER_RE.match(oid):
             return _frame("<p>Not found.</p>", 404)
         if not hmac.compare_digest(given, page_token(s, oid).encode()):
             return _frame("<p>Not found.</p>", 404)

@@ -758,8 +758,7 @@ An optional string in the JSON body of:
   answers unsigned.
 - **Kept** in the belfry's own register (table `retries`: a hash of the scope, the status, the
   body, when), so it survives a restart of the service; rows older than 24 hours go when the
-  next one is written. With REGISTER=odoo (no table of ours) it is kept in the service's
-  memory: a restart forgets it. "Still running" is known per process either way. The id is in
+  next one is written. "Still running" is known per process. The id is in
   no event, on no offer and in no other record.
 - **CORS**: `Access-Control-Expose-Headers: X-Belfry-Replayed, Retry-After` on every
   `/api/v1/*` answer to an allowed origin, so a page's script can read both.

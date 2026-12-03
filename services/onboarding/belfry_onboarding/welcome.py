@@ -82,10 +82,7 @@ def release(svc: Services, partner: int) -> bool:
 
 def tick(svc: Services) -> None:
     """The welcome mails nobody released (the chat never called): out after HOLD_SECONDS."""
-    from . import invite
 
-    if not invite.own(svc):
-        return
     rows = svc.odoo.search_read(
         "belfry.pass",
         [["state", "=", "active"], ["welcome_hold", "=", True]],

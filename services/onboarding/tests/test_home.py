@@ -46,7 +46,7 @@ def test_unknown_page_is_html_for_browsers_and_json_for_clients(client):
 
 def test_api_errors_stay_json(client):
     # A route's own HTTPException (here: a missing hook token) keeps its JSON body.
-    r = client.post("/hooks/odoo/invoice-paid", headers={"Accept": "text/html"}, json={})
+    r = client.post("/hooks/keycast/key-changed", headers={"Accept": "text/html"}, json={})
     assert r.status_code == 401
     assert r.json() == {"detail": "invalid token"}
 

@@ -388,15 +388,6 @@ def test_a_signer_that_does_not_answer_and_a_bad_signature(names, odoo, keycast,
     assert web.post(PATH, json={"device": "Pixel 8"}).status_code == 401
 
 
-def test_without_the_own_register_it_says_so(m, odoo, keycast):
-    acct, _, token = member(m, odoo, keycast)
-    phone, _ = session(m, token, "Belfry for Android")
-    with TestClient(create_app(m)) as c:
-        r = name_it(c, phone, {"device": "Pixel 8"})
-        assert r.status_code == 409 and r.json()["error"] == "unsupported"
-        assert shown(c, acct)[pub(phone)]["device"] == ""
-
-
 def test_the_one_who_removed_a_device_is_named_with_its_device(names, odoo, keycast, web):
     from belfry_onboarding import devices
 

@@ -66,7 +66,7 @@ PRODUCTS_PARAM = "belfry.sales.products"
 SETTINGS_PARAM = "belfry.sales.settings"
 SECRETS_FILE = "sales-secrets.json"
 TEST_SETTINGS_PARAM = "belfry.sales.settings.test"
-BASE_SECRETS = ("odoo_api_key", "stripe_key", "stripe_webhook_secret")
+BASE_SECRETS = ("odoo_api_key", "stripe_key", "stripe_webhook_secret", "mollie_key")
 # the test environment's own secrets (docs/sales.md §9): the same names with "test_" in front
 SECRET_KEYS = (*BASE_SECRETS, *(f"test_{k}" for k in BASE_SECRETS))
 ENVS = ("live", "test")
@@ -582,12 +582,6 @@ def store(svc: Services) -> Store:
 
 
 # ── settings and secrets ────────────────────────────────────────────────────────────────────
-def own(svc: Services) -> bool:
-    from . import invite
-
-    return invite.own(svc)
-
-
 def _param(svc: Services, key: str) -> Any:
     try:
         return json.loads(svc.odoo.param(key, "") or "null")
@@ -662,12 +656,16 @@ def _int(v: Any) -> int | None:
 
 
 def _env_products(spec: str) -> dict[str, int]:
-    from .accounting import parse_ids
-
+    """``week=12,day=11,*=14`` -> {"week": 12, "day": 11, "*": 14}; {} when it does not parse."""
+    out: dict[str, int] = {}
     try:
-        return parse_ids(spec or "")
+        for pair in (spec or "").split(","):
+            if "=" in pair:
+                key, value = pair.split("=", 1)
+                out[key.strip()] = int(value)
     except ValueError:
         return {}
+    return out
 
 
 def save_settings(svc: Services, values: dict[str, Any], env: str = "live") -> None:
@@ -718,7 +716,6 @@ def secret(svc: Services, name: str, env: str = "live") -> str:
     cfg = svc.settings
     return {
         "odoo_api_key": cfg.accounting_odoo_api_key,
-        "stripe_key": getattr(cfg, "stripe_secret_key", "") or "",
         "stripe_webhook_secret": cfg.stripe_webhook_secret,
     }.get(name, "") or ""
 
@@ -773,6 +770,29 @@ def stripe_ready(svc: Services, env: str = "live") -> bool:
     return bool(secret(svc, "stripe_key", env))
 
 
+def mollie_ready(svc: Services, env: str = "live") -> bool:
+    return bool(secret(svc, "mollie_key", env))
+
+
+def card_ready(svc: Services, env: str = "live") -> bool:
+    """A buyer can pay online (card, Bancontact, iDEAL…): Stripe or Mollie is set for ENV."""
+    return stripe_ready(svc, env) or mollie_ready(svc, env)
+
+
+def card_module(svc: Services, env: str):
+    """Who makes new card sessions in ENV: Mollie when its key is set, else Stripe."""
+    from . import salesmollie, salesstripe
+
+    return salesmollie if mollie_ready(svc, env) else salesstripe
+
+
+def card_module_of(o: dict[str, Any]):
+    """Who made the order's card session (``o["stripe"]``, the name kept for stored orders)."""
+    from . import salesmollie, salesstripe
+
+    return salesmollie if (o.get("stripe") or {}).get("provider") == "mollie" else salesstripe
+
+
 def bank_ready(svc: Services) -> bool:
     st = settings(svc)
     return bool(st["bank_holder"] and st["bank_iban"])
@@ -782,7 +802,7 @@ def can_sell(svc: Services, env: str = "live") -> bool:
     """Paid products can be sold: at least one way to pay them (bank details are shared by both
     environments) and, when ENV has an Odoo connected, what its invoices need. Without Odoo
     the order is paid and its buyer gets Belfry's own receipt (``booked``)."""
-    if not (stripe_ready(svc, env) or bank_ready(svc)):
+    if not (card_ready(svc, env) or bank_ready(svc)):
         return False
     return accounting_ready(svc, env) if odoo_ready(svc, env) else True
 
@@ -804,10 +824,11 @@ def reference_of(oid: str) -> str:
 def summary(svc: Services) -> dict[str, bool]:
     """For the Status page and ``belfry status``: what is set, never a value."""
     return {
-        "can_sell": own(svc) and can_sell(svc),
+        "can_sell": can_sell(svc),
         "odoo": odoo_ready(svc),
         "bank": bank_ready(svc),
         "stripe": stripe_ready(svc),
+        "mollie": mollie_ready(svc),
     }
 
 
@@ -817,7 +838,12 @@ def status_line(svc: Services) -> str:
     s = summary(svc)
     parts = ", ".join(
         f"{name} {'set' if s[k] else 'not set'}"
-        for k, name in (("odoo", "Odoo"), ("bank", "bank"), ("stripe", "Stripe"))
+        for k, name in (
+            ("odoo", "Odoo"),
+            ("bank", "bank"),
+            ("stripe", "Stripe"),
+            ("mollie", "Mollie"),
+        )
     )
     head = (
         "Selling passes: paid passes can be sold"
@@ -1233,8 +1259,6 @@ def account_of(svc: Services, pubkey: str) -> dict[str, Any] | None:
 def is_unverified(svc: Services, partner_id: int) -> bool:
     """A buyer's contact whose address is not proven yet (section 3). Always False on a belfry
     that keeps its register in Odoo (the field doesn't exist there)."""
-    if not own(svc):
-        return False
     row = svc.odoo.read_one("res.partner", int(partner_id), ["email", "belfry_pending_email"])
     return bool(row) and bool(row.get("belfry_pending_email")) and not row.get("email")
 
@@ -1242,7 +1266,7 @@ def is_unverified(svc: Services, partner_id: int) -> bool:
 def unverified_key(svc: Services, pubkey: str) -> bool:
     """Whether PUBKEY's account is a buyer's with an unproven address: no invites, no admin,
     no mailbox, no username of its choice."""
-    if not own(svc) or not pubkey:
+    if not pubkey:
         return False
     try:
         rows = svc.odoo.search_read(
@@ -1260,7 +1284,7 @@ def pending_member(svc: Services, email: str) -> dict[str, Any] | None:
     """For the e-mail code sign-in (connect.py): an unverified buyer with this address and an
     active pass. Only the sign-in asks this; every other lookup by e-mail never sees them."""
     email = (email or "").strip().lower()
-    if not own(svc) or "@" not in email:
+    if "@" not in email:
         return None
     for p in svc.odoo.search_read(
         "res.partner", [["belfry_pending_email", "=ilike", email]], ["name", "email"], limit=20
@@ -1744,7 +1768,7 @@ def checkout(
             out.pop("bunker_url", None)
         return out, status
     except ApiError as exc:
-        if exc.status != 429 and exc.error not in ("unsupported", "cannot_sell", "accounting"):
+        if exc.status != 429 and exc.error not in ("cannot_sell", "accounting"):
             st.hit(fails, 10**9, 3600)  # recorded, never refused here
         raise
 
@@ -1794,8 +1818,6 @@ def _checkout(
 ) -> tuple[dict[str, Any], int]:
     from .holder_invites import ApiError
 
-    if not own(svc):
-        raise ApiError(409, "unsupported", "Selling needs the belfry's own register.")
     wanted = None  # an event ticket instead of a product (ticketsales.py)
     if data.get("ticket") is not None:
         from . import ticketsales
@@ -2104,9 +2126,7 @@ def advance(svc: Services, oid: str, first: bool = False, count: bool = False) -
 
                     salesodoo.make_invoice(svc, o)
                 elif step == "card":
-                    from . import salesstripe
-
-                    salesstripe.make_session(svc, o)
+                    card_module(svc, env_of(o)).make_session(svc, o)
                 elif step == "transfer":
                     wait_for_transfer(svc, o)
                 elif step == "register_payment":
@@ -2233,10 +2253,10 @@ def after_invoice(svc: Services, o: dict[str, Any]) -> None:
     elif o["state"] == "paid":
         st.update(o["id"], step="activate")
     else:
-        card = stripe_ready(svc, env_of(o))
+        card = card_ready(svc, env_of(o))
         st.update(o["id"], state="invoiced", step="card" if card else "wait")
         if card:
-            return  # the invoice mail goes once the card session exists (salesstripe)
+            return  # the invoice mail goes once the card session exists (make_session)
     queue_invoice_mail(svc, o)
 
 
@@ -2260,6 +2280,59 @@ def queue_invoice_mail(svc: Services, o: dict[str, Any]) -> None:
 
 def invoice_address(o: dict[str, Any]) -> str:
     return (o.get("billing") or {}).get("invoice_email") or o["email"]
+
+
+def no_card(svc: Services, o: dict[str, Any], error: str | None = None) -> None:
+    """No card session for the order (no provider set, or the provider refused: ERROR, flag
+    ``card_failed``): it waits for a bank transfer, whose details or invoice are mailed."""
+    st = store(svc)
+    vals: dict[str, Any] = {"step": "wait"}
+    if error is not None:
+        vals.update(flags=_flag(o, "card_failed"), error=error[:200])
+    o = st.update(o["id"], **vals)
+    if (o.get("invoice") or {}).get("number"):
+        queue_invoice_mail(svc, o)
+    elif not booked(o):
+        wait_for_transfer(svc, o)  # no card and no Odoo: the transfer's details
+
+
+def settle_card(
+    svc: Services,
+    o: dict[str, Any],
+    *,
+    session: str,
+    amount: int,
+    currency: str,
+    ref_ok: bool,
+    payment_ref: str,
+    mismatch_flag: str,
+) -> str:
+    """A card provider says SESSION (one of the order's sessions) was paid AMOUNT (cents) in
+    CURRENCY: the order is paid, or flagged (``paid_twice``, MISMATCH_FLAG,
+    ``paid_old_amount``). The same rules for Stripe and Mollie. A short result."""
+    st = store(svc)
+    oid = o["id"]
+    # the amount the session was made for (an older session still open after the total changed
+    # to Odoo's is paid for its own amount: accepted, flagged)
+    made_for = int((o.get("stripe_amounts") or {}).get(session, o["total"]["gross"]))
+    ok = amount == made_for and currency.lower() == settings(svc)["currency"].lower() and ref_ok
+    if ok and o["state"] in ("paid", "active"):
+        if (o.get("paid") or {}).get("session") != session:
+            # a second payment of an order already paid: nothing changes, the admins refund one
+            twice = [*(o.get("paid_twice") or []), session][-10:]
+            st.update(oid, flags=_flag(o, "paid_twice"), paid_twice=twice)
+            log.warning("sales: order %s was paid twice (a second card session)", oid)
+            return "paid_twice"
+        return "paid"
+    if not ok:
+        if mismatch_flag not in (o.get("flags") or []):
+            st.update(oid, flags=_flag(o, mismatch_flag))
+        log.warning("sales: order %s: a card payment that doesn't match it", oid)
+        return "mismatch"
+    if made_for != int(o["total"]["gross"]):
+        st.update(oid, flags=_flag(o, "paid_old_amount"))
+    mark_paid(svc, oid, "card", payment_ref, session=session, amount=amount)
+    return "paid"
 
 
 def mark_paid(
@@ -2305,10 +2378,8 @@ def mark_paid(
     # any other open card session can't be paid any more (a second payment), best effort
     stripe = o.get("stripe") or {}
     if stripe.get("id") and stripe["id"] != session and not stripe.get("expired"):
-        from . import salesstripe
-
         with contextlib.suppress(Exception):
-            salesstripe.expire_session(svc, o)
+            card_module_of(o).expire_session(svc, o)
             st.update(oid, stripe={**stripe, "expired": True})
     return advance(svc, oid)
 
@@ -2557,9 +2628,7 @@ def end_unpaid(svc: Services, o: dict[str, Any]) -> None:
             return
         if (o.get("stripe") or {}).get("id") and not (o.get("stripe") or {}).get("expired"):
             with contextlib.suppress(Exception):
-                from . import salesstripe
-
-                salesstripe.expire_session(svc, o)
+                card_module_of(o).expire_session(svc, o)
                 st.update(o["id"], stripe={**o["stripe"], "expired": True})
         if o.get("step") == "credit_note":
             try:
@@ -2652,8 +2721,6 @@ _last_tick = {"at": 0.0}
 def tick(svc: Services, force: bool = False) -> None:
     """Every 15 minutes (followers' loop runs every 5): holds, retries, the open invoices read
     from Odoo (paid by transfer → active; fully credited → the pass closes), the mails due."""
-    if not own(svc):
-        return
     if not force and time.monotonic() - _last_tick["at"] < TICK_SECONDS - 5:
         return
     _last_tick["at"] = time.monotonic()
@@ -2932,8 +2999,6 @@ def make_offer(
     from . import webthreads
     from .holder_invites import ApiError
 
-    if not own(svc):
-        raise ApiError(409, "unsupported", "Selling needs the belfry's own register.")
     if site is not None:
         data = site_form(site, data)
     found = requests_site(svc)
@@ -3337,7 +3402,7 @@ def closable(svc: Services, message: dict[str, Any]) -> str:
     """The requests channel when MESSAGE is a plain request's opening message there (one that
     asks for no pass: an enquiry, sponsoring, a talk, a workshop, a meetup, or a thread started
     in the chat), else ""."""
-    found = requests_site(svc) if own(svc) else None
+    found = requests_site(svc)
     if found is None or message.get("kind") != 9:
         return ""
     channel = found[1]["channel"]
@@ -3420,8 +3485,6 @@ def register(app: FastAPI) -> None:
     @app.get(API + "/products")
     async def api_products(request: Request) -> JSONResponse:
         s = request.app.state.services
-        if not own(s):
-            raise ApiError(409, "unsupported", "Selling needs the belfry's own register.")
         out = await run_in_threadpool(listing, s)
         return JSONResponse(out, headers={"Cache-Control": "public, max-age=30"})
 
@@ -3690,7 +3753,7 @@ def switch_pay(svc: Services, oid: str, pay: str) -> dict[str, Any]:
             raise ApiError(409, "not_open", "This order can't change how it is paid now.")
         if pay == "invoice" and not bank_ready(svc):
             raise ApiError(409, "no_transfer", "Paying by transfer is not set up here.")
-        if pay == "card" and not stripe_ready(svc, env_of(o)):
+        if pay == "card" and not card_ready(svc, env_of(o)):
             raise ApiError(409, "no_card", "Paying by card is not set up here.")
         vals: dict[str, Any] = {"pay": pay}
         has_invoice = bool((o.get("invoice") or {}).get("move_id"))
@@ -3724,7 +3787,7 @@ def _refresh(svc: Services, o: dict[str, Any]) -> dict[str, Any]:
     if o.get("step") in ("invoice", "card", "transfer", "register_payment", "activate"):
         o = advance(svc, o["id"]) or o
     if o["state"] in ("pending", "invoiced") and (o.get("stripe") or {}).get("expires_at"):
-        if int(o["stripe"]["expires_at"]) < time.time() + 60 and stripe_ready(svc, env_of(o)):
+        if int(o["stripe"]["expires_at"]) < time.time() + 60 and card_ready(svc, env_of(o)):
             store(svc).update(o["id"], step="card")
             o = advance(svc, o["id"]) or o
     return o

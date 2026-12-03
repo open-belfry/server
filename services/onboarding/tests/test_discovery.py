@@ -12,7 +12,6 @@ from .test_holder_invites import BASE, get, holder, nip98
 def test_discovery_document(services, client, monkeypatch):
     s = services.settings
     s.public_url, s.site_url = BASE, "https://belfry.test"
-    s.odoo_public_url = "https://shop.belfry.test"
     s.community_relay_public_url = "wss://relay.belfry.test"
     s.groups_relay_public_url = "wss://groups-relay.belfry.test"
     s.bunker_relays = "wss://bunker.belfry.test"
@@ -35,7 +34,8 @@ def test_discovery_document(services, client, monkeypatch):
     assert doc["blossom"] == "https://blossom.belfry.test"
     assert doc["git"] == "https://git.belfry.test"
     assert doc["api"]["me"] == BASE + "/api/me"
-    assert doc["api"]["invite_offer"] == "https://shop.belfry.test/belfry/api/invites/{token}"
+    # shop.<domain> (Odoo's invite pages) is gone: nothing points there any more
+    assert "shop" not in doc and "invite_offer" not in doc["api"]
     assert doc["apps"] == [
         {"name": "Chat", "url": "https://chat.belfry.test", "description": "Messages"}
     ]
@@ -72,7 +72,7 @@ def test_me_for_a_member(services, odoo, client, keycast):
     assert me["pubkey"] == pubkey and me["npub"] == hex_to_npub(pubkey)
     assert me["member"] is True and me["steward"] is False
     assert me["nip05"] in ("ana@belfry.test", "osv-0042@belfry.test")
-    assert [(p["state"], p["tier"]) for p in me["passes"]] == [("active", "week")]
+    assert [(p["state"], p["tier"]) for p in me["passes"]] == [("active", "member")]
     assert me["passes"][0]["tokens"] == 350
 
 

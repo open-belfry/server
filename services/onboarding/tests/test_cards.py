@@ -155,13 +155,6 @@ def test_the_table_is_added_to_a_register_made_before_it(tmp_path, settings):
     assert db.execute("SELECT state FROM group_cards").fetchall() == [("unclaimed",)]
 
 
-def test_cards_need_the_own_register(client):
-    r = client.get("/api/cards/ABCDEF")
-    assert r.status_code == 409 and r.json()["error"] == "unsupported"
-    r = client.get("/api/cards/hashtag/bread")
-    assert r.status_code == 409 and r.json()["error"] == "unsupported"
-
-
 # ── what a card is ──────────────────────────────────────────────────────────────────────────
 def test_lookup_unknown_malformed_unclaimed_and_the_limit(land):
     card = land.card()
@@ -248,7 +241,11 @@ def test_a_member_starts_a_group_from_a_card(land):
         line = land.of(9, group)
         assert [e["content"] for e in line] == [f"Bob Baker created the group from card {card}"]
         assert line[0]["tags"] == [
-            ["h", group], ["p", pk(bob)], ["card", "1"], ["card_id", card], by
+            ["h", group],
+            ["p", pk(bob)],
+            ["card", "1"],
+            ["card_id", card],
+            by,
         ]
         assert by in put[0]["tags"]
         # the card's id appears only on the group's first line (as the approved boards draw it)

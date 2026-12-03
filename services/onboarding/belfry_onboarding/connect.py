@@ -325,7 +325,7 @@ PASSKEY_BUTTON = (
     "data-passkey>Sign in with a passkey</button></div>"
 )
 
-JS = """<script>
+JS = r"""<script>
 (() => {
   const W = document.getElementById('wiz'); if (!W) return;
   const fid = W.dataset.flow, csrf = W.dataset.csrf, base = W.dataset.base || '/connect';

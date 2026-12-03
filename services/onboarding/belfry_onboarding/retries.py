@@ -14,7 +14,7 @@ error, as before.
 2xx answer of (the account that signed, the call's method and path, the client's id) for 24
 hours and gives it again with ``X-Belfry-Replayed: 1``; a repeat while the first still runs is
 409 ``in_progress``; an error is never remembered. Kept in the register (table ``retries``:
-it survives a restart); in memory with REGISTER=odoo.
+it survives a restart).
 """
 
 from __future__ import annotations

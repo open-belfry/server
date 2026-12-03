@@ -16,7 +16,7 @@ from belfry_onboarding.relay_whitelist import (
     write_in_place,
 )
 
-from .conftest import HOOK_TOKEN, TEMPLATE, seed_paid_invoice
+from .conftest import HOOK_TOKEN, TEMPLATE, seed_member
 
 A = "a" * 64
 B = "b" * 64
@@ -82,7 +82,7 @@ def rendered(services) -> list[str]:
 def test_activation_whitelists_the_pubkey_before_the_profile_is_published(
     services, odoo, relay, monkeypatch
 ):
-    ids = seed_paid_invoice(odoo)
+    ids = seed_member(odoo)
     seen: list[list[str]] = []
     original = relay.publish
 
@@ -91,7 +91,7 @@ def test_activation_whitelists_the_pubkey_before_the_profile_is_published(
         original(event, sign)
 
     monkeypatch.setattr(relay, "publish", publish)
-    assert core.activate_pass(services, ids["invoice"]) == "activated"
+    assert core.activate_free_pass(services, ids["pass"]) == "activated"
     pubkey = next(iter(odoo.tables["belfry.pass"].values()))["keycast_pubkey"]
     assert seen == [[pubkey]] * 4  # profile, follows, relays, DM relays
     assert rendered(services) == [pubkey]
@@ -101,37 +101,35 @@ def test_revoke_and_expiry_remove_the_pubkey_but_a_second_active_pass_keeps_it(
     services, odoo, monkeypatch
 ):
     monkeypatch.setattr(core, "today", lambda: dt.date(2027, 1, 28))
-    first = seed_paid_invoice(odoo, tier="day")  # ends 2027-01-26
-    core.activate_pass(services, first["invoice"])
-    second = seed_paid_invoice(odoo, tier="full", partner_id=first["partner"])
-    odoo.get("payment.transaction", second["transaction"])["provider_reference"] = "pi_2"
-    core.activate_pass(services, second["invoice"])
-    other = seed_paid_invoice(odoo, tier="week")
-    odoo.get("payment.transaction", other["transaction"])["provider_reference"] = "pi_3"
-    core.activate_pass(services, other["invoice"])
-    passes = {p["invoice_id"]: p for p in odoo.tables["belfry.pass"].values()}
-    same_partner_key = passes[first["invoice"]]["keycast_pubkey"]
-    other_key = passes[other["invoice"]]["keycast_pubkey"]
-    assert passes[second["invoice"]]["keycast_pubkey"] == same_partner_key
+    first = seed_member(odoo, sold_end="2027-01-26")
+    core.activate_free_pass(services, first["pass"])
+    second = seed_member(odoo, partner_id=first["partner"])
+    core.activate_free_pass(services, second["pass"])
+    other = seed_member(odoo)
+    core.activate_free_pass(services, other["pass"])
+    passes = odoo.tables["belfry.pass"]
+    same_partner_key = passes[first["pass"]]["keycast_pubkey"]
+    other_key = passes[other["pass"]]["keycast_pubkey"]
+    assert passes[second["pass"]]["keycast_pubkey"] == same_partner_key
     assert rendered(services) == sorted([same_partner_key, other_key])
 
-    # expiry of the day pass: the partner still holds the full pass, key stays
-    assert core.expire(services)["expired"] == [passes[first["invoice"]]["id"]]
+    # expiry of the first pass: the partner still holds the second, key stays
+    assert core.expire(services)["expired"] == [passes[first["pass"]]["id"]]
     assert rendered(services) == sorted([same_partner_key, other_key])
 
     # steward revocation of the other participant removes their key
-    assert core.revoke_pass(services, passes[other["invoice"]]["id"], "steward") == "revoked"
+    assert core.revoke_pass(services, passes[other["pass"]]["id"], "steward") == "revoked"
     assert rendered(services) == [same_partner_key]
 
     # a won dispute brings it back
-    assert core.reactivate_pass(services, passes[other["invoice"]]["id"]) == "reactivated"
+    assert core.reactivate_pass(services, passes[other["pass"]]["id"]) == "reactivated"
     assert rendered(services) == sorted([same_partner_key, other_key])
 
 
 def test_whitelist_failure_does_not_block_activation_or_revocation(services, odoo, caplog):
     services.whitelist.template_path = services.whitelist.template_path / "missing"
-    ids = seed_paid_invoice(odoo)
-    assert core.activate_pass(services, ids["invoice"]) == "activated"
+    ids = seed_member(odoo)
+    assert core.activate_free_pass(services, ids["pass"]) == "activated"
     pass_id = next(iter(odoo.tables["belfry.pass"].values()))["id"]
     assert core.revoke_pass(services, pass_id, "steward") == "revoked"
     assert "relay whitelist not updated" in caplog.text
@@ -139,16 +137,16 @@ def test_whitelist_failure_does_not_block_activation_or_revocation(services, odo
 
 def test_no_whitelist_configured_is_a_no_op(services, odoo):
     services.whitelist = None
-    ids = seed_paid_invoice(odoo)
-    assert core.activate_pass(services, ids["invoice"]) == "activated"
+    ids = seed_member(odoo)
+    assert core.activate_free_pass(services, ids["pass"]) == "activated"
     assert core.sync_relay_whitelist(services) is None
 
 
 def test_sync_endpoint_and_startup_sync(client, services, odoo):
     # the app's lifespan synced on start: the file exists with an empty whitelist
     assert rendered(services) == []
-    ids = seed_paid_invoice(odoo)
-    core.activate_pass(services, ids["invoice"])
+    ids = seed_member(odoo)
+    core.activate_free_pass(services, ids["pass"])
     # somebody edits the rendered file by hand; the endpoint restores the derived state
     services.whitelist.config_path.write_text("broken")
     r = client.post(f"/admin/sync-relay?token={HOOK_TOKEN}")

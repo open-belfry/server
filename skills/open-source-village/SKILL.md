@@ -1,229 +1,141 @@
 ---
 name: open-source-village
-description: Help a visitor join and take part in Open Source Village, run by Belfry, or act for a pass holder. Use when someone asks you to get them a pass (from an invite link or by applying), to order and pay for it, or to explain what comes after: the activation e-mail, signing in, the pass at the door, the wallet and the village apps. Also use when a pass holder gives you a bunker URL to invite people by e-mail, post, react, repost, share photos and videos, create and manage groups, or announce sessions and workshops for them, and when building an app that joins a Belfry community with the participant's own key or signs pass holders in with their e-mail and a mailed code, or lets them make invite codes.
+description: Help a visitor join and take part in Open Source Village, run by Belfry, or act for a pass holder. Use when someone asks you to get them a pass (the 2-week pass or a day pass, bought as an event ticket, or asked for in kind or sponsored), to pay for it, or to explain what comes after: the receipt, signing in with an e-mail code, the ticket at the door, the day RSVPs and the chat. Also use when a pass holder gives you a bunker URL to post, react, repost, share photos and videos, create and manage groups, or announce sessions and workshops for them, and when building an app that joins a Belfry community with the participant's own key or signs people in with their e-mail and a mailed code.
 ---
 
 # Open Source Village: helping a visitor
 
 Open Source Village is a gathering run by Belfry (Commons Hub Brussels ASBL). Entry needs a
-**pass**: a day pass, a week pass or full access. Passes are invite-only. You act for one visitor:
-you can read their invite, order the pass they choose and tell them what happens next. The pass
-itself, its sign-in link and its certificate always go to the visitor's e-mail, never to you.
+**pass**, and since 2027 a pass is an **event ticket** on the belfry: there are no tiered pass
+products and no invite links any more (`GET /api/v1/products` is empty). You act for one
+visitor: you can read what is on sale, order the ticket they choose and tell them what happens
+next. The receipt and the sign-in codes always go to the visitor's e-mail, never to you.
 
-The hosts are on `<domain>`, the domain of the visitor's invite link. The copy served at
-`https://belfry.<domain>/skill.md` has it filled in.
+| Pass | What it is on the belfry | Price (2027) |
+| --- | --- | --- |
+| **2-week pass** | the ticket of the umbrella event (`opensourcevillage2027`, 25 Jan to 5 Feb) | €200 |
+| **Day pass** | the ticket "Day pass" of one day's event (`osv2027-jan25-…`, `chaosscon2027`, …) | €50 |
+| **Day RSVP** | a free ticket of each day's event, only for 2-week pass holders (`requires`) | free |
+
+Prices, places and dates change: always read them from the API (section 2), never from this
+table.
+
+The hosts are on `<domain>`:
 
 | Host | What is there |
 | --- | --- |
-| `shop.<domain>` | invite pages, the pass API, invoices and payment |
-| `<domain>` and `pass.<domain>` | start page, `/apply`, `/help`, `/me` (the visitor's pass), `/rules`, `/terms`, `/privacy`, `/refunds`, `/feedback` |
-| `login.<domain>` | the sign-in page |
+| `<domain>/tickets` | the website's ticket page (the 2-week pass, day passes; in kind and sponsored requests) |
+| `belfry.<domain>/api/v1` | the API: events and their tickets, the checkout, offers |
+| `chat.<domain>` | the community's app: channels, events, the ticket and its QR code, sign-in |
+| `pass.<domain>` | `/help`, `/rules`, `/terms`, `/privacy`, `/refunds`, `/feedback` (`<domain>/help` forwards there) |
 
-An app finds every address of a Belfry (relays, file server, mint, APIs, apps) in
+An app finds every address of a Belfry (relays, file server, APIs, apps) in
 `https://<domain>/.well-known/belfry.json`, so it only needs to ask for the domain.
+`shop.<domain>` (Odoo's invite and payment pages) belonged to the older Odoo setup and is gone.
 
 ## Rules
 
-- **Ask before you spend.** Show the visitor the tier, its dates or duration and the price, with
-  VAT as below, and get a clear yes before you order. An order holds the invite until it is paid
-  or released.
-- **The visitor's details only.** Use the visitor's own name and e-mail address. The pass, the
-  sign-in link and the claim link are sent there. Never use your own address or one you made up.
-- **Payment is the visitor's.** The order returns Odoo's payment link, a hosted page for card,
-  Bancontact, iDEAL and the like. Give it to the visitor to pay. Pay it yourself only if the
-  visitor told you to and you have a payment method they gave you for this.
-- **The invite link is a credential.** Anyone who has it can use it. Don't post it, log it in
-  shared places or send it to anyone but the visitor.
-- **Sign-in links and codes are the visitor's.** There are no passwords. Sign-in works with
-  one-time links and 6-digit codes sent by e-mail, or with the pass in a wallet. Don't ask for
-  them, and don't use them for the visitor. Never ask for a Nostr private key (nsec) either.
+- **Ask before you spend.** Show the visitor the ticket, its event and dates and the price, with
+  VAT as the API states it, and get a clear yes before you order. An unpaid order is held for
+  7 days.
+- **The visitor's details only.** Use the visitor's own name and e-mail address. The receipt and
+  the sign-in codes are sent there. Never use your own address or one you made up.
+- **Payment is the visitor's.** The order returns `card_url` (Stripe Checkout: card,
+  Bancontact, Apple Pay, Google Pay) and `pay_url` (the bank transfer page). Give them to the
+  visitor. Pay yourself only if the visitor told you to and gave you a payment method for this.
+- **The order's key is a credential.** The checkout is signed with a key you make for this
+  visitor; whoever holds it can follow the order and, once paid, is signed in as the buyer
+  (`bunker_url`). Keep it private and hand the result to the visitor.
+- **Sign-in codes are the visitor's.** There are no passwords. Sign-in works with 6-digit codes
+  sent by e-mail. Don't ask for them, and don't use them for the visitor. Never ask for a Nostr
+  private key (nsec) either.
 - **Don't guess.** For anything not covered here (refunds, accessibility, the programme, the
-  venue), point the visitor to `/help` or to a steward instead of inventing an answer. The terms,
+  venue), point the visitor to `/help` or to a host instead of inventing an answer. The terms,
   privacy and refund pages are still drafts: say so if the visitor relies on them.
 
 ## 1. Getting in
 
-- **With an invite link** (`https://shop.<domain>/belfry/invite/<token>`, from a steward or from
-  a participant): go to step 2. The page's HTML header points to the API:
-  `<link rel="alternate" type="application/json" href="/belfry/api/invites/<token>">`.
-- **Without one**: the visitor applies at `https://<domain>/apply`. Fill in name, e-mail, a few
-  sentences of motivation in the visitor's own words, and optionally "I would like to volunteer".
-  The form posts as `application/x-www-form-urlencoded` with the fields `name`, `email`,
-  `motivation` and `kind=volunteer` (optional). Leave the hidden field `website` empty. The
-  stewards answer by e-mail, either with an invite or a friendly no; there is no way to speed
-  that up.
-- **Volunteers** earn a two-week pass with three shifts instead of paying. If a steward accepts
-  them as a volunteer, they get a link to their personal shift page by e-mail; there is no API
-  for that.
+- **Buying**: the website's `https://<domain>/tickets`, or the API (section 2). Anyone can buy;
+  no invite is needed.
+- **In kind or sponsored**: `https://<domain>/tickets/in-kind` (help at the village, e.g.
+  cleaning shifts, instead of paying) and `/tickets/sponsored`. These are **public requests**
+  (`POST /offers`, see the `belfry-sales` skill): the request and the name are shown publicly,
+  the e-mail address never. The hosts answer in the request's thread; an approved request comes
+  with a personal code by mail that makes the checkout free or cheaper.
+- **2-week pass holders** take each day they come as a free Day RSVP (section 2, last step).
 
-## 2. Ordering a pass with the pass API
+## 2. Ordering a ticket with the API
 
-Base: `https://shop.<domain>/belfry/api/invites/<token>`. JSON in and out. The token in the URL
-is the only credential.
+Base `https://belfry.<domain>/api/v1`, JSON in and out. The full contract is `docs/sales.md`
+§4 and §10 in the Belfry repository; the `belfry-sales` skill is the short version.
 
-### Read the offer
-
-```
-GET /belfry/api/invites/<token>
-```
-
-```json
-{
-  "state": "open",
-  "expires_at": "2026-11-10T09:00:00Z",
-  "currency": "EUR",
-  "early_bird_until": "2026-11-30",
-  "vat_rate": 21.0,
-  "passes": [
-    {"tier": "day",  "product_id": 12, "name": "Day pass",    "list_price": 50.0,  "price": 40.0,  "company_price": 60.0},
-    {"tier": "week", "product_id": 13, "name": "Week pass",   "list_price": 100.0, "price": 80.0,  "company_price": 120.0},
-    {"tier": "full", "product_id": 14, "name": "Full access", "list_price": 200.0, "price": 160.0, "company_price": 240.0}
-  ],
-  "order_fields": {"required": ["tier or product_id", "name", "email"],
-                   "optional": ["company_name", "vat", "promo_code", "nostr_pubkey", "nostr_proof"]}
-}
-```
-
-The figures above are only an example; always quote what the API returns.
-
-- `price` is for individuals, VAT included. `company_price` is for organisations (an order with a
-  `company_name`), with VAT added on top. `vat_rate` is a percentage.
-- When `price` is lower than `list_price`, an early-bird price applies until `early_bird_until`.
-- If an order is already waiting, the answer is `"state": "reserved"`, as under "After ordering".
-
-### Order
-
-```
-POST /belfry/api/invites/<token>/order
-Content-Type: application/json
-
-{"tier": "week", "name": "Alex Example", "email": "alex@example.org"}
-```
-
-Optional fields:
-- `company_name` and `vat`: the invoice goes to the organisation, which pays the company price
-  plus VAT.
-- `promo_code`: if the visitor has one. A code that doesn't apply is refused and nothing is
-  created.
-- `nostr_pubkey` and `nostr_proof`: only for visitors who already use Nostr and want to join with
-  their own key. `nostr_pubkey` is 64 hex characters. `nostr_proof` is a Nostr event (kind 27235,
-  the JSON object or its text) with tags `["u", "<the full order URL>"]` and
-  `["method", "POST"]`, signed with that key in the visitor's own signer no more than 10 minutes
-  before the order. Without these fields Belfry creates and keeps a key for the visitor, which
-  they can replace with their own later. An app that holds the visitor's key: see section 8.
-- `return_url`: for an app the visitor uses in the browser. After paying, the visitor lands
-  there instead of on Belfry's welcome page, for example `https://your.app/?invite=<code>`. It
-  must be on an origin the Belfry lists for its API (`API_CORS_ORIGINS`; with `*`, any `https`
-  origin or `http://localhost`), otherwise the order is refused with `422`.
-
-### After ordering
-
-Answer `201`:
-
-```json
-{
-  "state": "reserved",
-  "payment": "unpaid",
-  "pass": {"tier": "week", "name": "Week pass"},
-  "invoice": {"number": "INV/2026/00042", "amount_total": 80.0, "amount_tax": 13.88, "currency": "EUR"},
-  "payment_url": "https://shop.<domain>/belfry/pay/<token>",
-  "payment_link": "https://shop.<domain>/payment/pay?...",
-  "payment_methods": [{"code": "card", "name": "Card"}, {"code": "bancontact", "name": "Bancontact"}]
-}
-```
-
-Give the visitor `payment_url` together with the amount. It goes straight to the payment
-provider's checkout, where the visitor picks how to pay. If your app lets them pick already, add
-`?method=<code>` with a code from `payment_methods`. `payment_methods` is empty when the provider
-has no checkout page of its own (Stripe): `payment_url` then opens `payment_link`, Odoo's page with
-the invoice and a Pay button. In a browser app, open `payment_url` in the same tab and send
-`return_url` with the order.
-
-After paying, the visitor comes to a welcome page that waits for their pass and signs that
-browser in to Open Source Village. With `return_url` this happens without a click, and the visitor
-then lands on `return_url`, signed in: the app's "Sign in with Open Source Village" (section 9)
-needs no e-mail code. If signing in is not possible (the pass is not ready within two minutes, a
-payment is still processing), they land on `return_url` without it.
-
-To follow up, call `GET` on the base URL again:
-- `payment` is `unpaid` (a fresh `payment_url` is included), `processing` (a bank transfer or
-  similar is under way) or `paid` (the pass is being activated; `payment_url` is `null`).
-- An unpaid order is released by itself after 7 days.
-
-To change the tier or the details before paying, release the order and order again:
-
-```
-POST /belfry/api/invites/<token>/start-over
-```
-
-This credits the unpaid invoice and returns the open offer. Once a payment is under way or done,
-it is refused.
+1. **What is on sale** (no auth): `GET /events?visibility=public` lists the events with their
+   `tickets`. Each ticket has `d` (its id, e.g. `gxm74p:day0125`), `title`, `price` (`amount`,
+   `vat`, `vat_included`, `until`), `left` and `requires`. A ticket with `requires` is not for
+   sale: it is the Day RSVP (below). `GET /events/<link>` gives one event.
+2. **A key for the order**: make a Nostr key (secp256k1) for this visitor and sign every call
+   with it, NIP-98 (kind 27235, tags `u` = the full URL, `method`, and `payload` = SHA-256 of the
+   body for a POST), header `Authorization: Nostr <base64 of the event>`, one event per request.
+3. **Order**: `POST /checkout` with
+   `{"ticket": "<d>", "name", "email", "pay": "card" | "invoice", "billing"?, "code"?, "return_url"?}`
+   (`billing` defaults to a person; an organisation sends `{"kind": "organisation", "name", "vat", "street", "zip", "city", "country", "invoice_email"}`).
+   The answer has `order`, `state`, `total`, `card_url`, `pay_url`, `invoice`, `hold_until`.
+   Give the visitor `card_url` to pay by card, or `pay_url` for a transfer. To switch,
+   `POST /checkout/<order>/pay {"pay": "invoice" | "card"}` with the same key.
+4. **Follow it**: `GET /checkout/<order>` (same key) until `state` is `active`. States:
+   `pending` → `invoiced` → `paid` → `active`, or `cancelled` / `expired` (unpaid after 7 days).
+5. **Day RSVPs (2-week pass holders only)**: signed as the visitor's own account (signed in with
+   an e-mail code, or through `bunker_url`), `POST /events/<day event>/join {"ticket": "<the Day
+   RSVP's d>"}`. `GET /events/<link>` signed by them shows `eligible: true` on that ticket when
+   they hold the 2-week pass. A 409 `requires` means they don't.
 
 ### Errors
 
-Errors come as `{"error": "<code>", "message": "<text for the visitor>"}`:
+Errors come as `{"error": "<code>", "message": "<text>"}`. Show the message and keep the form:
 
-| Status | `error` | What to do |
-| --- | --- | --- |
-| 404 | `not_found` | The link is wrong. Ask the visitor to copy it again. |
-| 410 | `used`, `expired`, `revoked` | The invite can't be used. Ask whoever sent it for a new one, or apply. |
-| 409 | `reserved` | An order already waits. The body carries it, `payment_url` included. |
-| 409 | `payment_under_way` | It can't be released. Wait for the payment to finish. |
-| 400 | `invalid_json` | Send a JSON object. |
-| 422 | `invalid` | Fix what `message` says (name, e-mail, pass, promo code, key proof) and send again. |
+| `error` | What it means |
+| --- | --- |
+| `unknown_ticket` | no such event or ticket: read the events again |
+| `event_over`, `not_on_sale`, `sold_out` | it can't be bought (any more) |
+| `free` | the ticket costs nothing: take it with `POST /events/<d>/join` |
+| `needs_application`, `members_only` | the hosts admit people for this one themselves |
+| `already` | this account already holds a ticket of the event |
+| `requires` | the ticket needs another one first (the Day RSVP needs the 2-week pass) |
+| `tickets_off`, `cannot_sell` | the belfry isn't selling right now: tell the visitor to try later or ask a host |
+| `unknown_code`, `code_used` | the code is not for this ticket or this buyer, or it was used |
+| `too_many`, 429 | too many tries: wait a minute |
 
 ## 3. After payment: what the visitor does
 
 Tell the visitor to expect the following. You can't do these steps for them.
 
-1. **Activation e-mail** ("Your Open Source Village pass is active", with the invoice as a PDF).
-   Its sign-in link works once, within 7 days, on the device they want to use. If it doesn't
-   arrive: check the spam folder, then ask a steward for a new one.
-2. **Signing in later**: in any app, choose "Sign in with Open Source Village" and enter the
-   e-mail address. A link and a 6-digit code arrive, both valid for 10 minutes. Open the link in
-   the same browser, or type the code where the e-mail isn't. Once signed in, the apps sign them
-   in by themselves.
-3. **The pass at the door**, in one of two ways:
-   - On the phone, no app needed: `https://pass.<domain>/me` shows a QR code that renews every
-     30 seconds. Keep the page open at the door.
-   - In an EUDI wallet: the claim link in the activation e-mail shows a QR code to scan with the
-     wallet. Wallets that work are Talao (Android, Play Store) and the EU reference wallet.
-     Altme's Play Store version (3.4.1) can't take the pass yet. The claim QR is valid for
-     10 minutes; reload the page for a new one. With the pass in the wallet, the visitor can also
-     sign in by showing it on the sign-in page.
-4. **Village tokens**: 50 per pass day, with no money value, for the marketplace and for tips.
-   The link in the activation e-mail puts them into the wallet at `wallet.<domain>`.
-5. **Inviting friends**: with an active pass, `/me` → "Create an invite link". Each link works
-   once and expires after two weeks.
+1. **Receipt e-mail** ("Your <ticket>: receipt"). If the address is new to the village, it asks
+   them to confirm it first.
+2. **Signing in**: at `https://chat.<domain>`, with the e-mail address. A 6-digit code arrives;
+   each new device asks for one. No password. If the visitor paid in this browser, it is signed
+   in already.
+3. **The ticket at the door**: in the chat, open the event → "Show my ticket". Its QR code
+   (`https://chat.<domain>/events/<link>/t/<code>`) is what the hosts and stewards scan to check
+   people in. A 2-week pass holder shows the Day RSVP of that day.
+4. **The event**: its chat, photos, links and participants are in the chat app and on the
+   website's event page.
 
 ## 4. The apps
 
-All of them use the same sign-in. The bar at the top of each app leads to the others.
+`https://chat.<domain>` is the app: channels, events, direct messages, e-mail, people.
+`https://apps.<domain>` lists the others the belfry runs; the older hosts (`groups.`,
+`calendar.`, `wallet.`, …) forward there.
 
-| App | Host | What it is for |
-| --- | --- | --- |
-| Chat | `chat.<domain>` | private messages with other participants |
-| Groups | `groups.<domain>` | rooms for teams, topics and projects; anyone can open one |
-| Calendar | `calendar.<domain>` | the village's events and one's own calendars |
-| Programme | `programme.<domain>` | what is on now and next, rooms, sessions, volunteer shifts |
-| Vote | `vote.<domain>` | anonymous polls, one vote per pass |
-| Wallet | `wallet.<domain>` | village tokens |
-| Directory | `people.<domain>` | participants who chose to be listed (nobody by default) |
-| Market | `market.<domain>` | offers between participants, paid in village tokens |
-| Photos | `photos.<domain>` | pictures of the village |
-| Help, feedback | `pass.<domain>/help`, `/feedback` | everything above; problems and ideas |
-
-The apps run on Nostr. Each participant has a Nostr key and a village name such as
-`osv-0042@<domain>`. Belfry keeps the key for them unless they move to a key of their own on
-their account page. The pass and the key are separate: a refunded or expired pass ends access,
-but the key stays the participant's.
+The apps run on Nostr. Each participant has a Nostr key, which Belfry keeps for them unless they
+move to a key of their own. A ticket and the key are separate: a refunded ticket ends access to
+the event, but the key stays the participant's.
 
 ## 5. When things go wrong
 
-- Refunds: the policy is at `/refunds` (still a draft). Refunds go through Belfry, not through
-  you. A refunded or disputed payment ends the pass at once.
-- Someone breaks the rules (`/rules`): use the Report button in the app, or tell a steward.
-- Something doesn't work: `/feedback`, or a steward.
+- Refunds: the policy is at `/refunds` (still a draft). Refunds go through the belfry's admins,
+  not through you.
+- Someone breaks the rules (`/rules`): use the Report button in the app, or tell a host.
+- Something doesn't work: `/feedback`, or a host.
 
 ## 6. Acting for a pass holder (agents)
 
@@ -277,13 +189,19 @@ Only keys with an active pass get in.
 | What | Where |
 | --- | --- |
 | Posts, replies, reactions, reposts for the whole village, profiles | community relay `wss://relay.<domain>` |
-| Groups (rooms): NIP-29 | groups relay `wss://groups-relay.<domain>` (the app: `groups.<domain>`) |
+| Groups (rooms), channels and events: NIP-29 | groups relay `wss://groups-relay.<domain>` (the app: `chat.<domain>`) |
 | Photos and videos | Blossom `https://blossom.<domain>` |
 | Invites by e-mail | `https://pass.<domain>/api/invites` |
 | Git repositories, patches, pull requests, issues (NIP-34) | git server `https://git.<domain>` (relay `wss://git.<domain>`) |
 | Signing (NIP-46) | `wss://bunker.<domain>`, named in the bunker URL |
 
 ### Invites by e-mail or as a code
+
+**An invite makes someone a member, not a pass holder.** The link
+(`https://belfry.<domain>/invite/<token>`) asks for a name and an e-mail address, confirms the
+address by mail and opens a free membership: the chat, the channels and the relays. Coming to the
+village's days still needs a ticket (sections 1 and 2): send people who want to come to
+`https://<domain>/tickets`.
 
 `https://pass.<domain>/api/invites`, JSON in and out. Every request carries a NIP-98
 authorization: a kind-27235 event signed through the bunker, with tags
@@ -327,15 +245,15 @@ for the holder to pass on (section 10).
 
 ```json
 {"id": 176, "state": "open", "email": "sam@example.org", "name": "Sam", "note": "met at the hackathon",
- "url": "https://shop.<domain>/belfry/invite/…", "expires_at": "2026-11-13 12:00:00",
+ "url": "https://belfry.<domain>/invite/…", "expires_at": "2026-11-13 12:00:00",
  "pass_state": false, "npub": false}
 ```
 
-- The invitee chooses a pass and pays on the page, themselves. Their npub exists only once the
-  pass is active. Until then `npub` is `false`.
+- The invitee confirms their address on the page, themselves. Their npub exists only once the
+  membership is open. Until then `npub` is `false`.
 - `GET /api/invites/<id>` follows one invite: `state` is `open`, `reserved` (they ordered and the
   payment is outstanding), `used`, `expired` or `revoked`; `pass_state` becomes `active` and `npub`
-  is their key (`npub1…`) once they have paid.
+  is their key (`npub1…`) once they have joined.
 - `GET /api/invites` lists the holder's invites (by e-mail and as codes, `email` `""` for a code)
   and says whether the holder is a steward.
 - `POST /api/invites/<id>/revoke` revokes an open invite and gives the holder the invite back.
@@ -458,6 +376,12 @@ participants") and the programme (`programme.<domain>`) show it.
 | `summary` | optional, one line |
 | `t` | optional hashtags, one tag each |
 | `r` | optional link |
+
+**Whoever creates an event hosts it for good.** The creator can't be removed as host, and hosts
+decide who gets in, edit the tickets and their prices, and check people in. When you act under
+your own agent key, create events only for the holder's own sessions. Leave events that sell or
+grant entry (the passes, the village's days) to a person, who can add you as a co-host and remove
+you again (`docs/agents.md`, "The agent's key").
 
 The description goes in `content`. Never use a `d` beginning with `osv-programme-` or
 `osv-room-`: those belong to the village programme. The session's address is its coordinate
@@ -590,19 +514,19 @@ while developing.
 ## 10. An invite code from an app
 
 A pass holder can invite someone from an app: the app makes an invite code, the holder passes it
-on (a message, a QR code, in person), and the invitee opens it in any app of the Belfry or in the
-shop. It needs the holder signed in to the app with a signer (section 9, or a bunker URL) and an
+on (a message, a QR code, in person), and the invitee opens it in any app of the Belfry or on
+the belfry's invite page. An invite makes them a member, not a ticket holder (section 6). It needs the holder signed in to the app with a signer (section 9, or a bunker URL) and an
 active pass (`member` in `GET /api/me`); show the feature only then.
 
 1. **Make the code.** `POST https://pass.<domain>/api/invites`, NIP-98 signed (section 6), body
    `{}` or `{"note": "for my neighbour"}` (a note for the holder only, up to 200 characters). The
-   answer `201` has `url` (`https://shop.<domain>/belfry/invite/<code>`) and `expires_at`; the
+   answer `201` has `url` (`https://belfry.<domain>/invite/<code>`) and `expires_at`; the
    code is the part after `/invite/`. Each call is a new code. With `"email"` in the body Belfry
    mails the invite instead (section 6).
-2. **Pass it on.** Show the code and offer to copy it, the shop link (`url`), or a link into your
+2. **Pass it on.** Show the code and offer to copy it, the invite link (`url`), or a link into your
    own app that opens the invite (`?invite=<code>` in Village Notes). One person can use a code.
-3. **Opening a code.** An app that takes codes reads the offer at `invite_offer` in
-   `/.well-known/belfry.json` with the code in place of `{token}` and orders as in section 2.
+3. **Opening a code.** Send the invitee to `https://belfry.<domain>/invite/<code>`: the
+   belfry's own page asks for the name and e-mail and opens the membership.
 4. **Follow and revoke.** `GET /api/invites` lists the holder's invites (`email` `""` for codes)
    with `state` (`open`, `reserved`, `used`, `expired`, `revoked`) and, once the invitee's pass is
    active, `pass_state` `active` and their `npub`. `POST /api/invites/<id>/revoke` takes back an

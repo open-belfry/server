@@ -143,9 +143,8 @@ def open_for_partner(svc: Services, partner_id: int) -> bool:
 def holds(svc: Services, pass_row: dict[str, Any]) -> bool:
     """Whether a guest pass must stay open past its last day: its guest's request is open, or
     the 24 hours after a decline are not over."""
-    from . import invite
 
-    if pass_row.get("tier") != "guest" or not invite.own(svc):
+    if pass_row.get("tier") != "guest":
         return False
     grace = pass_row.get("guest_grace_until")
     if grace and str(grace) > _stamp(_now()):
@@ -203,8 +202,6 @@ def apply(svc: Services, caller: str, data: Any) -> dict[str, Any]:
     from . import charter, membership
     from .holder_invites import ApiError
 
-    if not membership.own(svc):
-        raise ApiError(409, "unsupported", "Requests need the belfry's own register.")
     if data == "status":
         row = latest(svc, caller)
         if row is None:

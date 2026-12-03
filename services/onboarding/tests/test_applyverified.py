@@ -538,15 +538,6 @@ def test_login_with_the_address_here_mails_the_members_own_address(belfry, monke
         assert len(bound) == 1
 
 
-def test_without_the_own_register_the_endpoints_say_so(services, monkeypatch):
-    services.settings.public_url = "https://pass.belfry.test"
-    services.settings.console_url = "https://belfry.belfry.test"
-    with TestClient(create_app(services)) as c:
-        for path in ("/apply/start", "/apply/verify", "/apply/status", "/login/start"):
-            r = call(c, PrivateKey(), path, {})
-            assert r.status_code == 409 and r.json()["error"] == "unsupported", path
-
-
 def test_an_accepted_applicant_is_never_an_admin(belfry, monkeypatch):
     """Enspiral, 2026-11-22: both people accepted that day turned out to be admins."""
     from belfry_onboarding import console

@@ -8,7 +8,7 @@ like the feedback form.
 
 When the belfry has a charter (charter.py), the form lists its agreements with a checkbox each
 and takes the request only with every one ticked; the ticked ids are kept on the application
-(``agreed``, the belfry's own register only) and signed for the person once they are a member
+(``agreed``) and signed for the person once they are a member
 (guestapply.after_invite).
 """
 
@@ -39,22 +39,12 @@ def form_page(
     error: str = "",
     values: dict[str, str] | None = None,
     community: str = "",
-    volunteers: bool = True,
     agreements: list[dict[str, Any]] | None = None,
     ticked: list[str] | None = None,
 ) -> str:
     name = E(community or "this community")
     v = values or {}
     err = f'<p class="bad">{E(error)}</p>' if error else ""
-    volunteer = " checked" if v.get("kind") == "volunteer" else ""
-    # volunteer shifts are the Odoo add-on's (OSV); a belfry on its own register has none
-    shifts = (
-        f'<label class="check"><input type="checkbox" name="kind" value="volunteer"{volunteer}>'
-        "I would like to volunteer (volunteers get a two-week pass for at least three shifts)"
-        "</label>"
-        if volunteers
-        else ""
-    )
     ticked = ticked or []
     rules = "".join(
         f'<label class="check"><input type="checkbox" name="agreed" value="{E(r["id"])}" required'
@@ -79,7 +69,6 @@ say yes.</p>
 <label>Your name <input type="text" name="name" maxlength="200" required value="{E(v.get("name", ""))}"></label>
 <label>Your e-mail <input type="email" name="email" maxlength="200" required value="{E(v.get("email", ""))}"></label>
 <label>Why would you like to join? <textarea name="motivation" rows="6" maxlength="4000" required>{E(v.get("motivation", ""))}</textarea></label>
-{shifts}
 {charter}
 <label class="hp" aria-hidden="true">Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
 <p class="muted small">The admins (and, when the community accepts people by vouching, its
@@ -140,11 +129,8 @@ def _agreements(svc: Services) -> list[dict[str, Any]]:
 
 
 def _ctx(svc: Services, agreements: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    from . import invite
-
     return {
         "community": svc.settings.community_name or "",
-        "volunteers": not invite.own(svc),
         "agreements": agreements or [],
     }
 
@@ -169,7 +155,6 @@ def register(app: FastAPI) -> None:
 
     @app.post("/apply", response_class=HTMLResponse)
     async def apply_submit(request: Request):
-        from . import invite
 
         form = await request.form()
         text = {k: str(form.get(k) or "") for k in ("name", "email", "motivation", "website")}
@@ -181,7 +166,7 @@ def register(app: FastAPI) -> None:
             "name": text["name"].strip(),
             "email": text["email"].strip(),
             "motivation": text["motivation"].strip(),
-            "kind": "volunteer" if form.get("kind") == "volunteer" else "visitor",
+            "kind": "visitor",
         }
         s = svc(request)
         rules = await run_in_threadpool(_agreements, s)
@@ -191,7 +176,7 @@ def register(app: FastAPI) -> None:
         if {r["id"] for r in rules} - set(ticked):
             return HTMLResponse(form_page(UNTICKED, vals, **ctx), status_code=400)
         sent: dict[str, Any] = dict(vals)
-        if rules and invite.own(s):  # Odoo's add-on keeps no ticks
+        if rules:
             known = {r["id"] for r in rules}
             sent["agreed"] = [t for t in ticked if t in known]
         try:
@@ -204,7 +189,6 @@ def register(app: FastAPI) -> None:
     async def apply_api(request: Request) -> JSONResponse:
         """The chat's own form (chat.<domain>/apply; Xavier, 2026-11-18): e-mail, why, the
         charter's ticks. The name is optional: the part of the address before the @ otherwise."""
-        from . import invite
 
         def no(error: str, message: str, status: int = 400) -> JSONResponse:
             return JSONResponse(
@@ -233,14 +217,14 @@ def register(app: FastAPI) -> None:
             "name": (text["name"] or text["email"].split("@")[0])[:200],
             "email": text["email"][:200],
             "motivation": text["motivation"][:4000],
-            "kind": "volunteer" if body.get("kind") == "volunteer" else "visitor",
+            "kind": "visitor",
         }
         s = svc(request)
         rules = await run_in_threadpool(_agreements, s)
         if {r["id"] for r in rules} - set(ticked):
             return no("unticked", UNTICKED)
         sent: dict[str, Any] = dict(vals)
-        if rules and invite.own(s):
+        if rules:
             known = {r["id"] for r in rules}
             sent["agreed"] = [t for t in ticked if t in known]
         try:

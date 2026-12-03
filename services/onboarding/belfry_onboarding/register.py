@@ -10,7 +10,7 @@ service's code is the same with either. What it keeps:
 - invites (from admins, from members, by e-mail), applications, e-mail codes,
 - reports, feedback and followers.
 
-What it does not do: invoices, payments, tiers and prices, volunteer shifts. Those are the Odoo
+What it does not do: invoices, payments, tiers and prices. Those are the Odoo
 add-on's; asking for them here says so. A membership is free: an accepted invite or an admin
 opens it (core.activate_free_pass), it has no invoice.
 
@@ -74,8 +74,6 @@ BILLING = {
     "belfry.shift",
     "belfry.stripe.event",
 }
-# Read-only calls of the steward and shift pages: empty here, so those pages still open.
-SHIFT_LISTS = {"belfry_shift_board", "belfry_steward_volunteers", "belfry_volunteer_of_partner"}
 NEEDS_ODOO = "This needs the Odoo add-on (billing and shifts are not in the belfry's own register)."
 
 INVITE_DAYS = 14
@@ -417,8 +415,6 @@ class Register(OdooApi):
         return result
 
     def _dispatch(self, model: str, method: str, args: list[Any], kwargs: dict[str, Any]) -> Any:
-        if method in SHIFT_LISTS:  # the pages that list shifts and volunteers show none
-            return False if method == "belfry_volunteer_of_partner" else []
         if model in BILLING:
             if method in ("search_read", "read"):
                 return []
@@ -907,36 +903,37 @@ class Register(OdooApi):
         OWN_AGENT: the link is for one agent, which becomes the inviter's own agent (agents.py):
         a member for as long as the inviter is one, not a guest. UNLIMITED: the inviter is an
         admin, who may have as many agents as they wish."""
-        partner = self._member(partner_id, "Only members can invite guests.")
-        if member_role:
-            note = f"Member ({member_role}), starting in #{channel}"
-        else:
-            note = f"Guest of #{channel}"
-        if own_agent:
-            people = 1
-            self._agent_room(partner["id"], unlimited)
-        people = max(1, min(GUEST_MAX, int(people)))
-        link_days = max(1, min(GUEST_LINK_DAYS, int(link_days)))
-        inv_id = self._create(
-            "belfry.invite",
-            {
-                "inviter_partner_id": partner["id"],
-                "inviter_name": partner.get("name"),
-                "note": note,
-                "guest_channel": channel,
-                "guest_days": int(days),
-                "guest_inviter": inviter_pubkey,
-                "guest_max": people,
-                "guest_uses": 0,
-                "agent_owner": partner["id"] if own_agent else False,
-                "agent_unlimited": bool(own_agent and unlimited),
-                "guest_role": role or False,
-                "member_role": member_role or False,
-                "membership": (membership or "permanent") if member_role else False,
-                "expires_at": stamp(now() + dt.timedelta(days=link_days)),
-            },
-        )
-        return self._invite_row(self._get("belfry.invite", inv_id))
+        with self._lock:  # one connection, shared with the background jobs
+            partner = self._member(partner_id, "Only members can invite guests.")
+            if member_role:
+                note = f"Member ({member_role}), starting in #{channel}"
+            else:
+                note = f"Guest of #{channel}"
+            if own_agent:
+                people = 1
+                self._agent_room(partner["id"], unlimited)
+            people = max(1, min(GUEST_MAX, int(people)))
+            link_days = max(1, min(GUEST_LINK_DAYS, int(link_days)))
+            inv_id = self._create(
+                "belfry.invite",
+                {
+                    "inviter_partner_id": partner["id"],
+                    "inviter_name": partner.get("name"),
+                    "note": note,
+                    "guest_channel": channel,
+                    "guest_days": int(days),
+                    "guest_inviter": inviter_pubkey,
+                    "guest_max": people,
+                    "guest_uses": 0,
+                    "agent_owner": partner["id"] if own_agent else False,
+                    "agent_unlimited": bool(own_agent and unlimited),
+                    "guest_role": role or False,
+                    "member_role": member_role or False,
+                    "membership": (membership or "permanent") if member_role else False,
+                    "expires_at": stamp(now() + dt.timedelta(days=link_days)),
+                },
+            )
+            return self._invite_row(self._get("belfry.invite", inv_id))
 
     # ── a member's own agents (agents.py) ────────────────────────────────────────────────────
     def agents_limit(self, partner_id: int) -> int:
@@ -1741,9 +1738,7 @@ class Register(OdooApi):
         has no end while the card is theirs (``card_retire`` / ``card_reset`` put the usual
         end back). Returns the pass's end date."""
         with self._lock:
-            self._write(
-                "belfry.pass", [int(pass_id)], {"date_end": FOREVER, "guest_card": card_id}
-            )
+            self._write("belfry.pass", [int(pass_id)], {"date_end": FOREVER, "guest_card": card_id})
         return FOREVER
 
     def _card_steward_back(self, card_id: str) -> None:
@@ -1856,8 +1851,7 @@ class Register(OdooApi):
     def card_claim_by_token(self, card_id: str, token_hash: str) -> dict[str, Any] | None:
         with self._lock:
             row = self._db.execute(
-                f"SELECT {self.CLAIM_FIELDS} FROM card_claims "
-                "WHERE card_id = ? AND token_hash = ?",
+                f"SELECT {self.CLAIM_FIELDS} FROM card_claims WHERE card_id = ? AND token_hash = ?",
                 (card_id, token_hash),
             ).fetchone()
         return self._claim_row(row) if row else None
@@ -2404,8 +2398,7 @@ class Register(OdooApi):
                 f"{code} is your code {what}",
                 [
                     f"Your code {what}: {code}",
-                    f"It works for {minutes} minutes. If you did not ask for it, "
-                    "ignore this mail.",
+                    f"It works for {minutes} minutes. If you did not ask for it, ignore this mail.",
                 ],
             )
             return {"state": "sent", "expires_at": expires}

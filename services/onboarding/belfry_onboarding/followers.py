@@ -574,14 +574,12 @@ def channel_messages(svc: Services, channel: str, since: int, until: int) -> lis
 def readers(svc: Services, partners: set[int], channel: str) -> set[int]:
     """Which of these contacts read CHANNEL in the chat: an active pass that is not a guest's
     (members read every channel that is not private), or a guest pass of that channel."""
-    from .core import pass_fields
-
     if not partners:
         return set()
     rows = svc.odoo.search_read(
         "belfry.pass",
         [["state", "=", "active"], ["partner_id", "in", sorted(partners)]],
-        pass_fields(svc, "tier", "guest_channel", "partner_id"),
+        ["tier", "guest_channel", "partner_id"],
     )
     out: set[int] = set()
     for r in rows:
@@ -791,13 +789,11 @@ _expired_at = float("-inf")  # the first tick after a start runs (monotonic time
 
 
 def expire_passes(svc: Services) -> dict[str, Any] | None:
-    """Close the passes whose last day has passed (a guest's 30 days), about once an hour. Only
-    with the belfry's own register: nothing else does it there (with Odoo, the host's cron runs
-    ``python -m belfry_onboarding expire``, docs/runbook.md)."""
+    """Close the passes whose last day has passed (a guest's 30 days), about once an hour."""
     global _expired_at
-    from . import core, invite
+    from . import core
 
-    if not invite.own(svc) or time.monotonic() - _expired_at < EXPIRE_SECONDS:
+    if time.monotonic() - _expired_at < EXPIRE_SECONDS:
         return None
     _expired_at = time.monotonic()
     result = core.expire(svc)

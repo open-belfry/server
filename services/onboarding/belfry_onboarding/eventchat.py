@@ -13,8 +13,7 @@ session (it acts as its account, sitesessions.py) or by an account's own key.
 
 Nobody is ever named by a key here: a person is ``{"name", "picture", "slug", "role"}``.
 What is read from the relay is kept ``CACHE_SECONDS`` per group (emptied by a message posted
-here and by anything this server publishes); who someone is, ``PEOPLE_SECONDS``. Needs the
-belfry's own register (REGISTER=belfry): 409 ``unsupported`` otherwise.
+here and by anything this server publishes); who someone is, ``PEOPLE_SECONDS``.
 """
 
 from __future__ import annotations
@@ -659,7 +658,7 @@ def _int(raw: str | None, name: str, default: int | None, low: int, high: int) -
 
 
 def register(app: FastAPI) -> None:
-    from . import events, sitesessions
+    from . import events
 
     reads = events.Limiter(READS_PER_MINUTE, 60)
     app.state.event_chat_reads = reads
@@ -676,8 +675,6 @@ def register(app: FastAPI) -> None:
 
     async def room_of(request: Request, link: str, method: str, body: bytes = b"") -> Room:
         s: Services = request.app.state.services
-        if not sitesessions.own(s):
-            raise ApiError(409, "unsupported", "This needs the belfry's own register.")
         path = request.url.path + ("?" + request.url.query if request.url.query else "")
         auth = request.headers.get("authorization")
         if not auth:

@@ -1,6 +1,6 @@
 # Collective Belfry
 
-Belfry (the Collective Bunker) runs access and identity for Open Source Village: EUDI-wallet pass certificates (SD-JWT VC via OpenID4VCI/VP), Nostr-based community apps behind a Keycast signer (Divine's fork), and Odoo as the registry of who holds which pass.
+Belfry (the Collective Bunker) runs access and identity for Open Source Village: EUDI-wallet pass certificates (SD-JWT VC via OpenID4VCI/VP), Nostr-based community apps behind a Keycast signer (Divine's fork), and the belfry's own register (`services/onboarding/belfry_onboarding/register.py`, one SQLite file) of who holds which pass.
 
 ## Current status
 
@@ -18,9 +18,9 @@ Before relying on details from the snapshot, re-read the live doc with the Claud
 
 ## Key rules from the plan
 
-- Identity and membership stay separate: the Nostr key belongs to the member (managed, recoverable or self-custodied); membership (Odoo record + signed certificate) belongs to Belfry. Revoking membership never touches the key.
-- Odoo is the single source of truth for passes; the relay whitelist and certificates are derived from it.
-- Payment runs through Odoo's own providers (Stripe, Mollie) and Odoo payment links. Belfry's onboarding glue is idempotent, keyed on the Odoo invoice and the provider's payment reference; Belfry's own Stripe endpoint (disputes only) is keyed on the Stripe event id, Mollie's refunds and chargebacks come through Odoo (`belfry_pass`, keyed on the refund and chargeback ids). Access only after the invoice is paid.
+- Identity and membership stay separate: the Nostr key belongs to the member (managed, recoverable or self-custodied); membership (register record + signed certificate) belongs to Belfry. Revoking membership never touches the key.
+- The belfry's own register is the single source of truth for passes; the relay whitelist and certificates are derived from it.
+- Payment runs through Belfry's own checkout (`sales.py`): Stripe or Mollie (console → Plugins) or a bank transfer; invoices, when wanted, in the community's external Odoo over JSON-2 (`salesodoo.py`). Card hooks are idempotent, keyed on the order and the provider's session or payment id. Access only after the order is paid.
 - One credential type (`vct` `village-pass/v1`) for all tiers; tier and dates are claims. Door checks disclose only tier, validity and status.
 - No DIDs: did:webvh and the id.<domain> endpoint were dropped on 2026-10-24 (Phase 4); the issuer key is published through jwt-vc-issuer metadata and x5c.
 - Event release = Phases 0–3 (governance, onboarding/registry, Collective Bunker, EUDI pass certificates). Self-custody is built already; DIDs are dropped.

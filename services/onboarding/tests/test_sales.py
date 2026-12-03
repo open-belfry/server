@@ -345,3 +345,9 @@ def test_secrets_are_write_only_and_atomic(shop, tmp_path):
     assert sales.secret_state(rsvc, "stripe_webhook_secret")["from"] == "environment"
     with pytest.raises(ValueError):
         sales.set_secret(rsvc, "other", "x")
+
+
+def test_fallback_product_ids_from_the_env() -> None:
+    assert sales._env_products("day=11, week=12,*=14") == {"day": 11, "week": 12, "*": 14}
+    assert sales._env_products("") == {}
+    assert sales._env_products("day=x") == {}

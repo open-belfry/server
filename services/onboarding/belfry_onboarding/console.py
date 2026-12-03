@@ -140,11 +140,8 @@ def apps_steward(svc: Services, email: str, partner: int) -> bool:
 
 def agents_waiting(svc: Services) -> int:
     """How many agents ask to join (the badge on Agents in the menu); 0 when unknown."""
-    from . import agentrequests
 
     try:
-        if not agentrequests.own(svc):
-            return 0
         return len(svc.odoo.agent_requests("pending"))
     except Exception:  # noqa: BLE001 — a badge is not worth a failed page
         return 0
@@ -155,12 +152,6 @@ def checks(settings: Any) -> list[tuple[str, str, dict[str, str]]]:
     """(name, internal URL, headers) of every service worth checking."""
     nostr = {"Accept": "application/nostr+json"}
     out = []
-    from .settings import uses_register
-
-    if not uses_register(settings):
-        out.append(
-            ("Registry and billing (Odoo)", settings.odoo_url.rstrip("/") + "/web/health", {})
-        )
     if stewards.own_mode(settings):  # Belfry's own signer; no Authentik to ask
         out.append(("Signer", settings.signer_url.rstrip("/") + "/health", {}))
     else:
@@ -327,9 +318,7 @@ def members(svc: Services) -> list[dict[str, Any]]:
     from . import testers
 
     ids = sorted({core.m2o_id(p["partner_id"]) for p in passes if p.get("partner_id")})
-    fields = ["name", "email", "belfry_member_number"]
-    if testers.own(svc):  # the flag exists only in the belfry's own register
-        fields.append(testers.FIELD)
+    fields = ["name", "email", "belfry_member_number", testers.FIELD]
     partners = {r["id"]: r for r in svc.odoo.read("res.partner", ids, fields)} if ids else {}
     admins = admin_emails(svc)
     out, seen = [], set()
@@ -378,7 +367,7 @@ def add_member(svc: Services, email: str, name: str, admin: bool, tester: bool =
 def set_admin(svc: Services, email: str, admin: bool) -> None:
     from . import testers
 
-    if admin and testers.own(svc):
+    if admin:
         rows = svc.odoo.search_read(
             "res.partner", [["email", "=ilike", email.strip()]], [testers.FIELD], limit=5
         )
@@ -451,12 +440,9 @@ def revoke_device(svc: Services, partner: int, bunker: str) -> None:
 def invite_link(svc: Services, partner: int, kind: str, days: int) -> str:
     """See _invite_link. ``tester``: a member link whose NEW person becomes a tester
     (testers.py); the flag is set on the invite here, never through the API."""
-    from . import testers
 
     if kind != "tester":
         return _invite_link(svc, partner, kind, days)
-    if not testers.own(svc):
-        raise ValueError("Testers need the belfry's own register.")
     url = _invite_link(svc, partner, "member", days)
     token = url.rstrip("/").rsplit("/", 1)[-1]
     inv = svc.odoo.invite_by_token(token)
@@ -1575,11 +1561,11 @@ def register(app: FastAPI) -> None:
         site = await run_in_threadpool(website_data, services)
         counts = {"members": len(mem), "admins": sum(1 for m in mem if m["admin"])}
         info = await run_in_threadpool(code_info, services.settings) if me and me["admin"] else {}
-        from . import agentrequests, setup
+        from . import setup
 
         no_admin = me is None and not await run_in_threadpool(setup.admin_known, services)
         waiting = 0
-        if me and me["admin"] and agentrequests.own(services):
+        if me and me["admin"]:
             waiting = len(await run_in_threadpool(services.odoo.agent_requests, "pending"))
         return HTMLResponse(
             overview_html(
@@ -1609,8 +1595,7 @@ def register(app: FastAPI) -> None:
         code = code_html(info, me, msg, err)
         from . import sales
 
-        if sales.own(services):
-            code += f'<p class="meta">{E(sales.status_line(services))}</p>'
+        code += f'<p class="meta">{E(sales.status_line(services))}</p>'
         page_ = HTMLResponse(status_html(data, me, code), headers={"Cache-Control": "no-store"})
         return flash.clear(page_, request)
 

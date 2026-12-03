@@ -1,8 +1,9 @@
 """Core operations: activate, revoke, reactivate, reconcile, expire.
 
-Every operation is idempotent and resumable: it re-reads state from Odoo, re-runs the external
-steps (which are idempotent on their side: Authentik lookup before create, Keycast preload keyed
-on ``vine_id``, status PUTs) and writes back to Odoo last. All state lives in Odoo.
+Every operation is idempotent and resumable: it re-reads state from the register, re-runs the
+external steps (which are idempotent on their side: Authentik lookup before create, Keycast
+preload keyed on ``vine_id``, status PUTs) and writes back to the register last. All state lives
+in the belfry's own register (register.py, ``svc.odoo``).
 """
 
 from __future__ import annotations
@@ -20,8 +21,7 @@ from typing import Any
 
 import httpx
 
-from . import accounting, avatar, stewards
-from .accounting import Accounting
+from . import avatar, stewards
 from .clients.authentik import AuthentikClient
 from .clients.issuer import IssuerClient
 from .clients.keycast import KeycastClient
@@ -39,7 +39,6 @@ from .settings import Settings
 
 log = logging.getLogger(__name__)
 
-PAID_STATES = ("paid", "in_payment")
 TIER_DEFAULT_DAYS = {"day": 1, "week": 7, "full": 0}
 
 PASS_FIELDS = [
@@ -90,7 +89,6 @@ class Services:
     mint: MintClient | None = None  # tokens; None when MINT_URL is unset
     groups: GroupsMembers | None = None  # the groups relay's members; None without its API
     git: GitMembers | None = None  # the git server's members file; None without GIT_MEMBERS_PATH
-    accounting: Accounting | None = None  # the ticket seller's Odoo; None: Belfry invoices
 
 
 # -- small helpers ------------------------------------------------------------------------------
@@ -131,102 +129,6 @@ def member_number_fallback(partner_id: int) -> str:
 # -- activation ---------------------------------------------------------------------------------
 
 
-def _find_paid_transaction(svc: Services, invoice: dict[str, Any]) -> dict[str, Any] | None:
-    """The ``done`` non-refund transaction with a provider reference, or None."""
-    tx_ids = [i for i in (invoice.get("transaction_ids") or []) if isinstance(i, int)]
-    if not tx_ids:
-        return None
-    rows = svc.odoo.search_read(
-        "payment.transaction",
-        [
-            ["id", "in", tx_ids],
-            ["state", "=", "done"],
-            ["operation", "!=", "refund"],
-            ["provider_reference", "!=", False],
-        ],
-        ["provider_reference", "last_state_change", "operation", "state"],
-        order="id desc",
-    )
-    rows = [r for r in rows if r.get("provider_reference")]
-    return rows[0] if rows else None
-
-
-def _tier_from_invoice(svc: Services, invoice_id: int) -> tuple[str | None, int | None, int | None]:
-    """(tier, duration_days, product_id) from the first invoice line with a pass product."""
-    lines = svc.odoo.search_read(
-        "account.move.line",
-        [["move_id", "=", invoice_id], ["product_id", "!=", False]],
-        ["product_id"],
-    )
-    product_ids = [m2o_id(line.get("product_id")) for line in lines]
-    product_ids = [p for p in product_ids if p]
-    if not product_ids:
-        return None, None, None
-    products = svc.odoo.search_read(
-        "product.product",
-        [["id", "in", product_ids], ["belfry_tier", "!=", False]],
-        ["belfry_tier", "belfry_duration_days"],
-    )
-    for product in products:
-        if product.get("belfry_tier"):
-            days = product.get("belfry_duration_days")
-            return (
-                product["belfry_tier"],
-                (int(days) if days not in (None, False) else None),
-                product["id"],
-            )
-    return None, None, None
-
-
-def _steward_marked_paid(svc: Services, invoice_id: int) -> str | None:
-    """The steward who registered this invoice's payment by hand on the steward pages
-    (belfry.pass.manual_paid_by), or None. Such a payment counts like a Stripe transaction: it
-    is attributed to a signed-in steward, unlike a manual payment made anywhere in Odoo."""
-    rows = svc.odoo.search_read(
-        "belfry.pass", [["invoice_id", "=", invoice_id]], ["manual_paid_by"], limit=1
-    )
-    return (rows[0].get("manual_paid_by") or None) if rows else None
-
-
-def _find_or_create_pass(svc: Services, invoice: dict[str, Any]) -> dict[str, Any]:
-    invoice_id = invoice["id"]
-    rows = svc.odoo.search_read(
-        "belfry.pass", [["invoice_id", "=", invoice_id]], PASS_FIELDS, limit=1
-    )
-    if rows:
-        return rows[0]
-    # Prefer the module's own method (it knows the product and invite); fall back for older modules.
-    try:
-        svc.odoo.call("belfry.pass", "belfry_find_or_create_for_invoice", [invoice_id])
-    except OdooError as exc:
-        if not exc.is_missing_method:
-            raise
-        log.warning("belfry.pass.belfry_find_or_create_for_invoice missing, creating pass locally")
-        tier, _days, product_id = _tier_from_invoice(svc, invoice_id)
-        if tier is None:
-            raise RuntimeError(f"invoice {invoice_id} has no pass product line") from exc
-        vals: dict[str, Any] = {
-            "partner_id": m2o_id(invoice["partner_id"]),
-            "tier": tier,
-            "invoice_id": invoice_id,
-            "state": "pending",
-        }
-        if product_id:
-            vals["product_id"] = product_id
-        try:
-            svc.odoo.create("belfry.pass", vals)
-        except OdooError as exc2:
-            if not exc2.is_constraint_violation:
-                raise
-            log.info("belfry.pass for invoice %s was created concurrently", invoice_id)
-    rows = svc.odoo.search_read(
-        "belfry.pass", [["invoice_id", "=", invoice_id]], PASS_FIELDS, limit=1
-    )
-    if not rows:
-        raise RuntimeError(f"belfry.pass for invoice {invoice_id} could not be created")
-    return rows[0]
-
-
 def _ensure_member_number(svc: Services, partner: dict[str, Any]) -> str:
     if partner.get("belfry_member_number"):
         return partner["belfry_member_number"]
@@ -248,18 +150,6 @@ def _ensure_member_number(svc: Services, partner: dict[str, Any]) -> str:
         number = member_number_fallback(partner_id)
         svc.odoo.write("res.partner", [partner_id], {"belfry_member_number": number})
     return number
-
-
-def _pass_dates(
-    settings: Settings, tier: str, duration_days: int | None, payment_date: dt.date
-) -> tuple[dt.date, dt.date]:
-    date_start = max(payment_date, settings.event_start)
-    days = duration_days if duration_days is not None else TIER_DEFAULT_DAYS.get(tier, 0)
-    if tier == "full" or days <= 0:
-        date_end = settings.event_end
-    else:
-        date_end = date_start + dt.timedelta(days=days)
-    return date_start, date_end
 
 
 def token_allowance(
@@ -297,21 +187,15 @@ def issue_missing_tokens(svc: Services) -> dict[int, int]:
     rows = svc.odoo.search_read(
         "belfry.pass",
         [["state", "=", "active"], ["cashu_amount", "=", 0]],
-        ["id", "tier", "product_id", "date_start", "date_end"],
+        ["id", "tier", "date_start", "date_end"],
     )
     issued: dict[int, int] = {}
     for row in rows:
         start, end = odoo_date(row.get("date_start")), odoo_date(row.get("date_end"))
         if not start or not end:
             continue
-        duration_days = None
-        product_id = m2o_id(row.get("product_id"))
-        if product_id:
-            products = svc.odoo.read("product.product", [product_id], ["belfry_duration_days"])
-            days = products[0].get("belfry_duration_days") if products else None
-            duration_days = int(days) if days not in (None, False) else None
         vals = _mint_tokens(
-            svc, row["id"], token_allowance(svc, row.get("tier") or "", duration_days, start, end)
+            svc, row["id"], token_allowance(svc, row.get("tier") or "", None, start, end)
         )
         if vals:
             svc.odoo.write("belfry.pass", [row["id"]], vals)
@@ -514,8 +398,7 @@ def preload_account(
             if not _name_taken(exc) or i == len(names) - 1:
                 raise
             log.warning(
-                "signer: the username %s is taken; the account of partner %s is made under "
-                "another",
+                "signer: the username %s is taken; the account of partner %s is made under another",
                 name,
                 partner_id,
             )
@@ -675,8 +558,11 @@ def restore_keys(svc: Services) -> dict[str, Any]:
         except KeyNotHeld:
             # the own signer made nothing: the key it would derive is not the register's
             report[number] = "mismatch"
-            log.error("restore-keys: %s cannot be derived again (the register has %s…)",
-                      number, str(expected)[:8])
+            log.error(
+                "restore-keys: %s cannot be derived again (the register has %s…)",
+                number,
+                str(expected)[:8],
+            )
             continue
         got = result["pubkey"]
         if got != expected:
@@ -885,137 +771,6 @@ _activation_locks: dict[int, threading.Lock] = {}
 _activation_locks_guard = threading.Lock()
 
 
-def activate_pass(svc: Services, invoice_id: int) -> str:
-    """Activate the pass of a paid invoice. Returns a short result code.
-
-    Serialized per invoice: a steward's "Mark paid" and Odoo's invoice-paid webhook arrive at the
-    same moment, and two concurrent runs would both see the pass pending (two sign-in links, two
-    activation mails)."""
-    with _activation_locks_guard:
-        lock = _activation_locks.setdefault(invoice_id, threading.Lock())
-    with lock:
-        return _activate_pass(svc, invoice_id)
-
-
-def _activate_pass(svc: Services, invoice_id: int) -> str:
-    invoice = svc.odoo.read_one(
-        "account.move",
-        invoice_id,
-        [
-            "name",
-            "move_type",
-            "state",
-            "payment_state",
-            "partner_id",
-            "invoice_date",
-            "transaction_ids",
-        ],
-    )
-    if invoice is None:
-        log.warning("activate_pass: invoice %s not found", invoice_id)
-        return "not_found"
-    if (
-        invoice.get("move_type") != "out_invoice"
-        or invoice.get("state") != "posted"
-        or invoice.get("payment_state") not in PAID_STATES
-    ):
-        log.info(
-            "activate_pass: invoice %s not paid (type=%s state=%s payment_state=%s)",
-            invoice_id,
-            invoice.get("move_type"),
-            invoice.get("state"),
-            invoice.get("payment_state"),
-        )
-        return "not_paid"
-
-    tx = _find_paid_transaction(svc, invoice)
-    if tx is None:
-        has_transactions = bool(invoice.get("transaction_ids"))
-        steward = _steward_marked_paid(svc, invoice_id)
-        if steward:
-            log.info(
-                "activate_pass: invoice %s paid by hand, marked by steward %s", invoice_id, steward
-            )
-        elif has_transactions or not svc.settings.allow_manual_payments:
-            log.info(
-                "activate_pass: invoice %s has no done transaction with a provider reference",
-                invoice_id,
-            )
-            return "not_paid"
-        else:
-            log.info(
-                "activate_pass: invoice %s paid without a transaction (manual payment accepted)",
-                invoice_id,
-            )
-
-    if (
-        not svc.odoo.search_read("belfry.pass", [["invoice_id", "=", invoice_id]], ["id"], limit=1)
-        and _tier_from_invoice(svc, invoice_id)[0] is None
-    ):
-        log.info("activate_pass: invoice %s sells no pass", invoice_id)
-        return "no_pass_product"
-    pass_row = _find_or_create_pass(svc, invoice)
-    state = pass_row.get("state")
-    if state == "active":
-        return "already_active"
-    if state in ("revoked", "expired"):
-        log.info("activate_pass: pass %s is %s, not reactivating", pass_row["id"], state)
-        return f"already_{state}"
-
-    partner_id = m2o_id(pass_row.get("partner_id")) or m2o_id(invoice.get("partner_id"))
-    if partner_id is None:
-        raise RuntimeError(f"pass {pass_row['id']} has no partner")
-    partner = svc.odoo.read(
-        "res.partner",
-        [partner_id],
-        [
-            "name",
-            "email",
-            "belfry_member_number",
-            "belfry_authentik_user_id",
-            "belfry_npub",
-            "belfry_key_version",
-            "belfry_key_custody",
-        ],
-    )[0]
-    tier = pass_row.get("tier")
-    duration_days: int | None = None
-    if not tier:
-        tier, duration_days, _product = _tier_from_invoice(svc, invoice_id)
-        if not tier:
-            raise RuntimeError(
-                f"pass {pass_row['id']} has no tier and the invoice has no pass product"
-            )
-    else:
-        product_id = m2o_id(pass_row.get("product_id"))
-        if product_id:
-            products = svc.odoo.read("product.product", [product_id], ["belfry_duration_days"])
-            days = products[0].get("belfry_duration_days") if products else None
-            duration_days = int(days) if days not in (None, False) else None
-
-    # Payment date: the done transaction's last_state_change, else the invoice date, else today.
-    payment_date = (
-        (odoo_date(tx.get("last_state_change")) if tx else None)
-        or odoo_date(invoice.get("invoice_date"))
-        or today()
-    )
-    date_start, date_end = _pass_dates(svc.settings, tier, duration_days, payment_date)
-    if pass_row.get("steward_pass"):
-        # an admin's free pass (add-steward, belfry_steward.py) lasts as long as the role, like
-        # a membership of the own register (activate_free_pass): never the event's dates, which
-        # after the event made a pass that had ended the day it was opened
-        date_start, date_end = max(payment_date, today()), MEMBERSHIP_END
-    extra: dict[str, Any] = {}
-    if tx:
-        extra["transaction_id"] = tx["id"]
-        extra["stripe_payment_intent"] = tx["provider_reference"]
-    if not pass_row.get("tier"):
-        extra["tier"] = tier
-    return _finish_activation(
-        svc, pass_row, partner, tier, duration_days, date_start, date_end, extra
-    )
-
-
 def _finish_activation(
     svc: Services,
     pass_row: dict[str, Any],
@@ -1027,7 +782,7 @@ def _finish_activation(
     extra: dict[str, Any],
 ) -> str:
     """Accounts, keys, sign-in link, tokens and the activating write, for a pass whose payment
-    (or, for volunteers, shifts) is settled. ``extra``: more pass fields for the same write."""
+    is settled. ``extra``: more pass fields for the same write."""
     partner_id = partner["id"]
     member_number = _ensure_member_number(svc, partner)
     own_pubkey = own_key_of(pass_row)
@@ -1099,12 +854,7 @@ def _finish_activation(
         "state": "active",
     }
     vals.update(extra)
-    if (
-        _own_register(svc)
-        and not own_custody
-        and tier != "guest"
-        and username.lower() != member_number.lower()
-    ):
+    if not own_custody and tier != "guest" and username.lower() != member_number.lower():
         vals["nip05_name"] = username  # the welcome mail names their address (register.py)
     # Tokens ride the same write, so the activation mail carries the tokens link.
     if not pass_row.get("cashu_amount"):
@@ -1122,7 +872,7 @@ def _finish_activation(
 
             roles.give_default(svc, partner_id)
         except Exception:  # noqa: BLE001 — the membership is open; the role is a label
-            log.exception("activate_pass: no default role for partner %s", partner_id)
+            log.exception("activation: no default role for partner %s", partner_id)
     if tier != "guest" and not (partner.get("belfry_pending_email") and not partner.get("email")):
         # everyone sees who came in: a line in the main channel (joined.py); never for a buyer
         # whose address is not proven yet, never for a guest of one channel
@@ -1130,7 +880,7 @@ def _finish_activation(
 
         joined.announce(svc, pubkey, partner.get("name") or "", agent=tier == "agent")
     log.info(
-        "activate_pass: pass %s active for partner %s (%s), npub %s, %s..%s",
+        "activation: pass %s active for partner %s (%s), npub %s, %s..%s",
         pass_row["id"],
         partner_id,
         member_number,
@@ -1139,38 +889,6 @@ def _finish_activation(
         date_end,
     )
     return "activated"
-
-
-def _own_register(svc: Services) -> bool:
-    from .register import Register
-
-    return isinstance(svc.odoo, Register)
-
-
-# Fields of a pass that only Belfry's own register has (register.py: guests, agents, the
-# guests' grace). Odoo's belfry.pass has none of them and answers ``Invalid field`` to a read
-# that names one; it has no guest or agent passes either, so leaving them out changes no answer.
-REGISTER_ONLY_PASS_FIELDS = frozenset(
-    {
-        "guest_agent",
-        "guest_channel",
-        "guest_inviter",
-        "guest_unnamed",
-        "guest_grace_until",
-        "guest_client",
-        "guest_days",
-        "guest_event",
-        "guest_role",
-        "agent_owner",
-    }
-)
-
-
-def pass_fields(svc: Services, *fields: str) -> list[str]:
-    """FIELDS of ``belfry.pass`` as this register knows them (see REGISTER_ONLY_PASS_FIELDS)."""
-    if _own_register(svc):
-        return list(fields)
-    return [f for f in fields if f not in REGISTER_ONLY_PASS_FIELDS]
 
 
 MEMBERSHIP_END = dt.date(2099, 12, 31)  # a free membership has no end; revoking ends it
@@ -1193,17 +911,15 @@ def activate_free_pass(svc: Services, pass_id: int) -> str:
                 "cashu_amount",
                 "own_pubkey",
                 "own_pubkey_proof",
-                "invoice_id",
                 "guest_days",
                 "membership_days",
                 # a sold pass's dates (sales.py; the own register only)
-                *(["sold_start", "sold_end"] if _own_register(svc) else []),
+                "sold_start",
+                "sold_end",
             ],
         )
         if row is None:
             return "not_found"
-        if row.get("invoice_id"):
-            return activate_pass(svc, m2o_id(row["invoice_id"]))
         if row.get("state") == "active":
             return "already_active"
         if row.get("state") in ("revoked", "expired"):
@@ -1222,7 +938,8 @@ def activate_free_pass(svc: Services, pass_id: int) -> str:
                 "belfry_npub",
                 "belfry_key_version",
                 "belfry_key_custody",
-                *(["belfry_pending_email", "belfry_wanted_username"] if _own_register(svc) else []),
+                "belfry_pending_email",
+                "belfry_wanted_username",
             ],
         )[0]
         tier = row.get("tier") or "member"
@@ -1312,8 +1029,7 @@ def _suspend_unless_other_active(svc: Services, pass_row: dict[str, Any], reason
     suspended = False
     partner_id = m2o_id(pass_row.get("partner_id"))
     if pass_row.get("tier") == "guest":
-        fields = pass_fields(svc, "guest_agent")
-        row = (svc.odoo.read_one("belfry.pass", pass_row["id"], fields) or {}) if fields else {}
+        row = svc.odoo.read_one("belfry.pass", pass_row["id"], ["guest_agent"]) or {}
         if row.get("guest_agent"):  # an agent's own key: no signer account to suspend
             return False
     if pass_row.get("tier") == "agent":  # a member's agent (agents.py): its own key too
@@ -1390,56 +1106,6 @@ def revoke_pass(svc: Services, pass_id: int, reason: str) -> str:
     return _close_pass(svc, pass_row, "revoked", reason)
 
 
-def revoke_for_refund(svc: Services, transaction_id: int) -> str:
-    tx = svc.odoo.read_one(
-        "payment.transaction", transaction_id, ["operation", "state", "source_transaction_id"]
-    )
-    if tx is None:
-        return "not_found"
-    if tx.get("operation") != "refund" or tx.get("state") != "done":
-        log.info("revoke_for_refund: transaction %s is not a done refund", transaction_id)
-        return "not_refund"
-    source_id = m2o_id(tx.get("source_transaction_id"))
-    if source_id is None:
-        log.warning("revoke_for_refund: refund %s has no source transaction", transaction_id)
-        return "no_source"
-    rows = svc.odoo.search_read(
-        "belfry.pass", [["transaction_id", "=", source_id]], ["id"], limit=1
-    )
-    if not rows:
-        log.warning("revoke_for_refund: no pass for source transaction %s", source_id)
-        return "no_pass"
-    return revoke_pass(svc, rows[0]["id"], "refund")
-
-
-def handle_chargeback(svc: Services, transaction_id: int) -> str:
-    """A payment provider reported a chargeback on the payment of a pass (Mollie, through Odoo's
-    ``belfry_chargeback_state``; Stripe's disputes come to /hooks/stripe instead). Open: the pass
-    is revoked. Reversed: a pass revoked for a chargeback is given back. The state is read from
-    Odoo, never taken from the webhook body."""
-    tx = svc.odoo.read_one(
-        "payment.transaction", transaction_id, ["belfry_chargeback_state", "operation"]
-    )
-    if tx is None:
-        return "not_found"
-    state = tx.get("belfry_chargeback_state")
-    if state not in ("open", "reversed"):
-        return "no_chargeback"
-    rows = svc.odoo.search_read(
-        "belfry.pass", [["transaction_id", "=", transaction_id]], ["id", "state", "revoke_reason"]
-    )
-    if not rows:
-        log.warning("chargeback: no pass for transaction %s", transaction_id)
-        return "no_pass"
-    pass_row = rows[0]
-    if state == "open":
-        accounting.after(svc, "chargeback", accounting.flag_chargeback, pass_row["id"])
-        return revoke_pass(svc, pass_row["id"], "chargeback")
-    if pass_row.get("state") == "revoked" and pass_row.get("revoke_reason") == "chargeback":
-        return reactivate_pass(svc, pass_row["id"])
-    return "unchanged"
-
-
 def reactivate_pass(svc: Services, pass_id: int) -> str:
     pass_row = svc.odoo.read_one("belfry.pass", pass_id, PASS_FIELDS)
     if pass_row is None:
@@ -1473,25 +1139,24 @@ def expire(svc: Services) -> dict[str, Any]:
         [["state", "=", "active"], ["date_end", "<", today().isoformat()]],
         PASS_FIELDS,
     )
-    from . import guestapply, invite
+    from . import guestapply
 
-    if invite.own(svc):
-        # a guest who asks to become a member keeps their pass while the request is open; after
-        # a decline, 24 hours from then (guestapply.py)
-        rows = [r for r in rows if not guestapply.holds(svc, r)]
-        stamp_now = dt.datetime.now(dt.UTC).strftime("%Y-%m-%d %H:%M:%S")
-        ids = {r["id"] for r in rows}
-        rows += [
-            r
-            for r in svc.odoo.search_read(
-                "belfry.pass",
-                [["state", "=", "active"], ["guest_grace_until", "!=", False]],
-                PASS_FIELDS + ["guest_grace_until"],
-            )
-            if r["id"] not in ids
-            and str(r.get("guest_grace_until")) <= stamp_now
-            and not guestapply.holds(svc, r)
-        ]
+    # a guest who asks to become a member keeps their pass while the request is open; after
+    # a decline, 24 hours from then (guestapply.py)
+    rows = [r for r in rows if not guestapply.holds(svc, r)]
+    stamp_now = dt.datetime.now(dt.UTC).strftime("%Y-%m-%d %H:%M:%S")
+    ids = {r["id"] for r in rows}
+    rows += [
+        r
+        for r in svc.odoo.search_read(
+            "belfry.pass",
+            [["state", "=", "active"], ["guest_grace_until", "!=", False]],
+            PASS_FIELDS + ["guest_grace_until"],
+        )
+        if r["id"] not in ids
+        and str(r.get("guest_grace_until")) <= stamp_now
+        and not guestapply.holds(svc, r)
+    ]
     expired: list[int] = []
     for pass_row in rows:
         try:
@@ -1503,125 +1168,5 @@ def expire(svc: Services) -> dict[str, Any]:
 
 
 def reconcile(svc: Services) -> dict[str, Any]:
-    cutoff = (today() - dt.timedelta(days=svc.settings.reconcile_days)).isoformat()
-    invoices = svc.odoo.search_read(
-        "account.move",
-        [
-            ["move_type", "=", "out_invoice"],
-            ["state", "=", "posted"],
-            ["payment_state", "in", list(PAID_STATES)],
-            ["invoice_date", ">=", cutoff],
-        ],
-        ["id"],
-    )
-    invoice_ids = [inv["id"] for inv in invoices]
-    active = (
-        svc.odoo.search_read(
-            "belfry.pass",
-            [["invoice_id", "in", invoice_ids], ["state", "in", ["active", "revoked", "expired"]]],
-            ["invoice_id"],
-        )
-        if invoice_ids
-        else []
-    )
-    settled = {m2o_id(p["invoice_id"]) for p in active}
-    activated: dict[int, str] = {}
-    for invoice_id in invoice_ids:
-        if invoice_id in settled:
-            continue
-        try:
-            activated[invoice_id] = activate_pass(svc, invoice_id)
-        except Exception:
-            log.exception("reconcile: activate_pass(%s) failed", invoice_id)
-            activated[invoice_id] = "error"
-
-    refunds = svc.odoo.search_read(
-        "payment.transaction",
-        [["operation", "=", "refund"], ["state", "=", "done"]],
-        ["source_transaction_id"],
-    )
-    source_ids = sorted({s for s in (m2o_id(r.get("source_transaction_id")) for r in refunds) if s})
-    revoked: dict[int, str] = {}
-    if source_ids:
-        passes = svc.odoo.search_read(
-            "belfry.pass",
-            [["transaction_id", "in", source_ids], ["state", "=", "active"]],
-            ["id"],
-        )
-        for pass_row in passes:
-            try:
-                revoked[pass_row["id"]] = revoke_pass(svc, pass_row["id"], "refund")
-            except Exception:
-                log.exception("reconcile: revoke_pass(%s) failed", pass_row["id"])
-                revoked[pass_row["id"]] = "error"
-    # open chargebacks (Mollie) whose webhook did not reach the service
-    try:
-        charged_back = svc.odoo.search_read(
-            "payment.transaction", [["belfry_chargeback_state", "=", "open"]], ["id"]
-        )
-    except OdooError:
-        log.exception("reconcile: chargebacks not readable (belfry_pass older than 19.0.1.9.0?)")
-        charged_back = []
-    if charged_back:
-        passes = svc.odoo.search_read(
-            "belfry.pass",
-            [["transaction_id", "in", [t["id"] for t in charged_back]], ["state", "=", "active"]],
-            ["id"],
-        )
-        for pass_row in passes:
-            try:
-                revoked[pass_row["id"]] = revoke_pass(svc, pass_row["id"], "chargeback")
-            except Exception:
-                log.exception("reconcile: revoke_pass(%s) failed", pass_row["id"])
-                revoked[pass_row["id"]] = "error"
-    result = {
-        "activated": activated,
-        "revoked": revoked,
-        "participants": sync_participants(svc),
-        "tokens": issue_missing_tokens(svc),
-    }
-    if svc.accounting is not None:
-        result["accounting"] = accounting.reconcile(svc)
-    return result
-
-
-# -- Stripe disputes ----------------------------------------------------------------------------
-
-
-def find_pass_by_payment_intent(svc: Services, payment_intent: str) -> dict[str, Any] | None:
-    rows = svc.odoo.search_read(
-        "belfry.pass", [["stripe_payment_intent", "=", payment_intent]], PASS_FIELDS, limit=1
-    )
-    return rows[0] if rows else None
-
-
-def handle_dispute_created(svc: Services, dispute: dict[str, Any]) -> tuple[str, int | None]:
-    payment_intent = dispute.get("payment_intent")
-    if isinstance(payment_intent, dict):
-        payment_intent = payment_intent.get("id")
-    if not payment_intent:
-        return "no_payment_intent", None
-    pass_row = find_pass_by_payment_intent(svc, payment_intent)
-    if pass_row is None:
-        return "no_pass", None
-    if dispute.get("id"):
-        svc.odoo.write("belfry.pass", [pass_row["id"]], {"stripe_dispute_id": dispute["id"]})
-    accounting.after(svc, "dispute", accounting.flag_chargeback, pass_row["id"])
-    return revoke_pass(svc, pass_row["id"], "chargeback"), pass_row["id"]
-
-
-def handle_dispute_closed(svc: Services, dispute: dict[str, Any]) -> tuple[str, int | None]:
-    if dispute.get("status") != "won":
-        return f"ignored_status_{dispute.get('status')}", None
-    payment_intent = dispute.get("payment_intent")
-    if isinstance(payment_intent, dict):
-        payment_intent = payment_intent.get("id")
-    pass_row = find_pass_by_payment_intent(svc, payment_intent) if payment_intent else None
-    if pass_row is None and dispute.get("id"):
-        rows = svc.odoo.search_read(
-            "belfry.pass", [["stripe_dispute_id", "=", dispute["id"]]], PASS_FIELDS, limit=1
-        )
-        pass_row = rows[0] if rows else None
-    if pass_row is None:
-        return "no_pass", None
-    return reactivate_pass(svc, pass_row["id"]), pass_row["id"]
+    """What the regular jobs keep in step: the participants group and missing tokens."""
+    return {"participants": sync_participants(svc), "tokens": issue_missing_tokens(svc)}

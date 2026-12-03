@@ -1,6 +1,6 @@
 ---
 name: belfry-install
-description: Set up a new Belfry (a digital belfry for a community) on a VPS, or change the settings of one. Use when someone asks you to install Belfry on a server, give a community its own belfry, connect mail (Resend or SMTP), Stripe, Mollie or another organisation's Odoo to a Belfry, or check whether one is running.
+description: Set up a new Belfry (a digital belfry for a community) on a VPS, or change the settings of one. Use when someone asks you to install Belfry on a server, give a community its own belfry, connect mail (Resend or SMTP) or the organisation's own Odoo to a Belfry, or check whether one is running.
 ---
 
 # Installing a Belfry on a server
@@ -24,10 +24,9 @@ apps on one VM. One script sets it up: `https://raw.githubusercontent.com/open-b
 5. **Mail**: a Resend API key (resend.com → API Keys, sending access) or a Lettermint API token,
    and a sender address on a domain verified there. Without mail nobody can sign in. Other SMTP
    providers work too.
-6. Optional, only with the Odoo add-on (`--odoo`; a new belfry keeps its own register, runs no
-   Odoo and its memberships are free: `docs/register.md`): **Stripe** keys (publishable `pk_…`
-   and secret `sk_…` or restricted `rk_…`) or a **Mollie** key for paid passes; **another Odoo**
-   (URL, database, API key, organisation name) when another organisation books the sales.
+6. Optional: **the organisation's own Odoo** (URL, database, API key, organisation name) when it
+   books the sales. Online payments (**Stripe**, **Mollie**) are not installer settings: an admin
+   sets them in the console afterwards, Plugins › Stripe / Mollie (`docs/sales.md`).
 7. Optional but recommended before real members join: the stewards' **age or YubiKey
    recipients** (`age1…`) for the custody seed that members' keys derive from.
 
@@ -55,8 +54,7 @@ Never ask for or print secrets in the chat.
 2. Write the settings to `/root/belfry.env` on the server, mode 600, one `BELFRY_*=value` per
    line: `BELFRY_DOMAIN`, `BELFRY_EMAIL`, `BELFRY_NAME`, `BELFRY_RESEND_API_KEY`
    (or `BELFRY_LETTERMINT_API_KEY`, or `BELFRY_SMTP_HOST`/`_PORT`/`_USER`/`_PASSWORD`),
-   `BELFRY_MAIL_FROM`, and as needed `BELFRY_STRIPE_PUBLISHABLE_KEY`, `BELFRY_STRIPE_SECRET_KEY`,
-   `BELFRY_MOLLIE_API_KEY`, `BELFRY_ACCOUNTING_ODOO_URL`, `_DB`, `_ISSUER`, `_API_KEY`,
+   `BELFRY_MAIL_FROM`, and as needed `BELFRY_ACCOUNTING_ODOO_URL`, `_DB`, `_ISSUER`, `_API_KEY`,
    `BELFRY_CUSTODY_RECIPIENTS="age1… age1…"`. Send the file over SSH's standard input, not as
    a command-line argument.
 3. Install: `ssh root@<host> 'curl -fsSL https://raw.githubusercontent.com/open-belfry/server/main/install.sh | bash -s -- --config /root/belfry.env --yes'`.

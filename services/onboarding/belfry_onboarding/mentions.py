@@ -6,8 +6,8 @@ NIP-27). Once a day, at DIGEST_HOUR in DIGEST_TZ, every member whose digest is d
 listing the mentions since their last one, with a link to each message, leaving out what they
 saw already (they opened the channel since: its ``seen:<channel>`` event) and their own posts.
 Daily is the default; the footer switches to weekly (Mondays) or stops, through a small page
-with a button (mail scanners follow links; a POST changes it). The belfry's own register keeps
-the choice and the last digest (register params). Without it (Odoo), nothing is sent.
+with a button (mail scanners follow links; a POST changes it). The register keeps
+the choice and the last digest (register params).
 """
 
 from __future__ import annotations
@@ -37,12 +37,6 @@ CHOICES = ("daily", "weekly", "off")
 SAID = {"daily": "every day", "weekly": "once a week, on Mondays", "off": "no more"}
 LOOP_SECONDS = 600
 MAX_PER_MAIL = 25
-
-
-def own(svc: Services) -> bool:
-    from .register import Register
-
-    return isinstance(svc.odoo, Register)
 
 
 def _key(partner: int, part: str) -> str:
@@ -412,8 +406,6 @@ def send_digests(svc: Services, now: dt.datetime) -> dict[str, int]:
 
 def morning(svc: Services, now: dt.datetime | None = None) -> dict[str, int] | None:
     """Once a day, once the morning hour has come."""
-    if not own(svc):
-        return None
     tz = ZoneInfo(svc.settings.digest_tz)
     local = (now or dt.datetime.now(tz)).astimezone(tz)
     if local.hour < svc.settings.digest_hour:
@@ -458,7 +450,7 @@ def register(app: FastAPI) -> None:
     @app.get("/mentions/{tok}", response_class=HTMLResponse)
     async def mentions_page(request: Request, tok: str, f: str = ""):
         s = request.app.state.services
-        partner = partner_of(s, tok) if own(s) else None
+        partner = partner_of(s, tok)
         if partner is None:
             return page(
                 "Mentions", "<h1>Mentions</h1><p>This link does not work any more.</p>", 404
@@ -485,7 +477,7 @@ def register(app: FastAPI) -> None:
     @app.post("/mentions/{tok}")
     async def mentions_set(request: Request, tok: str, f: str = Form("")):
         s = request.app.state.services
-        partner = partner_of(s, tok) if own(s) else None
+        partner = partner_of(s, tok)
         if partner is None or f not in CHOICES:
             return Response(status_code=404)
         await run_in_threadpool(save, s, partner, f=f)

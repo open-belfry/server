@@ -331,7 +331,7 @@ with `SIGNER=belfry`; with `SIGNER=keycast` nothing changed.
 | 7 | `_ensure_keycast_user`, `restore_keys` assume Keycast's preload | Unchanged: they pass in both modes through the client. `restore-keys` cannot bring back sessions or usernames: with the signer the backup does (9) |
 | 8 | The installer, the `belfry` command, the secrets | **Moved**: `gen-secrets.sh` (`signer_token`; `signer_master_key` = Keycast's `master.key`), `belfry` (compose files by `SIGNER`, the signer's image in Keycast's place, `BELFRY_SIGNER` in `config`, `status`), `bootstrap.sh` (skips Keycast and Authentik), `install.sh --own-signer`, `docker-compose.signer.yml` + `signer-prod.yml` + `images-signer.yml`, the image workflow. Keycast's and Authentik's secrets are still generated (the base compose file names them): removed with the files, last |
 | 9 | Backups and the restore drill | **Moved**: `signer-data` is in `VOLUMES` (the signer paused while it is copied), `infra/secrets/signer_master_key` in the files; the drill fails when the volume is in a backup without its master key. Not run on a box |
-| 10 | Smoke and check scripts | **Partly**: `infra/scripts/signer-smoke.py` is the signer's end-to-end check (section 7). `smoke.sh` and the `*-check` scripts still drive Keycast's and Authentik's pages and do not run against this mode |
+| 10 | Smoke and check scripts | **Partly**: `infra/scripts/signer-smoke.py` is the signer's end-to-end check (section 7). `smoke.sh` runs against this mode (green on 2026-12-03); the `*-check` scripts still drive Keycast's and Authentik's pages and do not run against it |
 | 11 | The service needs Keycast's and Authentik's tokens | **Moved**: optional, required only with `SIGNER=keycast` |
 | 12 | Names (`services.keycast`, `keycast_pubkey`, `KEYCAST_*`, the relay's service name `keycast-relay`) | Open: a rename, last. The relay keeps its name and `bunker.<domain>` on purpose until then |
 | 13 | `apply` restarts services whose mounted files changed | **Covered**: `restart_changed_mounts` reads the merged compose configuration, so the signer and its two secrets are in it once `docker-compose.signer.yml` is |
@@ -786,11 +786,11 @@ both ways), then lists, revokes and derives.
 
 ```
 infra/scripts/gen-secrets.sh                # also writes signer_token and signer_master_key
-echo SIGNER=belfry >> infra/.env            # and PASS_SIGNIN=belfry, REGISTER=belfry
-docker compose -f infra/docker-compose.yml -f infra/docker-compose.noodoo.yml \
+echo SIGNER=belfry >> infra/.env            # and PASS_SIGNIN=belfry
+docker compose -f infra/docker-compose.yml \
   -f infra/docker-compose.signer.yml up -d  # no keycast, authentik-*, redis
 SIGNER=belfry infra/scripts/bootstrap.sh
-docker compose -f infra/docker-compose.yml -f infra/docker-compose.noodoo.yml \
+docker compose -f infra/docker-compose.yml \
   -f infra/docker-compose.signer.yml --profile app up -d
 # on a server: install.sh --domain … --own-signer, or BELFRY_SIGNER=belfry belfry config; belfry apply
 ```

@@ -15,8 +15,7 @@ webthreads.py signs an author's edits. Every other endpoint sees an unknown key.
 - ``POST /api/site/logout``, ``GET /api/site/me``, ``POST /api/site/profile``.
 
 A session ends after ``IDLE_DAYS`` without use, at logout, when its account has no active pass
-left, or when the account has more than ``MAX_SESSIONS`` (the least recently used go). Needs the
-belfry's own register (REGISTER=belfry): 409 ``unsupported`` otherwise.
+left, or when the account has more than ``MAX_SESSIONS`` (the least recently used go).
 """
 
 from __future__ import annotations
@@ -66,12 +65,6 @@ HEX = re.compile(r"^[0-9a-f]{64}$")
 PICTURE = re.compile(r"^https://[A-Za-z0-9.-]+(:\d{1,5})?(/[\x21-\x7e]*)?$")
 _lock = threading.RLock()
 _ticket: dict[str, tuple[float, bool]] = {}
-
-
-def own(svc: Services) -> bool:
-    from . import invite
-
-    return invite.own(svc) and hasattr(svc.odoo, "site_get")
 
 
 def _now() -> int:
@@ -137,7 +130,7 @@ def site_account(svc: Services, pubkey: str | None, touch: bool = True) -> dict[
     else None: not a session, one not used for IDLE_DAYS, or one whose account has no active
     pass any more (its sessions end here). A use renews the guest's pass on the requests
     channel and, at most once a minute, the session's "last used"."""
-    if not pubkey or not HEX.match(pubkey) or not own(svc):
+    if not pubkey or not HEX.match(pubkey):
         return None
     row = svc.odoo.site_get(pubkey)
     if row is None:
@@ -173,7 +166,7 @@ def requests_channel(svc: Services) -> str:
     from . import sales
 
     try:
-        found = sales.requests_site(svc) if sales.own(svc) else None
+        found = sales.requests_site(svc)
     except Exception as exc:  # noqa: BLE001
         from . import retries
 
@@ -227,8 +220,6 @@ def clean_name(raw: Any) -> str | None:
 
 def before_code(svc: Services, key: str, body: dict[str, Any]) -> None:
     """What is refused before the code is tried (a refusal costs no try)."""
-    if not own(svc):
-        raise ApiError(409, "unsupported", "Website accounts need the belfry's own register.")
     clean_name(body.get("name"))
     if is_account_key(svc, key):
         raise ApiError(409, "key_taken", "This key is an account's own: make a new one.")
@@ -287,8 +278,6 @@ def login(
 def closed(svc: Services, pass_row: dict[str, Any]) -> None:
     """A pass closed (core._close_pass): the contact's site sessions end unless they still
     have an active pass."""
-    if not own(svc):
-        return
     partner = m2o_id(pass_row.get("partner_id"))
     if partner and account(svc, partner) is None:
         n = svc.odoo.site_drop(partner_id=partner)
@@ -297,7 +286,7 @@ def closed(svc: Services, pass_row: dict[str, Any]) -> None:
 
 
 def prune(svc: Services) -> int:
-    return svc.odoo.site_prune(_now() - IDLE_DAYS * 86400) if own(svc) else 0
+    return svc.odoo.site_prune(_now() - IDLE_DAYS * 86400)
 
 
 # ── signing as the person ───────────────────────────────────────────────────────────────────
@@ -990,8 +979,6 @@ def register(app: FastAPI) -> None:
         key = authenticate(
             s, request.app.state.api_seen, request.headers.get("authorization"), method, path, raw
         )
-        if not own(s):
-            raise ApiError(409, "unsupported", "Website accounts need the belfry's own register.")
         try:
             body = json.loads(raw or b"{}")
         except ValueError:

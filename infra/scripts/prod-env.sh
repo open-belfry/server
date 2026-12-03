@@ -3,7 +3,7 @@
 #
 #   infra/scripts/prod-env.sh <domain> <acme e-mail>
 #
-# Hostnames (proxy/Caddyfile): shop. (Odoo; ODOO_HOST_PREFIX=odoo keeps the old name), login., apps., relay., bunker., issuer., verifier.,
+# Hostnames (proxy/Caddyfile): login., apps., relay., bunker., issuer., verifier.,
 # pass., calendar.<domain>; NIP-05 names are <member>@<domain>. Re-run gen-secrets.sh afterwards so the
 # issuer and verifier certificates carry the public hostnames, then bootstrap.
 set -euo pipefail
@@ -13,23 +13,18 @@ INFRA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="$INFRA_DIR/.env"
 [[ -f "$ENV_FILE" ]] || { echo "missing $ENV_FILE; run scripts/gen-secrets.sh first" >&2; exit 1; }
 
-# Odoo's host prefix: the environment, else the one already in .env (a deployment that kept
-# odoo. must not be moved to shop. by a re-run), else shop.
-CURRENT_PREFIX=$(sed -nE 's/^ODOO_HOST_PREFIX=([^#[:space:]]*).*/\1/p' "$ENV_FILE" | tail -n1)
 # The mail sender: the environment, else the one already in .env unless it is the local default,
 # else belfry@<domain>. It must be an address the SMTP relay may send for, on a domain whose SPF
 # (and ideally DKIM) covers the relay; otherwise recipients drop the mails silently. The SMTP
 # login's own address is the safe choice.
 CURRENT_FROM=$(sed -nE 's/^MAIL_FROM=([^#[:space:]]*).*/\1/p' "$ENV_FILE" | tail -n1)
 [[ "$CURRENT_FROM" == belfry@belfry.local ]] && CURRENT_FROM=
-python3 - "$ENV_FILE" "$DOMAIN" "$ACME" "${ODOO_HOST_PREFIX:-${CURRENT_PREFIX:-shop}}" "${MAIL_FROM:-${CURRENT_FROM:-belfry@$DOMAIN}}" <<'PY'
+python3 - "$ENV_FILE" "$DOMAIN" "$ACME" "${MAIL_FROM:-${CURRENT_FROM:-belfry@$DOMAIN}}" <<'PY'
 import re, sys
-path, domain, acme, shop, mail_from = sys.argv[1:]
+path, domain, acme, mail_from = sys.argv[1:]
 values = {
     "BELFRY_DOMAIN": domain,
     "ACME_EMAIL": acme,
-    "ODOO_HOST_PREFIX": shop,
-    "ODOO_PUBLIC_URL": f"https://{shop}.{domain}",
     "AUTHENTIK_PUBLIC_URL": f"https://login.{domain}",
     "KEYCAST_APP_URL": f"https://apps.{domain}",
     "KEYCAST_TENANT_DOMAIN": f"apps.{domain}",

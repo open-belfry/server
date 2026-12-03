@@ -394,6 +394,11 @@ for every `/api/*` (the chat's origin is allowed). Cached 60 s by clients.
 
 ## Open
 
+- Host powers are not tied to an active pass (2026-12-02): `events.decide`, attendees, check-in,
+  `/group-roles` and `/group-meta` check only that the signer hosts the event. A host whose pass
+  was closed (a removed agent, a refunded member) keeps them, and a creator can't be removed.
+  Fix: require `places.member_key` (or a guest pass of the event's group) for the caller.
+  `docs/agents.md`, "The agent's key".
 - A zooid patch (0005) letting per-group admins moderate on the relay and listing them in 39001
   would make clients that only read 39001 see co-hosts too. Not done: a relay rebuild on every box.
 

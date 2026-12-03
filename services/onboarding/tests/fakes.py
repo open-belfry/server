@@ -1,771 +1,19 @@
-"""In-memory stand-ins for Odoo, Authentik and Keycast. They support only what the code calls."""
+"""In-memory stand-ins for Authentik, Keycast, the signer, relays and the seller's Odoo, and the
+register with test handles (TestRegister). They support only what the code calls."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import re
-from pathlib import Path
 from typing import Any
 
 import httpx
 import respx
 from coincurve import PrivateKey
 
-from belfry_onboarding.clients.odoo import OdooApi, OdooError
-
-# Many2one fields per model: ``read``/``search_read`` return them as ``[id, name]`` like Odoo.
-M2O: dict[str, set[str]] = {
-    "account.move": {"partner_id"},
-    "account.move.line": {"move_id", "product_id"},
-    "payment.transaction": {"source_transaction_id"},
-    "belfry.pass": {"partner_id", "product_id", "invoice_id", "transaction_id", "invite_id"},
-    "belfry.stripe.event": {"pass_id"},
-    "belfry.invite": {"inviter_partner_id", "used_by_partner_id"},
-    "belfry.feedback": {"partner_id"},
-    "belfry.application": {"invite_id"},
-    "belfry.shift": set(),
-    "belfry.report": {"reporter_pass_id", "target_pass_id"},
-    "product.product": set(),
-    "res.partner": set(),
-    "belfry.key.code": set(),
-    "belfry.follower": {"partner_id"},
-}
-UNIQUE: dict[str, list[str]] = {
-    "belfry.pass": ["invoice_id", "stripe_payment_intent", "claim_token"],
-    "belfry.stripe.event": ["event_id"],
-    "res.partner": ["belfry_member_number"],
-}
-
-
-# The fields the Odoo add-on really has (odoo/addons/belfry_pass/models), read from its source: the
-# fake refuses any other field on the add-on's own models (and any ``belfry_*`` field the add-on
-# doesn't add to a standard model), like Odoo's ``Invalid field`` error. A field of Belfry's own
-# register only (register.py) asked of Odoo then fails a test instead of a real belfry.
-ADDON_MODELS = Path(__file__).resolve().parents[3] / "odoo" / "addons" / "belfry_pass" / "models"
-# fields every Odoo model has
-_BASE_FIELDS = {"id", "display_name", "create_date", "write_date", "create_uid", "write_uid"}
-
-
-def _addon_fields() -> tuple[dict[str, set[str]], set[str]]:
-    """``{model: fields}`` for every model the add-on defines or extends, and the models it
-    defines itself (``_name``): those have no other fields than these."""
-    out: dict[str, set[str]] = {}
-    own: set[str] = set()
-    for path in sorted(ADDON_MODELS.glob("*.py")):
-        model = None
-        for line in path.read_text().splitlines():
-            if re.match(r"^class \w+", line):
-                model = None
-            m = re.match(r"^\s+_(name|inherit)\s*=\s*['\"]([\w.]+)['\"]", line)
-            if m:
-                if m.group(1) == "name" or model is None:
-                    model = m.group(2)
-                if m.group(1) == "name":
-                    own.add(model)
-                out.setdefault(model, set())
-                continue
-            f = re.match(r"^\s+(\w+)\s*=\s*fields\.\w+\(", line)
-            if f and model:
-                out[model].add(f.group(1))
-    return out, own
-
-
-ADDON_FIELDS, ADDON_OWN = _addon_fields()
-
-
-def check_fields(model: str, fields: Any) -> None:
-    """Refuse a field the add-on doesn't have, as Odoo does (``Invalid field``)."""
-    known = ADDON_FIELDS.get(model)
-    if known is None:
-        return
-    for f in fields or []:
-        if f in _BASE_FIELDS or f in known:
-            continue
-        if model in ADDON_OWN or f.startswith("belfry_"):
-            raise OdooError(f"ValueError: Invalid field {f!r} on model {model!r}")
-
-
-SHIFT_METHODS = {
-    "belfry_shift_board",
-    "belfry_shift_signup",
-    "belfry_shift_leave",
-    "belfry_steward_shift_create",
-    "belfry_steward_shift_cancel",
-    "belfry_steward_volunteers",
-    "belfry_steward_volunteer_add",
-    "belfry_application_volunteer",
-    "belfry_volunteer_by_token",
-    "belfry_volunteer_of_partner",
-}
-
-
-class FakeOdoo(OdooApi):
-    def __init__(self, legacy_module: bool = False):
-        self.tables: dict[str, dict[int, dict[str, Any]]] = {m: {} for m in M2O}
-        self.legacy_module = legacy_module  # simulate a module without the public RPC methods
-        self.calls: list[tuple[str, str]] = []
-        self._seq = 0
-
-    # -- seeding ------------------------------------------------------------------------------
-
-    invites_per_participant = 3
-
-    mailed_invites: list[int] = []
-
-    def _key_codes(self, method: str, args: list[Any]) -> Any:
-        """belfry_key_code.py: e-mail codes for an app's key. The mailed code lands in
-        ``mailed_codes[email]``; ``key_code_answer`` overrides the next verify answer."""
-        codes = self.tables["belfry.key.code"]
-        email, pubkey = args[0], args[1]
-        if "@" not in email:
-            raise OdooError("A valid e-mail address is required.")
-        if method == "belfry_key_code_send":
-            if sum(1 for c in codes.values() if c["email"] == email) >= 5:
-                return {"state": "too_many"}
-            code = f"{len(codes) + 123456}"
-            self.add("belfry.key.code", email=email, pubkey=pubkey, code=code, tries=0, app=args[2])
-            self.mailed_codes = {**self.mailed_codes, email: code}
-            return {"state": "sent", "expires_at": "2027-01-25 10:10:00"}
-        if method == "belfry_key_code_verify":
-            if self.key_code_answer:
-                answer, self.key_code_answer = self.key_code_answer, None
-                return answer
-            live = [c for c in codes.values() if c["email"] == email and c["pubkey"] == pubkey]
-            if not live or live[-1]["tries"] >= 5 or live[-1].get("used"):
-                return {"state": "expired"}
-            rec = live[-1]
-            rec["tries"] += 1
-            if rec["code"] != args[2]:
-                return {"state": "wrong_code", "tries_left": 5 - rec["tries"]}
-            rec["used"] = True
-            partner = next(
-                (p for p in self.tables["res.partner"].values() if p.get("email") == email), None
-            )
-            from belfry_onboarding.nostr import hex_to_npub
-
-            if (
-                partner
-                and partner.get("belfry_npub")
-                and partner["belfry_npub"] != hex_to_npub(pubkey)
-            ):
-                # like Odoo: the right code, but the contact holds another key (its own)
-                return {"state": "other_key", "email": email, "npub": partner["belfry_npub"]}
-            pid = partner["id"] if partner else self.add("res.partner", name=email, email=email)
-            self.tables["res.partner"][pid]["belfry_verified_pubkey"] = pubkey
-            return {"state": "bound", "email": email, "npub": "npub-of-" + pubkey, "member": False}
-        raise NotImplementedError(method)
-
-    mailed_codes: dict[str, str] = {}
-    key_code_answer: dict[str, Any] | None = None
-
-    def _holder_invites(self, method: str, args: list[Any]) -> Any:
-        """belfry_holder_invites.py: invites by e-mail for a pass holder."""
-        partner_id = args[0]
-        invites = self.tables["belfry.invite"]
-
-        def row(i: dict[str, Any]) -> dict[str, Any]:
-            p = self.tables["belfry.pass"].get(i.get("pass_id") or 0, {})
-            active = p.get("state") == "active"
-            npub = self.tables["res.partner"].get(p.get("partner_id"), {}).get("belfry_npub")
-            return {
-                "id": i["id"],
-                "state": i["state"],
-                "email": i.get("invitee_email") or "",
-                "name": i.get("invitee_name") or "",
-                "note": i.get("note") or "",
-                "url": i["url"],
-                "expires_at": i["expires_at"],
-                "pass_state": p.get("state") or False,
-                "npub": (npub or False) if active else False,
-            }
-
-        mine = [i for i in invites.values() if i.get("requested_by_partner_id") == partner_id]
-        if method == "belfry_holder_invites":
-            return [row(i) for i in sorted(mine, key=lambda i: -i["id"])]
-        if method == "belfry_holder_invite_get":
-            found = [i for i in mine if i["id"] == args[1]]
-            return row(found[0]) if found else False
-        if method == "belfry_holder_invite_revoke":
-            found = [i for i in mine if i["id"] == args[1]]
-            if not found:
-                raise OdooError("UserError", {"message": "No such invite."})
-            if found[0]["state"] == "open":
-                found[0]["state"] = "revoked"
-            return row(found[0])
-        # belfry_holder_invite(partner_id, email, name, note, steward_email)
-        email, name, note, steward_email = args[1], args[2], args[3], args[4]
-        if not any(
-            p.get("partner_id") == partner_id and p.get("state") == "active"
-            for p in self.tables["belfry.pass"].values()
-        ):
-            raise OdooError(
-                "UserError", {"message": "Only participants with an active pass can invite."}
-            )
-        email = email or ""  # no e-mail: an invite link the holder passes on, nothing mailed
-        for p in self.tables["belfry.pass"].values():
-            holder = self.tables["res.partner"].get(p.get("partner_id"), {})
-            if (
-                email
-                and p.get("state") == "active"
-                and (holder.get("email") or "").lower() == email.lower()
-            ):
-                return {
-                    "state": "member",
-                    "email": email,
-                    "npub": holder.get("belfry_npub") or False,
-                }
-        for i in mine:
-            if (
-                email
-                and (i.get("invitee_email") or "").lower() == email.lower()
-                and i["state"] in ("open", "reserved")
-            ):
-                return row(i)
-        if steward_email:
-            made = self.execute_kw("belfry.invite", "belfry_steward_create", [steward_email, note])
-        else:
-            made = self._participant_invites("belfry_participant_create", [partner_id, note])
-        inv = invites[made["id"]]
-        inv.update(requested_by_partner_id=partner_id, invitee_email=email, invitee_name=name)
-        if email:
-            self.mailed_invites = [*self.mailed_invites, inv["id"]]
-        return row(inv)
-
-    def _steward_pass(self, email: str, name: Any) -> dict[str, Any]:
-        """belfry_steward.py: the steward's free pass on a zero-amount, paid invoice."""
-        partners = self.tables["res.partner"]
-        person = next(
-            (pid for pid, p in partners.items() if (p.get("email") or "").lower() == email.lower()),
-            None,
-        ) or self.add("res.partner", name=name or email, email=email)
-        for p in self.tables["belfry.pass"].values():
-            if p.get("partner_id") == person and p.get("state") in ("pending", "active"):
-                return {
-                    "pass_id": p["id"],
-                    "invoice_id": p.get("invoice_id") or False,
-                    "state": p["state"],
-                    "created": False,
-                }
-        if not self.tables["product.product"]:
-            self.add(
-                "product.product", name="Full access", belfry_tier="full", belfry_duration_days=0
-            )
-        product = next(
-            pid for pid, p in self.tables["product.product"].items() if p["belfry_tier"] == "full"
-        )
-        invoice = self.add(
-            "account.move",
-            name=f"INV/STEWARD/{person}",
-            move_type="out_invoice",
-            state="posted",
-            payment_state="paid",
-            partner_id=person,
-            invoice_date="2027-01-19",
-            transaction_ids=[],
-        )
-        self.add("account.move.line", move_id=invoice, product_id=product)
-        pass_id = self.add(
-            "belfry.pass",
-            partner_id=person,
-            tier="full",
-            product_id=product,
-            invoice_id=invoice,
-            state="pending",
-            steward_pass=True,
-            manual_paid_by=f"steward pass ({email})",
-        )
-        return {"pass_id": pass_id, "invoice_id": invoice, "state": "pending", "created": True}
-
-    def _participant_invites(self, method: str, args: list[Any]) -> Any:
-        """belfry_friends.py: a participant's own invites, within the limit."""
-        partner_id = args[0]
-        mine = [
-            i
-            for i in self.tables["belfry.invite"].values()
-            if i.get("inviter_partner_id") == partner_id
-        ]
-
-        def row(i: dict[str, Any]) -> dict[str, Any]:
-            used = i.get("used_by_partner_id")
-            return {
-                "id": i["id"],
-                "url": i["url"],
-                "state": i["state"],
-                "note": i.get("note") or "",
-                "expires_at": i["expires_at"],
-                "used_by": self.tables["res.partner"].get(used, {}).get("name", "") if used else "",
-            }
-
-        taken = sum(1 for i in mine if i["state"] in ("open", "reserved", "used"))
-        if method == "belfry_participant_invites":
-            rows = [row(i) for i in sorted(mine, key=lambda i: -i["id"])]
-            return {
-                "limit": self.invites_per_participant,
-                "left": max(0, self.invites_per_participant - taken),
-                "invites": rows,
-            }
-        if method == "belfry_participant_create":
-            active = any(
-                p.get("partner_id") == partner_id and p.get("state") == "active"
-                for p in self.tables["belfry.pass"].values()
-            )
-            if not active:
-                raise OdooError(
-                    "UserError",
-                    {"message": "Only participants with an active pass can invite friends."},
-                )
-            if taken >= self.invites_per_participant:
-                raise OdooError(
-                    "UserError",
-                    {
-                        "message": "You have no invites left. "
-                        "Revoke an unused one, or ask a steward."
-                    },
-                )
-            inv_id = self.add(
-                "belfry.invite",
-                inviter_partner_id=partner_id,
-                inviter_name=self.tables["res.partner"].get(partner_id, {}).get("name"),
-                note=args[1] if len(args) > 1 else False,
-                state="open",
-                token=f"ptok{len(self.tables['belfry.invite']) + 1}",
-                expires_at="2026-11-08 10:00:00",
-                create_date="2026-10-25 10:00:00",
-            )
-            inv = self.tables["belfry.invite"][inv_id]
-            inv["url"] = f"http://odoo.test/belfry/invite/{inv['token']}"
-            return row(inv)
-        if method == "belfry_participant_revoke":
-            inv = next((i for i in mine if i["id"] == args[1]), None)
-            if inv is None:
-                raise OdooError("UserError", {"message": "No such invite."})
-            if inv["state"] == "open":
-                inv["state"] = "revoked"
-            return row(inv)
-        raise OdooError(f"unknown method {method}")
-
-    def add(self, model: str, **vals: Any) -> int:
-        self._check_unique(model, vals, None)
-        rec_id = vals.pop("id", None) or 1 + max(self.tables[model].keys(), default=0)
-        self.tables[model][rec_id] = {"id": rec_id, **vals}
-        if model == "payment.transaction":
-            self._link_transaction(rec_id)
-        return rec_id
-
-    def get(self, model: str, rec_id: int) -> dict[str, Any]:
-        return self.tables[model][rec_id]
-
-    def _link_transaction(self, tx_id: int) -> None:
-        tx = self.tables["payment.transaction"][tx_id]
-        for inv_id in tx.get("invoice_ids", []):
-            inv = self.tables["account.move"][inv_id]
-            inv.setdefault("transaction_ids", [])
-            if tx_id not in inv["transaction_ids"]:
-                inv["transaction_ids"].append(tx_id)
-
-    def _volunteer_info(self, p: dict[str, Any]) -> dict[str, Any]:
-        count = sum(
-            1 for sh in self.tables["belfry.shift"].values() if p["partner_id"] in sh["signups"]
-        )
-        return {
-            "pass_id": p["id"],
-            "partner_id": p["partner_id"],
-            "name": "Vic",
-            "state": p["state"],
-            "count": count,
-            "min_shifts": 3,
-            "change_hours": 48,
-            "date_start": p.get("date_start"),
-            "date_end": p.get("date_end"),
-        }
-
-    def _volunteer_pass(self, partner_id: int) -> dict[str, Any] | None:
-        return next(
-            (
-                p
-                for p in self.tables["belfry.pass"].values()
-                if p.get("tier") == "volunteer"
-                and p.get("partner_id") == partner_id
-                and p.get("state") in ("pending", "active")
-            ),
-            None,
-        )
-
-    def _shifts(self, method: str, args: list[Any]) -> Any:
-        """Odoo's models/belfry_volunteer.py, without overlaps and the leave deadline."""
-        shifts = self.tables["belfry.shift"]
-        if method == "belfry_shift_board":
-            me = args[0] if args else None
-            return [
-                {
-                    "id": i,
-                    "title": sh["name"],
-                    "description": "",
-                    "start": sh["start"],
-                    "end": sh["end"],
-                    "place": sh.get("place") or "",
-                    "capacity": sh["capacity"],
-                    "taken": len(sh["signups"]),
-                    "people": ["Vic"] * len(sh["signups"]),
-                    "mine": me in sh["signups"],
-                }
-                for i, sh in shifts.items()
-            ]
-        if method == "belfry_steward_shift_create":
-            return self.add("belfry.shift", **args[0], signups=[])
-        if method == "belfry_steward_shift_cancel":
-            for i in args[0]:
-                shifts.pop(i, None)
-            return True
-        if method == "belfry_steward_volunteers":
-            return [
-                self._volunteer_info(p) | {"email": "vic@example.org"}
-                for p in self.tables["belfry.pass"].values()
-                if p.get("tier") == "volunteer"
-            ]
-        if method in ("belfry_steward_volunteer_add", "belfry_application_volunteer"):
-            if method == "belfry_application_volunteer":
-                self.tables["belfry.application"][args[0][0]].update(
-                    state="invited", handled_by=args[1]
-                )
-                partner = self.add("res.partner", name="Vic", email="vic@example.org")
-            else:
-                partner = self.add("res.partner", name=args[0], email=args[1])
-            return self.add(
-                "belfry.pass",
-                partner_id=partner,
-                tier="volunteer",
-                state="pending",
-                volunteer_token=f"vol-{partner:04d}" + "x" * 30,
-            )
-        if method == "belfry_volunteer_by_token":
-            p = next(
-                (
-                    p
-                    for p in self.tables["belfry.pass"].values()
-                    if p.get("volunteer_token") == args[0]
-                ),
-                None,
-            )
-            return self._volunteer_info(p) if p else False
-        if method == "belfry_volunteer_of_partner":
-            p = self._volunteer_pass(args[0])
-            return self._volunteer_info(p) if p else False
-        p = self._volunteer_pass(args[0])
-        if p is None:
-            raise OdooError("Only volunteers can sign up for shifts.")
-        sh = shifts[args[1]]
-        if method == "belfry_shift_signup":
-            if len(sh["signups"]) >= sh["capacity"]:
-                raise OdooError("This shift is full.")
-            sh["signups"].append(args[0])
-            info = self._volunteer_info(p)
-            info["ready"] = p["state"] == "pending" and info["count"] >= 3
-            return info
-        sh["signups"].remove(args[0])
-        info = self._volunteer_info(p)
-        info["below_minimum"] = p["state"] == "active" and info["count"] < 3
-        return info
-
-    def _signin(self, method: str, *args: Any) -> dict[str, Any]:
-        """Odoo's models/belfry_welcome.py, without the expiry of the welcome page."""
-        kind, token = args if method == "belfry_use_signin" else ("welcome", args[0])
-        field = {"signin": "signin_token", "welcome": "welcome_token"}[kind]
-        p = next(
-            (p for p in self.tables["belfry.pass"].values() if token and p.get(field) == token),
-            None,
-        )
-        if p is None:
-            return {"result": "not_found"}
-        result = self._use_signin(method, kind, p)
-        if kind == "welcome":
-            result["return_url"] = p.get("return_url") or False
-        return result
-
-    def _use_signin(self, method: str, kind: str, p: dict[str, Any]) -> dict[str, Any]:
-        used = "signin_used_at" if kind == "signin" else "welcome_used_at"
-        if method == "belfry_welcome_info":
-            return {
-                "result": "ok",
-                "state": p.get("state"),
-                "first_name": "Alice",
-                "payment": "paid" if p.get("state") == "active" or p.get("paid") else "unpaid",
-                "tier_name": "Day pass",
-                "date_start": p.get("date_start"),
-                "date_end": p.get("date_end"),
-                "claim_token": p.get("claim_token"),
-                "signin_available": p.get("state") == "active" and not p.get(used),
-            }
-        if p.get("state") != "active":
-            return {"result": "not_active"}
-        if p.get(used):
-            return {"result": "used"}
-        if kind == "signin" and (p.get("login_setup_expires_at") or "") < "2000":
-            return {"result": "expired"}
-        p[used] = "2026-10-26 12:00:00"
-        return {"result": "ok", "authentik_user_id": p["authentik_user_id"], "pass_id": p["id"]}
-
-    # -- execute_kw ---------------------------------------------------------------------------
-
-    def execute_kw(self, model, method, args, kwargs=None):
-        kwargs = kwargs or {}
-        self.calls.append((model, method))
-        if model not in self.tables:
-            raise OdooError(f"Object {model} doesn't exist")
-        if method in ("search_read", "search", "search_count"):
-            domain = args[0] if args else []
-            check_fields(model, [c[0] for c in domain if isinstance(c, (list, tuple))])
-        if method == "search_read":
-            check_fields(model, kwargs.get("fields"))
-            return self._search_read(
-                model, args[0], kwargs.get("fields"), kwargs.get("limit"), kwargs.get("order")
-            )
-        if method == "read":
-            check_fields(model, args[1] if len(args) > 1 else kwargs.get("fields"))
-            return [
-                self._format(
-                    model, self.tables[model][i], args[1] if len(args) > 1 else kwargs.get("fields")
-                )
-                for i in args[0]
-                if i in self.tables[model]
-            ]
-        if method == "write":
-            ids, vals = args
-            check_fields(model, list(vals))
-            for i in ids:
-                self._check_unique(model, vals, i)
-                self.tables[model][i].update(vals)
-            return True
-        if method == "create":
-            vals = dict(args[0])
-            check_fields(model, list(vals))
-            return self.add(model, **vals)
-        if model == "res.partner" and method == "belfry_ensure_member_number":
-            if self.legacy_module:
-                raise OdooError(
-                    "AttributeError: type object 'res.partner' has no attribute "
-                    "'belfry_ensure_member_number'"
-                )
-            out = []
-            for pid in args[0]:
-                partner = self.tables[model][pid]
-                if not partner.get("belfry_member_number"):
-                    self._seq += 1
-                    partner["belfry_member_number"] = f"{self._seq:04d}"
-                out.append(partner["belfry_member_number"])
-            return out
-        if model == "belfry.pass" and method in ("belfry_use_signin", "belfry_welcome_info"):
-            return self._signin(method, *args)
-        if model == "belfry.pass" and method == "belfry_find_or_create_for_invoice":
-            if self.legacy_module:
-                raise OdooError(
-                    "AttributeError: type object 'belfry.pass' has no attribute "
-                    "'belfry_find_or_create_for_invoice'"
-                )
-            invoice_id = args[0]
-            for p in self.tables[model].values():
-                if p.get("invoice_id") == invoice_id:
-                    return p["id"]
-            invoice = self.tables["account.move"][invoice_id]
-            product = None
-            for line in self.tables["account.move.line"].values():
-                if line.get("move_id") == invoice_id and line.get("product_id"):
-                    product = self.tables["product.product"][line["product_id"]]
-                    if product.get("belfry_tier"):
-                        break
-            if not product or not product.get("belfry_tier"):
-                raise OdooError("ValidationError: invoice has no pass product")
-            return self.add(
-                "belfry.pass",
-                partner_id=invoice["partner_id"],
-                tier=product["belfry_tier"],
-                product_id=product["id"],
-                invoice_id=invoice_id,
-                state="pending",
-            )
-        if model == "belfry.report" and method == "belfry_report_create":
-            vals, emails = args[0], args[1] if len(args) > 1 else []
-            by_key = {p.get("keycast_pubkey"): p["id"] for p in self.tables["belfry.pass"].values()}
-            rid = self.add(
-                "belfry.report",
-                **vals,
-                state="open",
-                reporter_pass_id=by_key.get(vals.get("reporter_pubkey")) or False,
-                target_pass_id=by_key.get(vals.get("target_pubkey")) or False,
-                mailed_to=list(emails),
-                create_date="2026-10-25 10:00:00",
-                handled_by=False,
-            )
-            return rid
-        if model == "belfry.report" and method == "belfry_report_handle":
-            (rid,), action, email = args[0], args[1], args[2]
-            states = {"hide": "hidden", "dismiss": "dismissed", "reopen": "open"}
-            if action not in states:
-                raise OdooError(f"UserError: Unknown action {action}.")
-            self.tables[model][rid].update(state=states[action], handled_by=email)
-            return states[action]
-        if model == "belfry.report" and method == "belfry_hidden_refs":
-            return sorted(
-                {r["target_ref"] for r in self.tables[model].values() if r.get("state") == "hidden"}
-            )
-        if model == "belfry.invite" and method == "belfry_steward_create":
-            email, note = args[0], args[1] if len(args) > 1 else False
-            inv_id = self.add(
-                "belfry.invite",
-                steward_email=email,
-                inviter_name=args[2] if len(args) > 2 else False,
-                note=note,
-                state="open",
-                token=f"tok{len(self.tables[model]) + 1}",
-                expires_at="2026-11-06 10:00:00",
-                create_date="2026-10-23 10:00:00",
-                steward_id=False,
-            )
-            inv = self.tables[model][inv_id]
-            inv["url"] = f"http://odoo.test/belfry/invite/{inv['token']}"
-            return {"id": inv_id, "url": inv["url"], "token": inv["token"]}
-        if model == "belfry.key.code":
-            return self._key_codes(method, args)
-        if model == "belfry.invite" and method.startswith("belfry_holder_"):
-            return self._holder_invites(method, args)
-        if model == "belfry.pass" and method == "belfry_steward_pass":
-            return self._steward_pass(args[0], args[1] if len(args) > 1 else False)
-        if model == "belfry.invite" and method.startswith("belfry_participant_"):
-            return self._participant_invites(method, args)
-        if model == "belfry.feedback" and method == "belfry_feedback_create":
-            vals, emails = args[0], args[1] if len(args) > 1 else []
-            return self.add(
-                "belfry.feedback",
-                **vals,
-                state="new",
-                mailed_to=list(emails),
-                screenshot=args[2] if len(args) > 2 else False,
-                screenshot_name=f"screenshot.{(args[3] or 'image/png').split('/')[1]}"
-                if len(args) > 3 and args[2]
-                else False,
-                create_date="2026-10-25 10:00:00",
-                handled_by=False,
-            )
-        if model == "belfry.application" and method == "belfry_application_create":
-            vals, emails = args[0], args[1] if len(args) > 1 else []
-            if "@" not in (vals.get("email") or ""):
-                raise OdooError("Please enter a valid e-mail address.")
-            return self.add(
-                "belfry.application",
-                **vals,
-                state="new",
-                mailed_to=list(emails),
-                create_date="2026-10-26 10:00:00",
-                handled_by=False,
-                duplicate_note=False,
-            )
-        if model == "belfry.application" and method in (
-            "belfry_application_invite",
-            "belfry_application_decline",
-        ):
-            (aid,), email = args[0], args[1]
-            row = self.tables[model][aid]
-            if row["state"] != "new":
-                raise OdooError(f"This application was answered already ({row['state']}).")
-            if method == "belfry_application_decline":
-                row.update(state="declined", handled_by=email)
-                return "declined"
-            created = self.execute_kw("belfry.invite", "belfry_steward_create", [email, "app"])
-            row.update(state="invited", handled_by=email, invite_id=created["id"])
-            return created
-        if (
-            model in ("belfry.shift", "belfry.pass", "belfry.application")
-            and method in SHIFT_METHODS
-        ):
-            return self._shifts(method, args)
-        if model == "belfry.feedback" and method == "belfry_feedback_handle":
-            (fid,), action, email = args[0], args[1], args[2]
-            state = {"done": "done", "reopen": "new"}[action]
-            self.tables[model][fid].update(state=state, handled_by=email)
-            return state
-        if model == "belfry.invite" and method == "action_revoke":
-            for i in args[0]:
-                if self.tables[model][i]["state"] == "open":
-                    self.tables[model][i]["state"] = "revoked"
-            return True
-        if model == "belfry.pass" and method == "belfry_steward_mark_paid":
-            (pass_id,), email = args[0], args[1]
-            p = self.tables[model][pass_id]
-            invoice = self.tables["account.move"][p["invoice_id"]]
-            if p["state"] != "pending" or invoice["payment_state"] in ("paid", "in_payment"):
-                raise OdooError("UserError: only a pending pass with an unpaid invoice")
-            p["manual_paid_by"] = email
-            invoice["payment_state"] = "paid"
-            return "paid"
-        raise OdooError(f"AttributeError: type object '{model}' has no attribute '{method}'")
-
-    # -- internals ----------------------------------------------------------------------------
-
-    def _check_unique(self, model: str, vals: dict[str, Any], rec_id: int | None) -> None:
-        for field in UNIQUE.get(model, []):
-            value = vals.get(field)
-            if not value:
-                continue
-            for other in self.tables[model].values():
-                if other["id"] != rec_id and other.get(field) == value:
-                    raise OdooError(
-                        "IntegrityError: duplicate key value violates unique constraint "
-                        f'"{model}_{field}_uniq"'
-                    )
-
-    @staticmethod
-    def _match(rec: dict[str, Any], field: str, op: str, value: Any) -> bool:
-        actual = rec.get(field, False)
-        if op == "=":
-            return actual == value or (not actual and not value)
-        if op == "!=":
-            if value is False:
-                return bool(actual)
-            return actual != value
-        if op == "in":
-            return actual in value
-        if op == "=ilike":
-            return isinstance(actual, str) and actual.lower() == str(value).lower()
-        if op == "not in":
-            return actual not in value
-        if actual in (None, False):
-            return False
-        if op == "<":
-            return actual < value
-        if op == "<=":
-            return actual <= value
-        if op == ">":
-            return actual > value
-        if op == ">=":
-            return actual >= value
-        raise NotImplementedError(f"domain operator {op!r}")
-
-    def _search_read(self, model, domain, fields, limit, order):
-        rows = list(self.tables[model].values())
-        for clause in domain:
-            if clause in ("&", "|", "!"):
-                raise NotImplementedError("FakeOdoo supports only AND domains")
-            field, op, value = clause
-            rows = [r for r in rows if self._match(r, field, op, value)]
-        if order:
-            key, _, direction = order.partition(" ")
-            rows.sort(key=lambda r: r.get(key) or 0, reverse=direction.strip() == "desc")
-        else:
-            rows.sort(key=lambda r: r["id"])
-        if limit:
-            rows = rows[:limit]
-        return [self._format(model, r, fields) for r in rows]
-
-    def _format(self, model: str, rec: dict[str, Any], fields: list[str] | None) -> dict[str, Any]:
-        fields = fields or [f for f in rec if f != "id"]
-        out: dict[str, Any] = {"id": rec["id"]}
-        for f in fields:
-            v = rec.get(f, False)
-            if f in M2O[model]:
-                v = [v, f"{model},{v}"] if v else False
-            out[f] = v
-        return out
+from belfry_onboarding.clients.odoo import OdooError
+from belfry_onboarding.register import Register
 
 
 class FakeAuthentik:
@@ -1975,3 +1223,85 @@ class RegisterStewards:
 
     def members(self, name: str = "belfry-stewards") -> set[int]:
         return set(self.groups[name]["members"]) if name in self.groups else set()
+
+
+class _Row(dict):
+    """A register record as a dict that stays live: reading it reads the register, changing it
+    changes the register (a test sets up a state the service's own calls would take longer to
+    reach)."""
+
+    def __init__(self, reg: Any, model: str, rec: dict[str, Any]):
+        super().__init__(rec)
+        self._reg, self._model = reg, model
+
+    def _save(self) -> None:
+        with self._reg._lock:
+            self._reg._put(self._model, dict(self))
+
+    def _fresh(self) -> None:
+        with self._reg._lock:
+            rec = self._reg._get(self._model, dict.__getitem__(self, "id"))
+        super().update(rec or {})
+
+    def __getitem__(self, key: str) -> Any:
+        self._fresh()
+        return super().__getitem__(key)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        self._fresh()
+        return super().get(key, default)
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        self._fresh()
+        super().__setitem__(key, value)
+        self._save()
+
+    def update(self, *args: Any, **kwargs: Any) -> None:
+        self._fresh()
+        super().update(*args, **kwargs)
+        self._save()
+
+    def setdefault(self, key: str, default: Any = None) -> Any:
+        if key not in self or self[key] is None:
+            self[key] = default
+        return self[key]
+
+
+class _Tables:
+    """``reg.tables[model]``: ``{id: record}`` of the register, read when asked."""
+
+    def __init__(self, reg: Any):
+        self._reg = reg
+
+    def __getitem__(self, model: str) -> dict[int, _Row]:
+        with self._reg._lock:
+            return {r["id"]: _Row(self._reg, model, r) for r in self._reg._all(model)}
+
+
+class TestRegister(Register):
+    """The belfry's own register (register.py) with a few handles for tests: ``add`` a record
+    as it is, read or change records through ``tables`` / ``get``, the codes it mailed."""
+
+    __test__ = False
+
+    def add(self, model: str, **vals: Any) -> int:
+        with self._lock:
+            return self._create(model, vals)
+
+    @property
+    def tables(self) -> _Tables:
+        return _Tables(self)
+
+    def get(self, model: str, rec_id: int) -> _Row:
+        return self.tables[model][rec_id]
+
+    @property
+    def mailed_codes(self) -> dict[str, str]:
+        """The last code mailed to each address (the code itself is kept only as a hash)."""
+        from belfry_onboarding import mailer
+
+        out = {}
+        for msg in mailer.SENT:
+            if m := re.match(r"(\d{6}) is your", msg["Subject"] or ""):
+                out[msg["To"]] = m.group(1)
+        return out

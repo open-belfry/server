@@ -29,7 +29,7 @@ only ever bound to the key that signed the request.
 Accepting such an application (membership.accept: an admin, or enough vouches) makes the person a
 member at once: contact (their name), free membership, the username they asked for when it is
 still free (else the first free suggestion), their ticked agreements signed, one welcome mail. No
-invite. Needs the belfry's own register (REGISTER=belfry): 409 ``unsupported`` otherwise.
+invite.
 """
 
 from __future__ import annotations
@@ -65,12 +65,6 @@ NO_STORE = {"Cache-Control": "no-store"}
 # address and per key (register.py CODES_PER_EMAIL / CODES_PER_KEY)
 PER_IP = Limiter(20, 3600)
 _lock = threading.RLock()
-
-
-def own(svc: Services) -> bool:
-    from . import invite
-
-    return invite.own(svc)
 
 
 def _stamp() -> str:
@@ -569,8 +563,6 @@ def register(app: FastAPI) -> None:
         key = authenticate(
             s, request.app.state.api_seen, request.headers.get("authorization"), "POST", path, raw
         )
-        if not own(s):
-            raise ApiError(409, "unsupported", "Applying here needs the belfry's own register.")
         try:
             body = json.loads(raw or b"{}")
         except ValueError:

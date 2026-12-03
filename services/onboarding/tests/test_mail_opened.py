@@ -209,16 +209,6 @@ def test_receipts_off_leaves_as_one_untouched(mo):
     assert len(mo.sent) == 2 and len(rows(mo)) == 1
 
 
-def test_without_the_own_register_or_the_own_host_nothing_is_added(m, monkeypatch):
-    sent = []
-    monkeypatch.setattr(
-        mail, "smtp_send", lambda svc, frm, rcpts, data: sent.append((rcpts, data)) or (250, "OK")
-    )
-    m.settings.console_url = "https://belfry.belfry.test"
-    mail.handle_wrap(m, wrap(mime()))  # Odoo keeps the people: no table
-    assert [r for r, _ in sent] == [list(RCPTS)] and b"/o/" not in sent[0][1]
-
-
 def test_a_signed_mail_is_left_alone(mo):
     signed = (
         "From: Ana <ana@belfry.test>\r\nTo: bob@example.org\r\nSubject: s\r\n"

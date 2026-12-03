@@ -211,7 +211,10 @@ def test_an_agent_asks_and_an_admin_lets_it_in(world):
         md = c.get("/console/agents.md").text
         assert "POST https://belfry.belfry.test/api/v1/agent-requests" in md
         assert "kind 9007" in md and "/agents" in md
-        assert "Refresh the skills once a day" in md and "https://belfry.belfry.test/skills/homepage.md" in md
+        assert (
+            "Refresh the skills once a day" in md
+            and "https://belfry.belfry.test/skills/homepage.md" in md
+        )
         assert "screenshots of what changed" in md and "imeta" in md
         doc = c.get("/.well-known/belfry.json").json()
         assert doc["agents_join"] == {
@@ -320,13 +323,6 @@ def test_the_console_page_lets_an_admin_answer(world):
         assert r.status_code == 303 and rsvc.odoo.agent_requests("approved")
         assert pk(bot) in core.active_pubkeys(rsvc)
         assert "evil" not in c.get("/agents?msg=evil&err=evil").text
-
-
-def test_agent_requests_need_the_own_register(services, odoo):
-    services.settings.public_url = BASE
-    with TestClient(create_app(services)) as c:
-        r = post(c, PrivateKey(), "/api/agent-requests", {"name": "A"})
-        assert r.status_code == 409 and r.json()["error"] == "unsupported"
 
 
 def test_requests_before_the_first_admin_wait_for_them(world, monkeypatch):

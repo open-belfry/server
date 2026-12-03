@@ -91,7 +91,6 @@ docker compose -f infra/docker-compose.yml --profile app up -d --build vote   # 
 ```
 
 Checks: `npm test` (NIP-98, validation, real proofs: double votes, replaced keys, tampered proofs,
-results and proofs after close); smoke step 6n (page, artifacts, 401 without auth, 403 for a key
-without a pass, 404 for an unknown poll); `infra/scripts/vote-check.mjs` drives Chromium through
+results and proofs after close); `infra/scripts/vote-check.mjs` drives Chromium through
 silent sign-in, voting set-up, a new poll and a vote with a real proof (`COOKIE_JAR` = the
 participant's Authentik session).

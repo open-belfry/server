@@ -105,7 +105,7 @@ def test_providers_are_folded_and_secrets_stay_write_only(web, folder):
     assert 'type="password" name="BELFRY_RESEND_API_KEY"' in page
     assert 'type="password" name="BELFRY_LETTERMINT_API_KEY"' in page
     assert 'value="Example Commons"' in page and "What every belfry needs" in page
-    assert '<details id="payments" open>' in web.get("/setup?open=stripe").text
+    assert '<details id="odoo" open>' in web.get("/setup?open=odoo").text
     r = web.post(
         "/setup",
         data={
@@ -125,7 +125,7 @@ def test_providers_are_folded_and_secrets_stay_write_only(web, folder):
     pending = (folder / "pending.env").read_text()
     assert 'BELFRY_RESEND_API_KEY="re_secret\'value"\n' in pending
     assert "BELFRY_MAIL_FROM='hello@belfry.test'" in pending
-    assert "BELFRY_NAME" not in pending and "BELFRY_STRIPE_SECRET_KEY" not in pending
+    assert "BELFRY_NAME" not in pending and "BELFRY_LETTERMINT_API_KEY" not in pending
     assert "BELFRY_BY='Ana'" in pending
     assert oct((folder / "pending.env").stat().st_mode & 0o777) == "0o660"
     page = web.get("/setup").text

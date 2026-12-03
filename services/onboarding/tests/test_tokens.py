@@ -23,7 +23,7 @@ from belfry_onboarding.clients.mint import (
     split_amount,
 )
 
-from .conftest import seed_paid_invoice
+from .conftest import seed_member
 
 MINT = "http://mint.test"
 
@@ -188,6 +188,9 @@ def test_mint_errors_are_reported(router):
 
 # -- allowance and activation ----------------------------------------------------------------------
 
+# a sold day pass (sales.py: a product with the tier "day" and its dates)
+DAY = {"tier": "day", "sold_start": "2027-01-25", "sold_end": "2027-01-26"}
+
 
 def test_token_allowance(services):
     d = dt.date
@@ -199,9 +202,9 @@ def test_token_allowance(services):
 
 
 def test_activation_mints_the_tokens(mint_services, odoo, mint):
-    ids = seed_paid_invoice(odoo, tier="week")
-    assert core.activate_pass(mint_services, ids["invoice"]) == "activated"
-    p = next(p for p in odoo.tables["belfry.pass"].values() if p["invoice_id"] == ids["invoice"])
+    ids = seed_member(odoo, tier="week", sold_start="2027-01-25", sold_end="2027-02-01")
+    assert core.activate_free_pass(mint_services, ids["pass"]) == "activated"
+    p = odoo.get("belfry.pass", ids["pass"])
     assert p["cashu_amount"] == 350
     _, _, proofs = decode_token(p["cashu_token"])
     assert sum(x.amount for x in proofs) == 350 and all(mint.verify(x) for x in proofs)
@@ -211,9 +214,9 @@ def test_mint_down_does_not_block_activation_and_reconcile_mints_later(
     mint_services, odoo, router, mint
 ):
     router.post(f"{MINT}/v1/mint/quote/belfry").mock(return_value=httpx.Response(503))
-    ids = seed_paid_invoice(odoo, tier="day")
-    assert core.activate_pass(mint_services, ids["invoice"]) == "activated"
-    p = next(p for p in odoo.tables["belfry.pass"].values() if p["invoice_id"] == ids["invoice"])
+    ids = seed_member(odoo, **DAY)
+    assert core.activate_free_pass(mint_services, ids["pass"]) == "activated"
+    p = odoo.get("belfry.pass", ids["pass"])
     assert not p.get("cashu_amount")
 
     router.post(f"{MINT}/v1/mint/quote/belfry").mock(side_effect=mint._quote)
@@ -223,9 +226,9 @@ def test_mint_down_does_not_block_activation_and_reconcile_mints_later(
 
 
 def test_no_mint_configured_no_tokens(services, odoo):
-    ids = seed_paid_invoice(odoo)
-    assert core.activate_pass(services, ids["invoice"]) == "activated"
-    p = next(p for p in odoo.tables["belfry.pass"].values() if p["invoice_id"] == ids["invoice"])
+    ids = seed_member(odoo)
+    assert core.activate_free_pass(services, ids["pass"]) == "activated"
+    p = odoo.get("belfry.pass", ids["pass"])
     assert not p.get("cashu_token")
     assert core.issue_missing_tokens(services) == {}
 
@@ -235,9 +238,9 @@ def test_no_mint_configured_no_tokens(services, odoo):
 
 def test_tokens_page(mint_services, odoo, mint, client):
     mint_services.settings.wallet_public_url = "https://wallet.belfry.test"
-    ids = seed_paid_invoice(odoo, tier="day")
-    core.activate_pass(mint_services, ids["invoice"])
-    p = next(p for p in odoo.tables["belfry.pass"].values() if p["invoice_id"] == ids["invoice"])
+    ids = seed_member(odoo, **DAY)
+    core.activate_free_pass(mint_services, ids["pass"])
+    p = odoo.get("belfry.pass", ids["pass"])
 
     r = client.get(f"/tokens/{p['claim_token']}")
     assert r.status_code == 200
@@ -281,9 +284,9 @@ def nip98(key: PrivateKey, url: str, method: str = "GET", **over) -> str:
 def test_wallet_gets_the_pass_tokens_once(mint_services, odoo, mint, client):
     mint_services.settings.public_url = "https://pass.belfry.test"
     mint_services.settings.wallet_public_url = "https://wallet.belfry.test"
-    ids = seed_paid_invoice(odoo, tier="day")
-    core.activate_pass(mint_services, ids["invoice"])
-    p = next(p for p in odoo.tables["belfry.pass"].values() if p["invoice_id"] == ids["invoice"])
+    ids = seed_member(odoo, **DAY)
+    core.activate_free_pass(mint_services, ids["pass"])
+    p = odoo.get("belfry.pass", ids["pass"])
     key = PrivateKey()
     p["keycast_pubkey"] = key.public_key_xonly.format().hex()
     url = "https://pass.belfry.test/wallet/pass-tokens"

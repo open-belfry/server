@@ -83,7 +83,7 @@ def can_sell(svc: Services, env: str = "live", vat: bool = True, kind: str | Non
     (sales.booked). The Odoo product is never what is missing: with none picked Belfry finds or
     makes one ("Event ticket") at the first sale (``prepare``), unless Odoo refused that. VAT,
     KIND: see ``tax_ok``."""
-    if not (sales.stripe_ready(svc, env) or sales.bank_ready(svc)):
+    if not (sales.card_ready(svc, env) or sales.bank_ready(svc)):
         return False
     if not sales.odoo_ready(svc, env):
         return True
@@ -112,8 +112,11 @@ def missing(svc: Services, env: str = "live", vat: bool = True, kind: str | None
                 else "VAT for people (price includes it)"
             )
             parts.append(f"pick the tax “{which}” (Plugins → Odoo → {where})")
-    if not (sales.stripe_ready(svc, env) or sales.bank_ready(svc)):
-        parts.append(f"connect Stripe (Plugins → Stripe → {where}) or set the bank account (Sales)")
+    if not (sales.card_ready(svc, env) or sales.bank_ready(svc)):
+        parts.append(
+            f"connect Stripe or Mollie (Plugins → Stripe or Mollie → {where}) "
+            "or set the bank account (Sales)"
+        )
     if not parts:
         return ""
     return "Still to do in the console: " + "; ".join(parts) + "."
@@ -280,8 +283,6 @@ def fields(
     """Per ticket d, for ``GET /events/<link>`` and the public page: ``left`` (places, counting
     the orders that hold one), ``can_pay`` (this viewer could buy it through the checkout now)
     and ``checkout_url`` (the console's template filled, when can_pay and one is set)."""
-    if not sales.own(svc):
-        return {}
     st = sales.settings(svc)
     tester: bool | None = None
 
@@ -365,8 +366,6 @@ def find(svc: Services, d: str, offer: bool = False) -> Wanted:
     OFFER: the ticket ``POST /offers`` names (it need not be on sale now)."""
     from .holder_invites import ApiError
 
-    if not sales.own(svc):
-        raise ApiError(409, "unsupported", "Selling needs the belfry's own register.")
     try:
         w = _load(svc, d.strip())
     except Exception as exc:  # noqa: BLE001 — the relay

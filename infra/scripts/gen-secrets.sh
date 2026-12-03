@@ -45,12 +45,8 @@ rand = lambda n=24: secrets.token_hex(n)
 # Compose can mount it).
 SECRETS = {
     "POSTGRES_PASSWORD": rand(),               # superuser "postgres"
-    "ODOO_DB_PASSWORD": rand(),                # role "odoo" (CREATEDB for test databases)
     "AUTHENTIK_DB_PASSWORD": rand(),
     "KEYCAST_DB_PASSWORD": rand(),
-    "ODOO_ADMIN_PASSWORD": rand(16),           # Odoo user "admin", set by bootstrap
-    "ODOO_MASTER_PASSWORD": rand(24),          # database management; odoo.conf holds its hash
-    "ODOO_API_KEY": None,                      # bootstrap: the onboarding service's Odoo user
     "AUTHENTIK_SECRET_KEY": rand(48),          # Django secret key; changing it ends sessions
     "AUTHENTIK_BOOTSTRAP_PASSWORD": rand(16),  # akadmin, applied on the first start only
     "AUTHENTIK_BOOTSTRAP_TOKEN": rand(32),     # akadmin's API token, first start only
@@ -70,7 +66,7 @@ SECRETS = {
     # Belfry's own signer (services/signer, SIGNER=belfry): the onboarding service at its API.
     # Its master key (secrets/signer_master_key) is made below, from Keycast's where there is one.
     "SIGNER_TOKEN": rand(32),
-    "HOOK_TOKEN": rand(32),                    # Odoo's and Keycast's webhooks
+    "HOOK_TOKEN": rand(32),                    # Keycast's webhooks
     "PASS_INFO_TOKEN": rand(32),               # Keycast and the apps at /admin/*
     "MINT_SEED": rand(32),                     # the token mint's keys; back it up
     "PROGRAMME_NSEC": rand(32),                # signs the programme's calendar events (hex key)
@@ -80,7 +76,7 @@ SECRETS = {
     "GROUPS_API_NSEC": rand(32),               # the onboarding service at the groups relay's API (hex)
     "ZOOID_DB_PASSWORD": rand(),               # role "zooid" (groups relay)
     "GIT_RELAY_NSEC": rand(32),                # the git server's own key (ngit-grasp relay owner, hex)
-    "STRIPE_WEBHOOK_SECRET": None,             # bootstrap, once Stripe is configured
+    "STRIPE_WEBHOOK_SECRET": None,             # put-secret.sh; the console's (Plugins › Stripe) wins
     "ACCOUNTING_ODOO_API_KEY": None,           # put-secret.sh: the ticket seller's Odoo (API key)
     "SMTP_PASSWORD": None,                     # put-secret.sh smtp_password
     "APNS_KEY": None,                          # the push gateway's APNs .p8 key (belfry config)
@@ -195,34 +191,6 @@ else
   install -m 600 "$MASTER_KEY" "$SIGNER_MASTER_KEY"
   echo "wrote $SIGNER_MASTER_KEY (the same key as $MASTER_KEY)"
 fi
-
-# Odoo config (odoo.conf is gitignored). It carries only a PBKDF2 hash of the master password,
-# in passlib's format, which Odoo verifies (tools/config.py), so the file can stay readable for
-# the Odoo container's user; the password itself stays in .env. A hash that still matches is kept.
-python3 - "$INFRA_DIR" <<'PYRENDER'
-import base64, hashlib, hmac, os, re, sys
-infra = sys.argv[1]
-password = open(f"{infra}/secrets/odoo_master_password").read().strip().encode()
-conf = f"{infra}/odoo/odoo.conf"
-ab64 = lambda b: base64.b64encode(b).decode().rstrip("=").replace("+", ".")
-unab64 = lambda s: base64.b64decode(s.replace(".", "+") + "=" * (-len(s) % 4))
-
-def pbkdf2(salt: bytes, rounds: int) -> bytes:
-    return hashlib.pbkdf2_hmac("sha512", password, salt, rounds)
-
-stored = ""
-if os.path.exists(conf):
-    m = re.search(r"^admin_passwd = (\$pbkdf2-sha512\$(\d+)\$([^$]+)\$(\S+))$", open(conf).read(), re.M)
-    if m and hmac.compare_digest(pbkdf2(unab64(m.group(3)), int(m.group(2))), unab64(m.group(4))):
-        stored = m.group(1)
-if password and not stored:
-    salt, rounds = os.urandom(16), 600_000
-    stored = f"$pbkdf2-sha512${rounds}${ab64(salt)}${ab64(pbkdf2(salt, rounds))}"
-tmpl = open(f"{infra}/odoo/odoo.conf.tmpl").read()
-open(conf, "w").write(tmpl.replace("@@ODOO_MASTER_PASSWORD@@", stored))
-os.chmod(conf, 0o644)
-print(f"wrote {conf}")
-PYRENDER
 
 # Phase 3: the credential issuer's CA, signer key and the walt.id Issuer2 key files.
 "$INFRA_DIR/scripts/gen-issuer-pki.sh"

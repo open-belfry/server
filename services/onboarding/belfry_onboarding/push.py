@@ -13,8 +13,7 @@ holding an active pass (member, guest or agent):
 A device goes away when its key holds no active pass any more (core._close_pass → ``closed``,
 and the hourly prune), when the gateway answers 410, or after ``DEVICE_DAYS`` without an
 ``add`` from it (the apps register on every start). Devices live in the register's own table
-(register.py ``push_*``): push needs the belfry's own register (REGISTER=belfry); with Odoo the
-API answers 409 and nothing is watched.
+(register.py ``push_*``).
 
 **Settings.** ``POST /api/notifications``: ``{}`` → the caller's settings, ``{"set": {…}}``
 merges and returns them: the switches ``dms``, ``mentions`` (mentions and replies),
@@ -99,17 +98,11 @@ DM_GAP = 5.0  # seconds: one push per person for a burst of 8572s
 
 
 # ── who asks ────────────────────────────────────────────────────────────────────────────────
-def own(svc: Services) -> bool:
-    from .register import Register
-
-    return isinstance(svc.odoo, Register)
-
-
 def enabled(svc: Services) -> bool:
-    """Push runs with the belfry's own register, a gateway and the belfry key."""
+    """Push runs with a gateway and the belfry key."""
     from .homepage import belfry_pubkey
 
-    return bool(own(svc) and svc.settings.push_gateway_url and belfry_pubkey(svc.settings))
+    return bool(svc.settings.push_gateway_url and belfry_pubkey(svc.settings))
 
 
 def person(svc: Services, caller: str) -> int:
@@ -238,8 +231,6 @@ def devices(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]:
 
 def closed(svc: Services, pass_row: dict[str, Any]) -> None:
     """A pass closed (core._close_pass): its key's devices go unless another pass is active."""
-    if not own(svc):
-        return
     key = pass_row.get("keycast_pubkey") or ""
     if not key:
         return
@@ -256,8 +247,6 @@ def prune(svc: Services, now: float | None = None) -> int:
     """Devices not registered again in DEVICE_DAYS, or whose key holds no active pass."""
     from .whois import kinds
 
-    if not own(svc):
-        return 0
     now = time.time() if now is None else now
     n = svc.odoo.push_prune(int(now) - DEVICE_DAYS * 86400, set(kinds(svc)))
     if n:
@@ -1043,8 +1032,6 @@ def register(app: FastAPI) -> None:
         caller = authenticate(
             s, request.app.state.api_seen, request.headers.get("authorization"), "POST", path, body
         )
-        if not own(s):
-            raise ApiError(409, "unsupported", "Push needs the belfry's own register.")
         try:
             data: Any = json.loads(body or b"{}")
         except ValueError:

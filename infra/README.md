@@ -9,8 +9,8 @@ else (`DEPLOY.md`).
 ```
 make up           # first run: writes infra/.env, infra/secrets/ and the keys, builds the signer
                   # (about 15 minutes); starts the core services
-make bootstrap    # creates the Odoo database, users, API tokens, the signer's admin and policy,
-                  # applies Authentik's blueprints; writes the tokens into infra/secrets/
+make bootstrap    # the signer's admin and policy, Authentik's blueprints; writes the tokens
+                  # into infra/secrets/
 make up-app       # builds and starts the onboarding service and the community apps
 make smoke        # end-to-end test (see "Checks")
 make logs         # follow the logs
@@ -27,18 +27,17 @@ tokens bootstrap writes. Restart them after bootstrap changed a token (`make up-
 Open Source Village's app suite (`chat` = Coracle, `calendar`, `wallet`, `vote`, `village`,
 `groups`) is in the profile `osv-apps`; `make up-app` starts it too. A belfry installed with
 `install.sh` runs it only with `OSV_APPS=1` (or one app at a time: `EXTRA_APPS`, profiles
-`app-<name>`), ships its own chat from `shipped-apps/chat` and, with `REGISTER=belfry` (the
-installer's default), adds `docker-compose.noodoo.yml` and starts no Odoo (`../docs/register.md`).
+`app-<name>`) and ships its own chat from `shipped-apps/chat`. Who is who lives in the onboarding
+service's own register (`../docs/register.md`).
 
 Host requirements: Docker with Compose v2, `curl`, `jq`, `python3`, `openssl`; about 6 GB of RAM
-while running (Odoo 2 GB, Authentik about 1 GB, the walt.id services 1 GB each, the rest small),
+while running (Authentik about 1 GB, the walt.id services 1 GB each, the rest small),
 more while images build.
 
 ## Services
 
 | Service | Local URL | What it is |
 | --- | --- | --- |
-| `odoo` | http://localhost:8069 | registry and billing; `admin` / `ODOO_ADMIN_PASSWORD` |
 | `authentik-server`, `authentik-worker` | http://localhost:9000 | login; admin `akadmin` / `AUTHENTIK_BOOTSTRAP_PASSWORD` at `/if/flow/default-authentication-flow/?next=/if/admin/` |
 | `keycast` | http://localhost:3000 | the signer and the participants' account page (`keycast/README.md`) |
 | `keycast-relay` | ws://localhost:3080 | the relay the signer answers NIP-46 requests on |
@@ -57,7 +56,7 @@ more while images build.
 | `git` | http://localhost:3170 | the git server, ngit-grasp (`git/README.md`) |
 | `mail-in` | localhost:2525 (port 25 on a server) | receives mail for members and channels (`../docs/mail.md`) |
 | `mailpit` | http://localhost:8025 | catches every mail the local stack sends (not used in production) |
-| `postgres`, `redis` | internal | databases of Odoo, Authentik and Keycast; Keycast's cache. `docker compose exec postgres psql -U postgres` |
+| `postgres`, `redis` | internal | databases of Authentik, Keycast and the groups relay; Keycast's cache. `docker compose exec postgres psql -U postgres` |
 
 One-shot helpers: `keycast-migrate` (database migrations before Keycast starts), `relay-init`
 (seeds the relay's configuration), `perms-init` (hands the data volumes to the non-root users).
@@ -71,7 +70,6 @@ the proxy with the browser-facing services; `default` is everything else.
 | --- | --- |
 | `docker-compose.yml` | the stack; settings come from `.env`, secrets from `secrets/` |
 | `docker-compose.prod.yml` | the public overlay: proxy, no published ports, restart policies (`DEPLOY.md`) |
-| `docker-compose.noodoo.yml` | the overlay of a belfry without Odoo (`REGISTER=belfry`): Odoo only with `--profile odoo`, nothing waits for it |
 | `docker-compose.images.yml` | prebuilt images instead of local builds (`belfry apply` adds it when they exist for the code) |
 | `docker-compose.nginx.yml`, `nginx/` | nginx on 80/443 in front of Belfry's proxy (`install.sh --nginx`) |
 | `.env.example` | every setting with a comment (no secrets); `gen-secrets.sh` turns it into `.env` |
@@ -82,7 +80,6 @@ the proxy with the browser-facing services; `default` is everything else.
 | `groups-relay/`, `git/` | builds and configuration of the groups relay (zooid plus Belfry's patches) and the git server |
 | `issuer/`, `verifier/` | walt.id configuration and the issuer's keys |
 | `relay/`, `blossom/`, `mint/` | configuration of the community relay, the file server and the mint |
-| `odoo/` | Odoo's configuration template |
 | `postgres/` | creates the databases and roles on first start |
 | `proxy/` | the public reverse proxy (Caddy with rate limiting) |
 | `hetzner/` | creating a VM on Hetzner Cloud |
@@ -93,8 +90,8 @@ the proxy with the browser-facing services; `default` is everything else.
 ## Secrets
 
 Settings (URLs, names, ports) are in `infra/.env`. Every secret is a file of its own in
-`infra/secrets/`, named after its variable in lower case (`ODOO_API_KEY` is
-`secrets/odoo_api_key`). Neither is in git, and no secret goes into git encrypted either.
+`infra/secrets/`, named after its variable in lower case (`HOOK_TOKEN` is
+`secrets/hook_token`). Neither is in git, and no secret goes into git encrypted either.
 
 How a container gets a secret:
 
@@ -106,12 +103,11 @@ How a container gets a secret:
   carries group 10001 (`group_add`). Other users on the host cannot read them.
 - Belfry's own services read the files themselves (the onboarding service through pydantic's
   `secrets_dir`, the Node services for `PASS_INFO_TOKEN`). Authentik reads `file://` values and
-  its blueprints use `!File`. Images that know only environment variables (Odoo, the signer, the
-  mint, authentik's first-start bootstrap) start through `/belfry/with-secrets`
+  its blueprints use `!File`. Images that know only environment variables (the signer, the mint,
+  authentik's first-start bootstrap) start through `/belfry/with-secrets`
   (`secrets-env/with-secrets.sh`): it exports the files named in `SECRETS_ENV` for that process
-  only. A command run with `docker compose exec` in such a container needs the wrapper too:
-  `$C exec odoo /belfry/with-secrets odoo shell -d odoo`.
-- The host scripts (bootstrap, smoke, the issuer PKI) load the files with `scripts/secrets.sh`
+  only. A command run with `docker compose exec` in such a container needs the wrapper too.
+- The host scripts (bootstrap, the issuer PKI) load the files with `scripts/secrets.sh`
   and pass tokens to `curl` on standard input or as header files, not as arguments, which every
   user could read in `ps`.
 
@@ -125,8 +121,6 @@ How a container gets a secret:
   exists is kept; delete its file to generate it anew. A secret still found in `.env` (an older
   setup) is moved into its file and removed from `.env`;
 - `infra/keycast/master.key`, which encrypts every key the signer stores (back it up);
-- `infra/odoo/odoo.conf` from `odoo/odoo.conf.tmpl`, with a PBKDF2 hash of the Odoo master
-  password (the password itself is only in `secrets/odoo_master_password`);
 - the issuer's CA, signing, bridge and verifier keys (`scripts/gen-issuer-pki.sh`,
   `issuer/README.md`);
 - locally, the custody seed participant keys derive from (`secrets/custody/custody-seed`; on a
@@ -139,11 +133,13 @@ Written later, into `infra/secrets/`:
 
 | File | What | Written by | Lifetime |
 | --- | --- | --- | --- |
-| `odoo_api_key` | API key of the Odoo service user `onboarding@belfry.local` | bootstrap | permanent |
 | `keycast_admin_token` | the signer's admin token, used to create participant accounts | bootstrap | 30 days; run bootstrap again |
 | `authentik_token` | Authentik's API token | bootstrap | permanent |
-| `stripe_webhook_secret` | signing secret of the Stripe dispute webhook | bootstrap, with Stripe keys | until the webhook is deleted |
-| `smtp_password`, `stripe_secret_key`, `mollie_api_key` | provider credentials | `scripts/put-secret.sh` | yours |
+| `smtp_password`, `accounting_odoo_api_key` | the mail provider's password, the organisation's own Odoo's API key | `scripts/put-secret.sh` | yours |
+| `stripe_webhook_secret` | signing secret of the Stripe webhook, when not set in the console | `scripts/put-secret.sh` | until the webhook is deleted |
+
+Online payments (Stripe, Mollie) are set in the console, Plugins › Stripe / Mollie; the keys live
+in the onboarding service's `sales-secrets.json` (`../docs/sales.md`), not here.
 
 Restart the onboarding service after bootstrap wrote a token (`$C up -d`).
 
@@ -153,16 +149,11 @@ Every step checks before it changes anything, so bootstrap can run any number of
 a set-up stack takes seconds). Run it again after changing public URLs, SMTP settings or anything
 in `authentik/` or `keycast/policy.sql`.
 
-1. Waits for Odoo, Authentik, Keycast, the issuer and the verifier.
-2. Creates the Odoo database with the module `belfry_pass`, or upgrades the module when its
-   version changed.
-3. Sets Odoo's admin password, creates the service user with the rights it needs and its API key,
-   the outgoing mail server, company name, currency (on a fresh database) and logo, and the
-   configuration the module reads (onboarding URL, webhook token, public URLs).
-4. Signer: registers its admin, fetches the admin token, applies the policy `belfry-event` (the
+1. Waits for Authentik, Keycast, the issuer and the verifier; makes the groups relay's database.
+2. Signer: registers its admin, fetches the admin token, applies the policy `belfry-event` (the
    Nostr event kinds the apps may sign, `keycast/policy.sql`) and registers Belfry's apps as
    OAuth clients with their redirect URIs.
-5. Authentik: applies and checks the blueprints: the pass sign-in source, the signer's OIDC
+3. Authentik: applies and checks the blueprints: the pass sign-in source, the signer's OIDC
    provider, the participants' sign-in link and magic-link flows (and writes the SMTP settings
    into them), the branding, and the applications for the steward pages, the pass page and the
    issuer.
@@ -180,20 +171,18 @@ in `authentik/` or `keycast/policy.sql`.
 
 | Check | What it covers |
 | --- | --- |
-| `make smoke` (`scripts/smoke.sh`) | the whole path against the running stack: invite, emulated card payment, activation exactly once, Authentik user, signer account, relay access, profile, activation mail, sign-in link, magic link, the signer's sign-in and single sign-on, policy kinds, NIP-46, the apps' presence, tokens, the pass certificate into a scripted wallet, door check, sign-in with the pass, the pass on the phone, key recovery, self-custody, revocation, webhook replays. On a server: `DEPLOY.md` |
-| `make test-onboarding`, `make test-odoo` | unit tests of the onboarding service and the Odoo module |
+| `make smoke` (`scripts/smoke.sh`) | the path a participant takes, against the running stack: a free pass ordered through the checkout with a fresh key (NIP-98), the address confirmed from the mail, the e-mail code sign-in to a bunker on the member's key, NIP-42 and a note on the community relay (a stranger refused), a Blossom upload, the village tokens, the pass certificate's offer, the door check, replays (same request, same order, the confirmation again: one pass), then an admin's revocation (signer, relay whitelist, door). Mails come from Mailpit. On a server: `belfry smoke` (`DEPLOY.md`) |
+| `make test-onboarding` | unit tests of the onboarding service |
 | `npm test` in `services/vote`, `services/village` | unit tests of the polls and the village apps |
 | `scripts/*-check.mjs` | browser checks in headless Chromium (chat, calendar, wallet, vote, village, photos); each script's header says what it needs |
-| `scripts/silent-signin-check.sh`, `self-custody-check.sh`, `keycast-oidc-login.sh` | single sign-on, self-custody and the signer's sign-in, driven with curl (used by the smoke test) |
+| `scripts/silent-signin-check.sh`, `self-custody-check.sh`, `keycast-oidc-login.sh` | single sign-on, self-custody and the signer's sign-in, driven with curl |
 
-`SMOKE_KEEP_PASS=1 SAVE_AK_JAR=<file> make smoke` leaves the test participant active and saves
-its Authentik session for the browser checks.
+The smoke test ran green on Belfry's own signer (`SIGNER=belfry`, what a new install gets; the
+commands in `../docs/own-signer.md` §7 start that stack), not yet on Keycast. It leaves a free
+product `smoke-free` (off sale) and a test person with a revoked pass in the register.
 
 ## Notes
 
-- **Odoo** reads its database credentials from `PGHOST`/`PGUSER`/`PGPASSWORD`, so
-  `docker compose exec odoo odoo shell -d odoo` works without arguments. The service user talks
-  JSON-RPC (`/jsonrpc`), which Odoo 19 marks as deprecated in favour of `/json/2/<model>/<method>`.
 - **Authentik** applies the blueprints in `authentik/blueprints/` (mounted at
   `/blueprints/custom`) on its own when a file changes; bootstrap re-applies the ones that depend
   on secrets. Participants have no passwords: the login page asks for an e-mail address and mails

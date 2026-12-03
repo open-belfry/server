@@ -6,14 +6,13 @@ name: belfry
 # /run/secrets/<name> into the containers that need them; none is an environment variable of a
 # container (docker inspect shows none). The files are mode 640 with group 10001 (perms-init sets
 # it at every start), and each container that reads one carries that group (group_add). Images
-# that read secrets only from environment variables (Odoo, Keycast, the mint, authentik's first-
+# that read secrets only from environment variables (Keycast, the mint, authentik's first-
 # start bootstrap) start through /belfry/with-secrets (secrets-env/with-secrets.sh), which
 # exports the files named in SECRETS_ENV for that process alone. infra/README.md, "Secrets".
 x-secret-group: &secret-group ["10001"]
 
-# Images (2026-10-25): every image from a registry is pinned by digest to the build the smoke test
-# ran against; the tag stays for the reader. Updating one: docker pull <tag>, run the smoke test,
-# then put the new digest here (docker image inspect <tag> --format '{{index .RepoDigests 0}}').
+# Images (2026-10-25): every image from a registry is pinned by digest; the tag stays for the
+# reader. Updating one: docker pull <tag>, check the stack with it, then put the new digest here (docker image inspect <tag> --format '{{index .RepoDigests 0}}').
 x-with-secrets: &with-secrets ./secrets-env/with-secrets.sh:/belfry/with-secrets:ro
 
 # Hardening (2026-10-24): no container gains privileges after start; the ones that start as a
@@ -120,7 +119,7 @@ x-keycast-env: &keycast-env
   # Belfry fork: the dashboard's "Your pass" card, from the onboarding service (internal network).
   BELFRY_PASS_INFO_URL: http://onboarding:8100
   # Keycast patch 0012: self-custody changes go to the onboarding service (pass npub, relay
-  # whitelist), with the hook token like Odoo's hooks.
+  # whitelist), with the hook token.
   KEYCAST_CUSTODY_SEED_FILE: /run/belfry/custody-seed
   BELFRY_KEY_CHANGED_URL: http://onboarding:8100/hooks/keycast/key-changed
   # Belfry fork (patch 0009): the dashboard's "Community apps" cards, Name|URL|Description;...
@@ -141,8 +140,7 @@ services:
       perms-init:
         condition: service_completed_successfully
     # the role passwords are read by postgres/init.sh on the first start only
-    secrets: [postgres_password, odoo_db_password, authentik_db_password, keycast_db_password,
-              zooid_db_password]
+    secrets: [postgres_password, authentik_db_password, keycast_db_password, zooid_db_password]
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
@@ -161,47 +159,7 @@ services:
           memory: 512m
           pids: 1024
 
-  odoo:
-    image: odoo:19@sha256:076562619a5de059388d9f9d90545cb575799c04869610a5b20839893819b41b
-    entrypoint: ["/belfry/with-secrets", "/entrypoint.sh"]
-    command: ["odoo"]
-    security_opt: ["no-new-privileges:true"]
-    pids_limit: 1024
-    cap_drop: [ALL]
-    group_add: *secret-group
-    secrets: [odoo_db_password]
-    networks: [default, data]
-    depends_on:
-      postgres:
-        condition: service_healthy
-    ports: ["8069:8069"]
-    environment:
-      # The image entrypoint passes no --db_* args when PG* vars are set; libpq reads them.
-      # That also makes `docker compose exec odoo odoo -d ...` work without extra arguments.
-      PGHOST: postgres
-      PGPORT: "5432"
-      PGUSER: odoo
-      # PGPASSWORD from the secret; commands run with exec need the wrapper as well:
-      # docker compose exec odoo /belfry/with-secrets odoo ...
-      SECRETS_ENV: PGPASSWORD=odoo_db_password
-    volumes:
-      - *with-secrets
-      - odoo-data:/var/lib/odoo
-      - ./odoo/odoo.conf:/etc/odoo/odoo.conf:ro
-      - ../odoo/addons:/mnt/extra-addons:ro
-    healthcheck:
-      test: ["CMD", "curl", "-fs", "http://localhost:8069/web/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 30
-      start_period: 20s
-    deploy:
-      resources:
-        limits:
-          memory: 2g
-          pids: 1024
-
-  # Local mail sink: Odoo's outgoing mail server points here (bootstrap, SMTP_* in .env).
+  # Local mail sink: the belfry's outgoing mail goes here (SMTP_* in .env).
   # Web UI and API on http://localhost:8025; production replaces it with a real SMTP relay.
   mailpit:
     image: axllent/mailpit:latest@sha256:0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498
@@ -309,7 +267,7 @@ services:
       - git-data:/v/git
       # written by the onboarding service (uid 1000), read by the git server
       - git-members:/w/git-members
-      # the belfry's own register (REGISTER=belfry), written by the onboarding service (uid 1000)
+      # the belfry's own register, written by the onboarding service (uid 1000)
       - register-data:/w/register
       # written by the onboarding service (the setup page), read by `belfry setup-apply` (HOST_GID)
       - ./data/setup:/w/setup
@@ -621,13 +579,11 @@ services:
     cap_drop: [ALL]
     # settings.py reads every secret from /run/secrets (pydantic secrets_dir)
     group_add: *secret-group
-    secrets: [odoo_api_key, authentik_token, keycast_admin_token, keycast_service_token,
+    secrets: [authentik_token, keycast_admin_token, keycast_service_token,
               bridge_client_secret, hook_token, steward_oidc_client_secret, steward_session_secret,
               pass_page_oidc_client_secret, pass_page_secret, pass_info_token, stripe_webhook_secret,
               programme_nsec, groups_api_nsec, accounting_odoo_api_key, belfry_nsec, smtp_password]
     depends_on:
-      odoo:
-        condition: service_healthy
       authentik-server:
         condition: service_healthy
       keycast:
@@ -643,7 +599,7 @@ services:
       - community-relay-config:/relay-config
       # the git server's members (git_members.py)
       - git-members:/git-members
-      # the belfry's own register when it runs without Odoo (REGISTER=belfry, register.py)
+      # the belfry's own register: who is who (register.py)
       - register-data:/data/register
       - ./relay/rnostr.toml:/relay-template/rnostr.toml:ro
       # /changelog (community.py): written by scripts/changelog.sh, created by gen-secrets.sh
@@ -665,13 +621,9 @@ services:
     environment:
       BRAND_DIR: /brand
       SKILLS_DIR: /skills
-      # who is who: Odoo (the add-on) or the belfry's own register (belfry; docker-compose.noodoo.yml)
-      REGISTER: ${REGISTER:-}
+      # who is who: the belfry's own register (register.py)
       REGISTER_PATH: /data/register/register.sqlite
       MAIL_FROM: ${MAIL_FROM:-}
-      ODOO_URL: http://odoo:8069
-      ODOO_DB: odoo
-      ODOO_USER: ${ODOO_ONBOARDING_LOGIN:-onboarding@belfry.local}
       AUTHENTIK_URL: http://authentik-server:9000
       # Authentik as the browser sees it: the account-setup links mailed at activation use it.
       AUTHENTIK_PUBLIC_URL: ${AUTHENTIK_PUBLIC_URL:-http://localhost:9000}
@@ -728,7 +680,7 @@ services:
       # name@domain sign-in: the belfry reads apps' DMs on the bunker relay (sessions.py)
       SESSION_RELAY_URL: ${SESSION_RELAY_URL-ws://keycast-relay:8080}
       # e-mail as messages (mail.py): name@ and channel@<domain> receive mail (the mail-in
-      # service), members answer through the same SMTP server as Odoo (secret smtp_password)
+      # service), members answer through the belfry's SMTP server (secret smtp_password)
       MAIL_IN: ${MAIL_IN:-1}
       # the 5-minute check of port 25 from outside (mailcheck.py): empty = when the MX points
       # here, 1 = always, 0 = never
@@ -747,14 +699,13 @@ services:
       HOMEPAGE_RELAYS: ${HOMEPAGE_RELAYS:-}
       # /.well-known/belfry.json (discovery.py): the addresses an app needs to connect
       COMMUNITY_NAME: ${COMMUNITY_NAME:-Open Source Village}
-      ODOO_PUBLIC_URL: ${ODOO_PUBLIC_URL:-http://localhost:8069}
       GROUPS_RELAY_URL: ${GROUPS_RELAY_URL:-ws://localhost:3190}
       BUNKER_PUBLIC_RELAYS: ${BUNKER_PUBLIC_RELAYS:-ws://localhost:3080}
       BLOSSOM_PUBLIC_URL: ${BLOSSOM_PUBLIC_URL:-http://localhost:3100}
       # Origins whose pages may call /api/* (comma separated, or *); NIP-98 only, no cookies
       API_CORS_ORIGINS: ${API_CORS_ORIGINS:-}
       TEST_RUN_NOTICE: ${TEST_RUN_NOTICE:-}
-      # The ticket seller's Odoo (accounting.py); empty URL: Belfry's own invoice is the buyer's
+      # The seller's Odoo (sales.py): the fallback for the console's Plugins › Odoo
       ACCOUNTING_ODOO_URL: ${ACCOUNTING_ODOO_URL:-}
       ACCOUNTING_ODOO_DB: ${ACCOUNTING_ODOO_DB:-}
       ACCOUNTING_ISSUER: ${ACCOUNTING_ISSUER:-}
@@ -764,7 +715,6 @@ services:
       ACCOUNTING_JOURNAL: ${ACCOUNTING_JOURNAL:-}
       ACCOUNTING_MANUAL_JOURNAL: ${ACCOUNTING_MANUAL_JOURNAL:-}
       ACCOUNTING_REF_PREFIX: ${ACCOUNTING_REF_PREFIX:-Belfry }
-      ACCOUNTING_SEND: ${ACCOUNTING_SEND:-true}
       EVENT_END: ${EVENT_END:-2027-01-31}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # The help page (/help) lists the community apps (the app bar's list).
@@ -1083,10 +1033,8 @@ networks:
 # The secret files (scripts/gen-secrets.sh, bootstrap.sh); see the note at the top.
 secrets:
   postgres_password: {file: ./secrets/postgres_password}
-  odoo_db_password: {file: ./secrets/odoo_db_password}
   authentik_db_password: {file: ./secrets/authentik_db_password}
   keycast_db_password: {file: ./secrets/keycast_db_password}
-  odoo_api_key: {file: ./secrets/odoo_api_key}
   authentik_secret_key: {file: ./secrets/authentik_secret_key}
   authentik_bootstrap_password: {file: ./secrets/authentik_bootstrap_password}
   authentik_bootstrap_token: {file: ./secrets/authentik_bootstrap_token}
@@ -1126,7 +1074,6 @@ volumes:
   vote-data:
   mint-data:
   postgres:
-  odoo-data:
   authentik-media:
   authentik-certs:
   relay-data:

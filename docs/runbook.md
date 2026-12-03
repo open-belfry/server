@@ -78,8 +78,6 @@ be activated until it is unlocked (existing participants are not affected).
 2. A steward unlocks the seed from their laptop:
    `infra/scripts/custody-seed.sh unlock belfry@<host> custody-seed.age yubikey-<name>.txt`.
 3. Activations that waited are retried by `reconcile` (or run `$ONB reconcile` now).
-4. Optional: the smoke test (`../infra/DEPLOY.md`, "The smoke test on the server"). It creates and
-   keeps a test participant.
 
 If services have to be started by hand, start the data layer first, then the rest; Compose
 waits for the health checks in between:

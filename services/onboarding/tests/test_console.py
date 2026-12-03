@@ -160,12 +160,9 @@ def test_every_console_page_has_the_side_menu(web, belfry, odoo, authentik, path
 
 
 def test_the_menu_counts_agents_waiting(web, belfry, odoo, authentik, monkeypatch):
-    from belfry_onboarding import agentrequests
-
     alice = member(odoo, "Alice")
     sign_in(web, belfry, alice)
     make_admin(authentik, "alice@example.org")
-    monkeypatch.setattr(agentrequests, "own", lambda svc: True)
     monkeypatch.setattr(
         type(odoo), "agent_requests", lambda self, state=None: [{"id": 1}, {"id": 2}], raising=False
     )
@@ -590,12 +587,8 @@ def test_the_monitor_lives_on_the_console(web, belfry, odoo):
     assert web.get("/monitor/names?p=" + "a" * 64, headers=CONSOLE).status_code == 401
 
 
-def test_no_odoo_check_without_odoo(belfry):
-    s = belfry.settings
-    s.register_mode = "belfry"
-    assert not any("Odoo" in name for name, _, _ in console.checks(s))
-    s.register_mode = "odoo"
-    assert any("Odoo" in name for name, _, _ in console.checks(s))
+def test_no_odoo_check(belfry):
+    assert not any("Odoo" in name for name, _, _ in console.checks(belfry.settings))
 
 
 def test_apps_home_lists_the_installed_apps(web, belfry, tmp_path):

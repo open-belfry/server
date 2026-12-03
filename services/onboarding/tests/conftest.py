@@ -19,10 +19,10 @@ from .fakes import (
     FakeAuthentik,
     FakeIssuer,
     FakeKeycast,
-    FakeOdoo,
     FakeRelay,
     FakeSigner,
     FakeVerifier,
+    TestRegister,
 )
 
 AUTHENTIK_URL = "http://authentik.test"
@@ -67,8 +67,6 @@ def settings(tmp_path) -> Settings:
         # REGISTER_PATH, and the default (/data/register) is shared by every test and every run
         # on the machine, two suites at once included
         REGISTER_PATH=str(tmp_path / "register.sqlite"),
-        ODOO_URL="http://odoo.test",
-        ODOO_API_KEY="odoo-key",
         AUTHENTIK_URL=AUTHENTIK_URL,
         AUTHENTIK_TOKEN="ak-token",
         AUTHENTIK_PUBLIC_URL="https://login.belfry.test",
@@ -149,8 +147,12 @@ def router():
 
 
 @pytest.fixture
-def odoo() -> FakeOdoo:
-    return FakeOdoo()
+def odoo(tmp_path, settings) -> TestRegister:
+    """The belfry's own register (its name stays from the Odoo days, like ``svc.odoo``)."""
+    from belfry_onboarding import mailer
+
+    mailer.SENT.clear()
+    return TestRegister(tmp_path / "register.sqlite", settings)
 
 
 @pytest.fixture
@@ -246,57 +248,10 @@ def client(services):
         yield c
 
 
-def seed_products(odoo: FakeOdoo) -> dict[str, int]:
-    return {
-        "day": odoo.add(
-            "product.product", name="Day pass", belfry_tier="day", belfry_duration_days=1
-        ),
-        "week": odoo.add(
-            "product.product", name="Week pass", belfry_tier="week", belfry_duration_days=7
-        ),
-        "full": odoo.add(
-            "product.product", name="Full access", belfry_tier="full", belfry_duration_days=0
-        ),
-    }
-
-
-def seed_paid_invoice(
-    odoo: FakeOdoo,
-    tier: str = "week",
-    partner_id: int | None = None,
-    payment_state: str = "paid",
-    tx_state: str = "done",
-    provider_reference: str | None = "pi_123",
-    paid_on: str = "2027-01-20 10:00:00",
-    with_transaction: bool = True,
-) -> dict[str, int]:
-    products = (
-        seed_products(odoo)
-        if not odoo.tables["product.product"]
-        else {p["belfry_tier"]: p["id"] for p in odoo.tables["product.product"].values()}
-    )
+def seed_member(odoo: TestRegister, partner_id: int | None = None, **vals) -> dict[str, int]:
+    """A person and their pending pass in the register; core.activate_free_pass opens it. VALS:
+    more pass fields (``sold_end``: the last day, as a sold pass has one)."""
     if partner_id is None:
         partner_id = odoo.add("res.partner", name="Alice Example", email="alice@example.com")
-    invoice_id = odoo.add(
-        "account.move",
-        name="INV/2027/00001",
-        move_type="out_invoice",
-        state="posted",
-        payment_state=payment_state,
-        partner_id=partner_id,
-        invoice_date="2027-01-19",
-        transaction_ids=[],
-    )
-    odoo.add("account.move.line", move_id=invoice_id, product_id=products[tier])
-    tx_id = None
-    if with_transaction:
-        tx_id = odoo.add(
-            "payment.transaction",
-            reference="INV/2027/00001",
-            state=tx_state,
-            operation="online_direct",
-            provider_reference=provider_reference or False,
-            last_state_change=paid_on,
-            invoice_ids=[invoice_id],
-        )
-    return {"partner": partner_id, "invoice": invoice_id, "transaction": tx_id, **products}
+    pass_id = odoo.add("belfry.pass", partner_id=partner_id, state="pending", **vals)
+    return {"partner": partner_id, "pass": pass_id}

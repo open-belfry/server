@@ -165,13 +165,12 @@ Vite; `APP=people|market|photos|programme vite build -c web/vite.config.js`). Co
 | `VITE_PROGRAMME_PUBKEY`, `VITE_EVENT_TZ` | the programme key (`PROGRAMME_PUBKEY`) and the event's time zone |
 | `VITE_COMMUNITY_APPS`, `VITE_BRAND_URL` | the app bar and the brand files |
 
-Checks: `npm test` (the participants endpoint, the event formats), smoke step 6p (both apps served,
-the list refused without auth and for a key without a pass, given to the participant), and in a
+Checks: `npm test` (the participants endpoint, the event formats), and in a
 browser `infra/scripts/village-check.mjs` with two participants: directory opt-in and search, an
-offer with a photo, paying it through the wallet, the payment shown to buyer and seller. Photos: tests in `test/photos.test.js`, smoke step 6q, and
+offer with a photo, paying it through the wallet, the payment shown to buyer and seller. Photos: tests in `test/photos.test.js` and
 `infra/scripts/photos-check.mjs` with two participants: upload with alt text, share, feed and
 hashtag, like, comment, a tip through the wallet, the photographer sees all three, delete.
-Programme: `test/programme.test.js`, smoke step 6t, and `infra/scripts/programme-check.mjs` at
+Programme: `test/programme.test.js` and `infra/scripts/programme-check.mjs` at
 390 px: the day list without sideways scrolling, "Going", a comment, the .ics link, "Your
 sessions", a photo shared from the session and shown there, a second participant seeing it, and
 a session announced, seen by the second participant (also in the calendar app), edited and

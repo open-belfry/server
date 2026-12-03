@@ -12,7 +12,7 @@ from coincurve import PrivateKey
 from belfry_onboarding import core, steward
 from belfry_onboarding.blossom import event_id
 
-from .conftest import TEST_SIGNER, seed_paid_invoice
+from .conftest import TEST_SIGNER, seed_member
 
 BASE = "https://pass.belfry.test"
 URL = BASE + "/api/invites"
@@ -37,9 +37,9 @@ def nip98(key: PrivateKey, url: str, method: str = "GET", body: bytes = b"", **o
 def holder(services, odoo, authentik=None, steward_group=False) -> tuple[PrivateKey, int]:
     """An active pass with a Keycast key; with ``steward_group`` its holder is a steward."""
     services.settings.public_url = BASE
-    ids = seed_paid_invoice(odoo, tier="week")
-    assert core.activate_pass(services, ids["invoice"]) == "activated"
-    p = next(p for p in odoo.tables["belfry.pass"].values() if p["invoice_id"] == ids["invoice"])
+    ids = seed_member(odoo)
+    assert core.activate_free_pass(services, ids["pass"]) == "activated"
+    p = odoo.get("belfry.pass", ids["pass"])
     key = PrivateKey()
     p["keycast_pubkey"] = key.public_key_xonly.format().hex()
     if steward_group and TEST_SIGNER == "belfry":  # no Authentik: the flag in the register
@@ -62,6 +62,13 @@ def get(client, key, path):
     return client.get(path, headers={"Authorization": nip98(key, BASE + path)})
 
 
+def invite_mails() -> list[str]:
+    """To whom the register mailed an invite."""
+    from belfry_onboarding import mailer
+
+    return [m["To"] for m in mailer.SENT if "invites you" in m["Subject"]]
+
+
 def test_holder_invites_by_mail_and_sees_the_npub(services, odoo, client):
     key, partner = holder(services, odoo)
     r = post(client, key, "/api/invites", {"email": "carol@example.org", "name": "Carol"})
@@ -69,14 +76,14 @@ def test_holder_invites_by_mail_and_sees_the_npub(services, odoo, client):
     invite = r.json()
     assert invite["state"] == "open" and invite["email"] == "carol@example.org"
     assert invite["npub"] is False
-    assert odoo.mailed_invites == [invite["id"]]
+    assert invite_mails() == ["carol@example.org"]
     stored = odoo.tables["belfry.invite"][invite["id"]]
     assert stored["inviter_partner_id"] == partner  # counts against the limit
 
     # asking again for the same address returns the same invite, nothing is mailed twice
     again = post(client, key, "/api/invites", {"email": "Carol@example.org"})
     assert again.status_code == 201 and again.json()["id"] == invite["id"]
-    assert odoo.mailed_invites == [invite["id"]]
+    assert invite_mails() == ["carol@example.org"]
 
     # Carol pays: the invite shows her pass and npub
     carol = odoo.add(
@@ -117,9 +124,11 @@ def test_holder_invite_as_a_link(services, odoo, client):
     assert r.status_code == 201, r.text
     invite = r.json()
     assert (
-        invite["state"] == "open" and invite["email"] == "" and "/belfry/invite/" in invite["url"]
+        invite["state"] == "open"
+        and invite["email"] == ""
+        and invite["url"].startswith(BASE + "/invite/")
     )
-    assert odoo.mailed_invites == []  # nothing mailed: the holder passes the link on
+    assert invite_mails() == []  # nothing mailed: the holder passes the link on
     assert odoo.tables["belfry.invite"][invite["id"]]["inviter_partner_id"] == partner
     second = post(client, key, "/api/invites", {"email": ""})
     assert second.status_code == 201 and second.json()["id"] != invite["id"]
@@ -163,7 +172,7 @@ def test_add_steward_gives_a_free_pass_once(services, odoo, authentik):
     first = steward.add_steward(services, "sam@belfry.test", "Steward Sam")
     assert first["pass"]["result"] == "activated"
     p = odoo.tables["belfry.pass"][first["pass"]["pass_id"]]
-    assert p["state"] == "active" and p["steward_pass"] is True and p["tier"] == "full"
+    assert p["state"] == "active" and p["steward_pass"] is True and p["tier"] == "member"
     again = steward.add_steward(services, "sam@belfry.test")
     assert again["pass"] == {"pass_id": p["id"], "result": "already_active", "state": "active"}
     backfill = steward.steward_passes(services)

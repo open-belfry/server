@@ -617,7 +617,6 @@ def test_the_channels_pages_are_never_believed_after_a_failed_read(world, monkey
     rsvc = world[0]
     relay = Relay()
     monkeypatch.setattr(followers, "_relay", lambda svc: (relay, None))
-    monkeypatch.setattr(sales, "own", lambda svc: True)
     monkeypatch.setattr(sales, "settings", lambda svc, *a: {"requests_channel": "requests"})
     webthreads._cache.update(at=0.0, sites={}, ok=True)
     try:

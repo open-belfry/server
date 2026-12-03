@@ -232,7 +232,7 @@ def authorize(
         log.info("blossom: %s refused for %s, no active pass", method, pubkey)
         raise BlossomAuthError(403, "no active pass for this key", "no_pass")
     partner, kind = who
-    if kind != "member" and method == "PUT" and hasattr(svc.odoo, "params_under"):
+    if kind != "member" and method == "PUT":
         shas = [
             t[1]
             for t in event.get("tags") or []

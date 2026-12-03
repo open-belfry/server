@@ -1,4 +1,4 @@
-"""The belfry's own invite page, for a belfry without Odoo (REGISTER=belfry): membership is free,
+"""The belfry's own invite page: membership is free,
 so accepting an invite is a name, an e-mail address and a click in the mail that proves it.
 
 - ``GET  /invite/<token>``: the form (who invites, name, e-mail; the address an invite was mailed
@@ -8,8 +8,7 @@ so accepting an invite is a name, an e-mail address and a click in the mail that
 - ``GET  /invite/<token>/confirm/<secret>``: the address is theirs: the membership opens
   (core.activate_free_pass: accounts, key, sign-in link) and the page offers to sign in.
 
-Messages after a post ride in the signed flash cookie (flash.py), never in the URL. With Odoo the
-invite links point at Odoo's own checkout page instead, and these routes answer 404."""
+Messages after a post ride in the signed flash cookie (flash.py), never in the URL."""
 
 from __future__ import annotations
 
@@ -30,12 +29,6 @@ from .core import Services
 log = logging.getLogger(__name__)
 E = html.escape
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-
-
-def own(svc: Services) -> bool:
-    from .register import Register
-
-    return isinstance(svc.odoo, Register)
 
 
 INVITE_STYLE = """<style>
@@ -72,8 +65,6 @@ def register(app: FastAPI) -> None:
     @app.get("/invite/{token}", response_class=HTMLResponse)
     async def invite_page(request: Request, token: str):
         services = svc(request)
-        if not own(services):
-            return Response(status_code=404)
         # an agent reads the same invite as Markdown: /invite/<token>.md or Accept: text/markdown
         as_md = token.endswith(".md") or "text/markdown" in request.headers.get("accept", "")
         token = token.removesuffix(".md")
@@ -156,8 +147,6 @@ def register(app: FastAPI) -> None:
         request: Request, token: str, name: str = Form(""), email: str = Form("")
     ):
         services = svc(request)
-        if not own(services):
-            return Response(status_code=404)
         back = f"/invite/{token}"
         email, name = email.strip(), name.strip()
         if not EMAIL.match(email) or len(email) > 254:
@@ -194,8 +183,6 @@ def register(app: FastAPI) -> None:
     @app.get("/invite/{token}/confirm/{secret}", response_class=HTMLResponse)
     async def invite_confirm(request: Request, token: str, secret: str):
         services = svc(request)
-        if not own(services):
-            return Response(status_code=404)
         reg = services.odoo
         inv = await run_in_threadpool(reg.invite_by_token, token)
         if inv is None or not inv.get("pass_id"):

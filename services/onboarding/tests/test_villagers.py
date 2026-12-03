@@ -437,15 +437,6 @@ def test_a_ticket_makes_a_guest_a_villager(vsite):
         assert not villagers.is_villager(rsvc, villagers.caller(rsvc, pk(PrivateKey())))
 
 
-def test_needs_the_own_register(vsite, monkeypatch):
-    rsvc, *_ = vsite
-    monkeypatch.setattr(sitesessions, "own", lambda svc: False)
-    with TestClient(create_app(rsvc)) as c:
-        for path in ("/api/v1/villagers", "/api/v1/villagers/kim"):
-            r = c.get(path, headers=H)
-            assert r.status_code == 409 and r.json()["error"] == "unsupported"
-
-
 # ── the list ────────────────────────────────────────────────────────────────────────────────
 def test_the_list_has_the_public_and_listed_profiles(vsite, monkeypatch):
     rsvc, w, ada, keycast = vsite

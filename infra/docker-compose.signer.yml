@@ -2,12 +2,12 @@
 # The belfry command adds this file when SIGNER=belfry in .env (docs/own-signer.md); by hand:
 #
 #   docker compose -f infra/docker-compose.yml [-f infra/docker-compose.prod.yml] \
-#     [-f infra/docker-compose.noodoo.yml] -f infra/docker-compose.signer.yml \
-#     [-f infra/docker-compose.signer-prod.yml] --profile app up -d
+#     -f infra/docker-compose.signer.yml [-f infra/docker-compose.signer-prod.yml] \
+#     --profile app up -d
 #
-# (after docker-compose.noodoo.yml when both are used: this file takes Keycast and Authentik out
-# of the lists that one writes; docker-compose.signer-prod.yml does the same for the proxy of
-# docker-compose.prod.yml and tells it SIGNER=belfry.)
+# (this file takes Keycast and Authentik out of the onboarding service's depends_on;
+# docker-compose.signer-prod.yml does the same for the proxy of docker-compose.prod.yml and tells
+# it SIGNER=belfry.)
 #
 # What changes:
 #   - `signer` holds the members' keys and answers NIP-46 on the bunker relay, which keeps its
@@ -15,7 +15,7 @@
 #     and every stored bunker URL name it.
 #   - keycast, keycast-migrate, authentik-server, authentik-worker and redis are not started
 #     (profile "keycast": only `--profile keycast` brings them back, e.g. to read their data).
-#     Postgres stays: the groups relay's database is there (and Odoo's, with Odoo). On a new
+#     Postgres stays: the groups relay's database is there. On a new
 #     volume it still makes the empty roles and databases `authentik` and `keycast`; nothing
 #     opens them.
 #   - the onboarding service runs with SIGNER=belfry: admins live in its register, people sign in

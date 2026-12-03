@@ -516,12 +516,6 @@ def test_who_may_connect_an_app(apps):
     assert w.svc.odoo.remote_list() == []
 
 
-def test_without_the_own_register_there_are_no_remote_apps(client, services):
-    services.settings.console_url = "https://belfry.belfry.test"
-    r = call(client, PrivateKey(), "/remote-apps", method="GET")
-    assert (r.status_code, r.json()["error"]) == (409, "unsupported")
-
-
 def test_preview_says_what_the_app_is_and_asks(apps):
     w = apps
     with TestClient(create_app(w.svc)) as c:

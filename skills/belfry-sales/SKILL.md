@@ -12,8 +12,10 @@ an agent building the website's checkout, or helping an admin.
 
 - API: `https://belfry.<domain>/api/v1/…` (CORS open to `https://<domain>`).
 - Admin settings: `https://belfry.<domain>/sales` (admins only: bank, products, codes, offers,
-  orders) and `https://belfry.<domain>/plugins` (the Stripe and Odoo connections, each with a
-  Production and a Test section, and the e-mail provider). Secrets are typed there, never in chat.
+  orders) and `https://belfry.<domain>/plugins` (the Stripe, Mollie and Odoo connections, each
+  with a Production and a Test section, and the e-mail provider). With a Mollie key set, online
+  payments go through Mollie (card, Bancontact, iDEAL…) instead of Stripe; the API stays the
+  same (`pay: "card"`, `card_url`). Secrets are typed there, never in chat.
 - Trying it out: add a **Tester** (Members → +, Tester; a new person). Whatever a tester's address
   buys goes through the Test sections (Stripe test mode, a test Odoo database): test cards, no
   real money, no place taken. Order answers carry `"test": true`; show a banner then.
@@ -58,6 +60,29 @@ Errors are `{"error", "message"}`: `unknown_product`, `not_on_sale`, `sold_out`,
 Belfry's own page of the order; the PDF comes by mail. Show the message, keep the form filled in.
 
 Never tell a buyer whether an address is already a member: Belfry doesn't either.
+
+## Event tickets (how Open Source Village sells its passes)
+
+A ticket of an event with a price is sold through the same checkout (`docs/sales.md` §10). Open
+Source Village 2027 sells only this way: `GET /products` is empty there, the 2-week pass is the
+ticket of the umbrella event, a day pass the ticket of a day's event.
+
+- **What is on sale** (no auth): `GET /events?visibility=public` (or `GET /events/<link>`) →
+  each event's `tickets` with `d`, `title`, `price {amount, vat, vat_included, until}`,
+  `prices`, `left`, `closed`, `on_sale`, `requires`. Skip tickets that are `closed`, not
+  `on_sale`, or have `requires` (those are taken, not bought: below).
+- **Order**: `POST /checkout` with `"ticket": "<d>"` instead of `"product"`; everything else as
+  above. Once paid, the buyer holds the ticket: Belfry admits them to the event's group (a 9000
+  with a `ticket` tag). A buyer with no account becomes a guest of that event only.
+- **Tickets that need another one**: a ticket with `["requires", <event>, <ticket>?]` (e.g. the
+  free Day RSVP that needs the 2-week pass) is taken with `POST /events/<d>/join {"ticket"}`,
+  signed as the holder's account. `GET /events/<link>` signed by them shows `eligible`.
+- **Extra errors**: `unknown_ticket`, `event_over`, `free` (take it with `/join`),
+  `needs_application`, `members_only`, `already`, `requires`, `tickets_off`.
+- **The switch**: admins turn on "Sell event tickets through the checkout" on `/sales`; off, the
+  checkout answers 409 `tickets_off` (testers' orders still go through).
+- **Who else admits people**: the event's hosts, by hand (`/decide`), without a payment. See
+  `docs/checkin.md` §1.
 
 ## In kind (public requests)
 

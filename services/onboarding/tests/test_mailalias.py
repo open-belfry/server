@@ -279,15 +279,6 @@ def test_a_half_written_record_names_nobody(al):
     assert mail.channel_id(al, "old") is None
 
 
-def test_with_odoo_as_the_register_it_is_not_there(services, monkeypatch):
-    assert code_of(lambda: mailalias.api(services, ROOT, {"channel": CONTACT})) == (
-        409,
-        "unsupported",
-    )
-    assert mailalias.custom(services, CONTACT) == ""
-    assert mailalias.channel_of(services, "hello") is None
-
-
 def test_the_api_over_http(al, monkeypatch):
     key = PrivateKey()
     pub = key.public_key.format()[1:].hex()

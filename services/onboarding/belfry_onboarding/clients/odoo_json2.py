@@ -1,5 +1,5 @@
 """Odoo's JSON-2 API (``POST /json/2/<model>/<method>``, Odoo 19 and Odoo Online), for the Odoo
-of the organisation that invoices the tickets (accounting.py).
+of the organisation that invoices the tickets (salesodoo.py).
 
 Named arguments only: ``ids`` and ``context`` for the records, the method's own parameters by
 name. Authentication: a user's API key as a bearer token, the database in ``X-Odoo-Database``.

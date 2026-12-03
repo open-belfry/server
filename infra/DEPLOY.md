@@ -14,8 +14,8 @@ curl -fsSL https://belfry.sh/install.sh | sudo bash
 ```
 
 It asks for the domain, an e-mail (Let's Encrypt notices, the first steward), the community's
-name, a Resend API key for the mails, optionally Stripe keys, another organisation's Odoo for
-the accounting, and the stewards' age recipients for the custody seed. It checks the server and
+name, a Resend API key for the mails, optionally the organisation's own Odoo for the
+accounting, and the stewards' age recipients for the custody seed. It checks the server and
 the DNS before changing anything. Then it installs Docker, nginx and ufw (SSH, 80 and 443 in),
 creates the user `belfry`, clones this repository into `/opt/belfry`, runs `gen-secrets.sh` and
 `prod-env.sh`, writes the settings and secrets, starts the stack with bootstrap and the apps,
@@ -31,14 +31,13 @@ BELFRY_EMAIL=ops@example.org
 BELFRY_NAME="Example Commons"
 BELFRY_RESEND_API_KEY=re_…
 BELFRY_MAIL_FROM=belfry@example.org
-BELFRY_STRIPE_PUBLISHABLE_KEY=pk_test_…
-BELFRY_STRIPE_SECRET_KEY=sk_test_…
 EOF
 curl -fsSL https://belfry.sh/install.sh | bash -s -- --config /root/belfry.env --yes
 ```
 
 Every setting is listed at the top of `install.sh` and in `belfry help`. Later changes use the
-same names: `belfry config <file>` writes them and applies them (bootstrap again).
+same names: `belfry config <file>` writes them and applies them (bootstrap again). Online
+payments (Stripe, Mollie) are set in the console afterwards: Plugins › Stripe / Mollie.
 
 **nginx in front of Caddy.** With install.sh, nginx owns ports 80 and 443 on the host, so other
 sites can live on the same server. It does not decrypt Belfry's traffic: it routes by name
@@ -76,8 +75,7 @@ The rest of this page is the same installation by hand, and what each part does.
 
 - A VM with Docker and Compose v2, 4 vCPU and 8 GB RAM, ports 80 and 443 open. amd64: the relay
   image has no ARM build.
-- A domain. Every service gets a subdomain: `shop.` (Odoo; `ODOO_HOST_PREFIX` changes the
-  name), `login.`, `apps.`, `pass.`, `relay.`, `bunker.`, `blossom.`, `mint.`, `issuer.`,
+- A domain. Every service gets a subdomain: `login.`, `apps.`, `pass.`, `relay.`, `bunker.`, `blossom.`, `mint.`, `issuer.`,
   `verifier.`, `chat.`, `calendar.`, `wallet.`, `vote.`, `people.`, `market.`, `photos.`, `programme.`, `git.`, plus the
   domain itself (NIP-05 names are `<member>@<domain>`). A wildcard record covers them all: A and
   AAAA for `<domain>` and `*.<domain>`. The participant apps also have short names on the domain
@@ -87,7 +85,7 @@ The rest of this page is the same installation by hand, and what each part does.
 - An SMTP relay for the mails (sign-in links, activation mails) and a sender address whose domain
   allows that relay in its SPF record (better also DKIM). Otherwise the relay accepts the mails and
   recipients silently drop them.
-- Keys for a payment provider: Stripe, Mollie or both (Odoo's own providers).
+- For paid passes, a Stripe or Mollie account (keys go in the console, Plugins › Stripe / Mollie).
 - For the admin network: a ZeroTier account (free tier is enough).
 - For the custody seed and the backups: two YubiKeys, or software keys while testing.
 
@@ -110,7 +108,7 @@ ovhcloud domain-zone refresh example.net
 
 ```bash
 git clone <this repo> belfry && cd belfry
-infra/scripts/gen-secrets.sh                                   # .env, secrets/, keys, Odoo config
+infra/scripts/gen-secrets.sh                                   # .env, secrets/, keys
 infra/scripts/prod-env.sh belfry.example ops@belfry.example     # public URLs and hostnames in .env
 # the issuer and verifier certificates must carry the public hostnames; regenerate them
 # (only before the first pass is issued: existing passes are signed with the old key)
@@ -127,52 +125,21 @@ from your machine:
 C="docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml"
 $C up -d                                  # builds the signer on the first run (about 15 minutes)
 infra/scripts/custody-seed.sh unlock …    # from a steward's laptop, see "Custody seed"
-ODOO_URL=https://shop.belfry.example AK_URL=https://login.belfry.example KC_URL=https://apps.belfry.example \
-  infra/scripts/bootstrap.sh
+AK_URL=https://login.belfry.example KC_URL=https://apps.belfry.example infra/scripts/bootstrap.sh
 $C --profile app up -d --build            # onboarding service and apps
 ```
 
 Before bootstrap, `ADMIN_NETS` in `infra/.env` must list the VM's own public addresses:
-bootstrap logs in to Odoo over `/jsonrpc`, which the proxy answers only on the admin network
+bootstrap reaches admin pages through the proxy, which answers them only on the admin network
 (403 otherwise). Without ZeroTier yet, take the line `infra/scripts/zerotier.sh status` would
 print minus the ZeroTier subnet: `127.0.0.1/8 172.16.0.0/12 <ipv4>/32 <ipv6>/128`.
 
 On a server, bootstrap reaches the services through their public hostnames and runs the calls
 the proxy blocks with `docker compose exec` inside the containers.
 
-Stripe: put the publishable key into `infra/.env` (`STRIPE_PUBLISHABLE_KEY=pk_test_…`) and the
-secret key onto the server with `infra/scripts/put-secret.sh <ssh target> stripe_secret_key`, then
-run bootstrap again. It configures Odoo's Stripe provider (test keys: test mode, live keys:
-enabled), has Odoo create its own webhook, creates Belfry's dispute webhook
-(`https://pass.<domain>/hooks/stripe`, `charge.dispute.created` and `.closed`) and writes its
-signing secret into `infra/secrets/stripe_webhook_secret`; restart the onboarding service after that.
-A restricted key (`rk_test_…`, `rk_live_…`) works in place of the secret key when it has write
-access to PaymentIntents, SetupIntents, PaymentMethods, Customers, Refunds and Webhook Endpoints
-(plus Apple Pay domains for Apple Pay): the calls Odoo 19's `payment_stripe` and bootstrap make.
-A missing permission shows only when a payment or refund fails, so try a small live payment and
-refund it.
-Mollie (Netherlands; cards, iDEAL, Bancontact and more), next to Stripe or instead of it: put the
-API key onto the server with `infra/scripts/put-secret.sh <ssh target> mollie_api_key` (`test_…`:
-test mode, `live_…`: enabled) and run bootstrap again. It configures Odoo's Mollie provider with the
-payment methods in `MOLLIE_METHODS` (default `card,ideal,bancontact`; enable the same ones in the
-Mollie dashboard). There is no webhook to register: Odoo names `https://<odoo host>/payment/mollie/webhook`
-in every payment, and Mollie calls it for the payment, its refunds and its chargebacks. A refund
-(from the invoice in Odoo or in Mollie's dashboard) revokes the pass once Mollie processes it; an
-open chargeback revokes it, a reversed one gives it back (`belfry_pass` adds this to Odoo's Mollie
-module). Without any keys, stewards mark payments by hand. Then add the first steward (see "Stewards"), set
-up the admin network and the backups.
-
-### The smoke test on the server
-
-```bash
-export ODOO_URL=https://shop.belfry.example AK_URL=https://login.belfry.example \
-  KC_URL=https://apps.belfry.example ONB_URL=https://pass.belfry.example \
-  BLOSSOM_URL=https://blossom.belfry.example WALLET_MAP="" BUNKER_MAP="" ONB_ADMIN_EXEC=1
-infra/scripts/smoke.sh
-```
-
-It creates a test participant with a fake address, so the activation mail itself is refused by the
-relay; that step is reported as a note. Test real mail delivery with a real address.
+Online payments: Stripe or Mollie, set in the console (Plugins › Stripe / Mollie; `../docs/sales.md`).
+Without them, stewards mark payments by hand. Then add the first steward (see "Stewards"), set up
+the admin network and the backups.
 
 ### Checks after the first start
 
@@ -181,8 +148,15 @@ relay; that step is reported as a note. Test real mail delivery with a real addr
   `https://pass.<domain>/vct/village-pass/v1` the type metadata.
 - `https://login.<domain>/application/o/keycast/.well-known/openid-configuration` exists.
 - `https://<domain>/.well-known/nostr.json?name=<member>` after the first activation.
-- A test purchase in Stripe test mode: the activation mail arrives with its links, the claim page
-  issues to a wallet, the door accepts the pass, the pass signs in.
+- A test purchase in Stripe test mode: the receipt arrives, the ticket shows in the chat, the door
+  accepts it.
+
+`belfry smoke` runs the end-to-end test (`scripts/smoke.sh`, `README.md` "Checks") over HTTPS. Run
+it only after the first admin has claimed `/setup`: its test person makes the belfry one with
+people, and an unclaimed setup page then stays closed (`belfry smoke` refuses before that). There
+is no Mailpit on a server, so it makes the confirmation link and the bunker inside the onboarding
+container and skips the e-mail code sign-in: the mails themselves (receipt, code) are checked with
+the test purchase above.
 
 Day-to-day operation, scheduled jobs and incidents: `../docs/runbook.md`.
 
@@ -196,8 +170,7 @@ $C --profile app build <services> && $C --profile app up -d <services>
 
 - Run bootstrap again when public URLs, SMTP settings, Authentik blueprints or the signer's
   policy changed.
-- After restarting `keycast`, wait until it reports healthy before running the smoke test; it
-  takes over a minute to start.
+- After restarting `keycast`, wait until it reports healthy; it takes over a minute to start.
 - After a change to `proxy/Caddyfile` (the directory is mounted into the proxy), reload it:
   `$C exec -T proxy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile`, or
   `$C restart proxy`. `$C up -d proxy` alone does nothing when only the Caddyfile changed.
@@ -212,14 +185,14 @@ Secrets used to be variables in `infra/.env`; now each is a file in `infra/secre
 ```bash
 cp -p infra/.env ~/env.before-secrets       # a copy with the old values, deleted at the end
 infra/scripts/gen-secrets.sh                # moves every secret from .env into infra/secrets/
-grep -cE '^(POSTGRES_PASSWORD|ODOO_API_KEY|HOOK_TOKEN)=' infra/.env   # 0
+grep -cE '^(POSTGRES_PASSWORD|HOOK_TOKEN)=' infra/.env   # 0
 $C --profile app build onboarding village vote
 $C --profile app up -d                      # recreates the containers with the secret files
-ODOO_URL=… AK_URL=… KC_URL=… infra/scripts/bootstrap.sh   # as in "First installation"
+AK_URL=… KC_URL=… infra/scripts/bootstrap.sh   # as in "First installation"
 $C --profile app restart onboarding
 ```
 
-Then run the smoke test, and `shred -u ~/env.before-secrets` once it passes. The values do not
+Then check the belfry ("Checks after the first start"), and `shred -u ~/env.before-secrets` once it works. The values do not
 change, so sessions, tokens and passwords stay valid. The custody seed stays unlocked (only the
 signer is recreated, and it reads the seed from `/run/belfry`).
 
@@ -318,7 +291,7 @@ their address (`skills/belfry-app`, `sessions.py`): a DM from the app's session 
 e-mail, and a `bunker://` connection back.
 
 Settings that would otherwise need SSH and `belfry config`: mail (Resend), the community's name,
-theme, homepage and `/git`, Stripe and Mollie keys, accounting. Once there is an admin, admins
+theme, homepage and `/git`, accounting (online payments: the console's Plugins). Once there is an admin, admins
 sign in; `belfry setup-code "Name"` makes a **setup code** for someone else (valid 24 hours; the
 changelog names that person for what they change). Secrets are write-only: the page shows whether each one is set, never its value.
 
@@ -345,14 +318,13 @@ whether what it shows is the signed state. It answers on the apex as well as on 
 
 ## Admin network (ZeroTier)
 
-The admin pages answer only over a private ZeroTier network: Odoo's back office and login
-(`/odoo`, `/web`, `/web/login`, the database manager, XML/JSON-RPC), Authentik's admin interface
+The admin pages answer only over a private ZeroTier network: Authentik's admin interface
 and the password login, the steward pages (`pass.<domain>/steward`) and the signer's admin pages.
 From anywhere else they answer 403. Participants' pages are not affected.
 
 The proxy compares each connection's address with `ADMIN_NETS`: the ZeroTier subnet, the VM's
 own public IPv4 and IPv6 addresses and Docker's ranges. The VM's own addresses are needed because
-bootstrap and the smoke test on the VM reach the proxy through the public hostnames.
+bootstrap on the VM reaches the proxy through the public hostnames.
 
 1. In ZeroTier Central (https://my.zerotier.com) create a network with access control
    **private** and an IPv4 auto-assign pool, for example `10.147.17.0/24`. Note the network id.
@@ -371,7 +343,7 @@ bootstrap and the smoke test on the VM reach the proxy through the public hostna
    ZeroTier app. The devices then reach every Belfry hostname over ZeroTier, with the same TLS
    certificates (same names). If the network's DNS setting is not available, set the VM's
    ZeroTier address as custom DNS in the device's ZeroTier app, or on a laptop map the names in
-   the hosts file (`10.147.17.10 shop.<domain> login.<domain> pass.<domain> apps.<domain>`).
+   the hosts file (`10.147.17.10 login.<domain> pass.<domain> apps.<domain>`).
    On Android, "Private DNS" with a fixed hostname and Chrome's "Use secure DNS" with another
    provider bypass ZeroTier's DNS: set them to Automatic/Off and "your current provider".
 7. Check from outside the network: `https://pass.<domain>/steward` answers 403; from inside it
@@ -381,30 +353,13 @@ Stewards who work at the door from a phone need ZeroTier on that phone. Opening 
 VM's firewall allows direct ZeroTier connections; without it traffic goes through ZeroTier's
 relays, which is slower but works.
 
-## Accounting at the ticket seller (another organisation's Odoo)
+## Accounting at the ticket seller (the organisation's own Odoo)
 
-When another organisation sells the tickets and keeps the books (for Open Source Village: XL
-Collective, on Odoo Online), Belfry's Odoo keeps the order, the payment link and the pass, and its
-invoice stays internal. The onboarding service books every paid ticket in the seller's Odoo over
-its JSON-2 API (`services/onboarding/belfry_onboarding/accounting.py`). With
-`ACCOUNTING_ISSUER` set, Belfry's internal invoices go to their own sales journal "Ticket orders"
-(code `ORD`, created by the module on the first order), so the payment page, Stripe and the
-receipts show an order number (`ORD/2026/00012`), not a second invoice number; orders placed
-before keep their `INV/` number.
-
-
-1. a customer invoice: the buyer (found by e-mail, or created), the same lines and VAT, and
-   `ref` = `ACCOUNTING_REF_PREFIX` + Belfry's invoice number;
-2. posted only if its total equals Belfry's (otherwise left as a draft for the accountant);
-3. the payment in `ACCOUNTING_JOURNAL` (Stripe), or `ACCOUNTING_MANUAL_JOURNAL` for payments a
-   steward marked by hand (empty: left open);
-4. sent to the buyer by the seller's Odoo (`ACCOUNTING_SEND`, default on). The activation mail
-   then says "Your invoice comes from <ACCOUNTING_ISSUER> in a separate e-mail".
-
-A full refund becomes a credit note with its refund payment. Partial refunds, chargebacks and
-Stripe disputes are not booked: the pass shows "Needs the accountant". Free tickets (steward
-passes) are not booked. The result is on the pass (`accounting_state`, `accounting_ref`,
-`accounting_error`); the invoice-paid and refund hooks book at once, `reconcile` retries.
+When an organisation sells the passes and keeps the books in its own Odoo (for Open Source
+Village: XL Collective, on Odoo Online), Belfry keeps the order, the payment and the pass, and
+makes the invoice, the payment and any credit note in that Odoo over its JSON-2 API
+(`services/onboarding/belfry_onboarding/salesodoo.py`, `../docs/sales.md`). The console sets it on
+Plugins › Odoo; the `ACCOUNTING_*` variables below are the fallback.
 
 At the seller, once: a user for Belfry with invoicing rights (Accounting / Billing administrator
 and contact creation) and an API key (Preferences › Account Security › New API key); a product
@@ -423,21 +378,16 @@ ACCOUNTING_TAX_EXCLUDED=<tax id>
 ACCOUNTING_JOURNAL=<journal id>
 ```
 
-`docker compose exec onboarding python -m belfry_onboarding accounting-check` lists the configured
-records and the candidates (taxes, bank journals, products) to pick the ids from. Run bootstrap
-again (it tells Odoo the issuer's name for the activation mail) and restart the onboarding
-service. `accounting-book [pass id]` books one ticket by hand, or all that are missing.
+The console's Plugins › Odoo lists the candidates (taxes, bank journals, products) to pick the
+ids from. Restart the onboarding service.
 
-To try it before the seller's Odoo is connected, another Belfry can stand in:
-`infra/scripts/accounting-test-issuer.sh` on that Belfry's server creates the user, key, product
-and journal there and prints the `.env` lines (that server's `ADMIN_NETS` must list this one's
-addresses, since its proxy serves `/json/*` only to the admin network).
+To try it before the seller's Odoo is connected, use a test database on Odoo Online.
 
 ## Stewards
 
 Stewards work on `https://pass.<domain>/steward` (over the admin network): create and revoke
 invites, mark a pass paid by hand, re-send a sign-in link, revoke a pass. They sign in like
-participants. Odoo's back office is for admins and accounting. Make someone a steward (creates a
+participants. Make someone a steward (creates a
 passwordless Authentik user if needed and adds it to the group `belfry-stewards`):
 
 ```bash
@@ -448,11 +398,10 @@ $C --profile app exec -T onboarding python -m belfry_onboarding add-steward <e-m
 
 | Host | Serves | Restricted |
 | --- | --- | --- |
-| `shop.` | Odoo: invite pages, payment, invoices | back office, login, database manager, RPC: admin network only |
 | `login.` | Authentik | admin interface and password login: admin network only |
 | `apps.` | the signer: participants' account page and API | `/api/admin/*` denied; `/admin` admin network only |
 | `<domain>` | the start page (`SITE_URL`: what the village is, how to join with an invite) and the rest of the onboarding site with the same rules as `pass.`; `/.well-known/nostr.json` (NIP-05) from the signer | as `pass.` |
-| `pass.` | onboarding service (its `/` forwards to the start page): claim, tokens, the pass on the phone and invites for friends (`/me`, `/check`), feedback, door, pass sign-in bridge, status list, type metadata, Stripe webhook, brand files | `/admin/*`, `/hooks/odoo/*` and the API docs denied; `/steward` admin network only |
+| `pass.` | onboarding service (its `/` forwards to the start page): claim, tokens, the pass on the phone and invites for friends (`/me`, `/check`), feedback, door, pass sign-in bridge, status list, type metadata, brand files | `/admin/*`, the internal hooks and the API docs denied; `/steward` admin network only |
 | `relay.` | the community relay | |
 | `bunker.` | the signer's NIP-46 relay (`BUNKER_PUBLIC_RELAYS=wss://bunker.<domain>` goes into bunker URLs) | |
 | `blossom.` | file server, through its gate | uploads need a participant's signature |
@@ -473,8 +422,8 @@ Protections on top:
   `RATE_LIMIT_EXEMPT` in `.env` (space-separated CIDRs; unset, nobody is exempt). Mail flooding is
   limited per account in Authentik, not by address.
 - **Content-Security-Policy** on every browser app: scripts only from the app itself, connections
-  only to Belfry's hosts (the chat may reach any relay), no framing. Odoo and Authentik ship
-  inline code and get none. Blossom's files are served sandboxed.
+  only to Belfry's hosts (the chat may reach any relay), no framing. Authentik ships
+  inline code and gets none. Blossom's files are served sandboxed.
 - **Containers** run without root (most as user 10001; Postgres as its own user; the signer as
   the deploying user, `HOST_UID`, who owns `master.key` and the custody seed), with
   `no-new-privileges`, a process limit, and without capabilities where they start unprivileged;
@@ -483,13 +432,13 @@ Protections on top:
 - **Secrets** are files in `infra/secrets/` (mode 640, group 10001), mounted into each container
   that needs them and into no other; none is an environment variable of a container, so
   `docker inspect` shows none (`README.md`, "Secrets").
-- **Images** from registries are pinned by digest to the builds the smoke test ran against.
+- **Images** from registries are pinned by digest.
 - **Networks**: Postgres and Redis are on the internal network `data` with their clients only;
   the static apps only on `edge` with the proxy. `edge` has IPv6, so the proxy sees IPv6 visitors'
   real addresses.
 - **No mail catcher**: Mailpit only runs locally (Compose profile `dev` in production).
 
-Odoo's webhooks to the onboarding service and Authentik's token and userinfo calls to the bridge
+Keycast's webhooks to the onboarding service and Authentik's token and userinfo calls to the bridge
 stay inside the Compose network, so the proxy can deny those paths publicly.
 
 **Signer and Authentik behind the proxy.** The overlay unsets `OIDC_BACKCHANNEL_URL` for the
@@ -500,7 +449,8 @@ caller, which the signer rejects.
 ## Custody seed (recoverable participant keys)
 
 Participants' Nostr keys are derived from one secret, the custody seed, and the participant's
-Odoo id (`keycast/README.md`). With the seed and Odoo, every managed key can be recreated. The
+id in the register (`keycast/README.md`). With the seed and the register, every managed key can
+be recreated. The
 seed is encrypted to the stewards' YubiKeys (either one decrypts it) and on the VM it only lives
 in memory (`/run/belfry`, `CUSTODY_SEED_DIR=/run/belfry`, set by `prod-env.sh`). Needs `age` and
 `age-plugin-yubikey` on the steward's laptop.
@@ -534,8 +484,8 @@ seed (`init`) would instead leave everyone activated before with a key that cann
 ## Backups
 
 `scripts/backup.sh` writes one encrypted file per night and sends it off the VM. It holds every
-Postgres database (`pg_dumpall`), the data volumes that cannot be rebuilt from Odoo (Odoo's file
-store, mint, polls, Blossom, the community relay, Authentik's media; the SQLite and LMDB ones are
+Postgres database (`pg_dumpall`), the data volumes that cannot be rebuilt (the register, the
+signer, mint, polls, Blossom, the community relay, Authentik's media; the SQLite and LMDB ones are
 paused for the few seconds of the copy), the secret files (`.env`, `keycast/master.key`,
 `issuer/keys/`, the rendered configs, `secrets/` without the custody seed) and the deployed code.
 The VM only holds the public half of the backup key: it can write backups but not read them. The
@@ -570,7 +520,7 @@ and Authentik users may not.
 **Restore on a new VM**: provision and clone as above (or `tar -xpzf restored/code.tar.gz` for
 the exact deployed code), copy `restored/` there, run `infra/scripts/backup.sh restore restored`
 (it refuses when the volumes already exist), then build the images, start them, unlock the
-custody seed, run bootstrap and the smoke test.
+custody seed, run bootstrap and check it ("Checks after the first start").
 
 **Rotating the issuer key**: keep the old certificate in the accepted list of the door and the
 bridge until the last pass signed with it has expired (`issuer/README.md`); old keys stay in the
@@ -612,7 +562,7 @@ they need `<admin>@<host>` and `sudo -u belfry`, which these scripts do not do y
 
 ## Known limits
 
-- Real EUDI wallets: the smoke test uses a scripted wallet. Wallets that still speak an older
+- Real EUDI wallets: Wallets that still speak an older
   draft of OpenID4VCI (walt.id's web wallet) go through a small compatibility layer in the
   onboarding service (`/issuer-shim/*`). The EUDI reference wallet also wants signed issuer
   metadata and a trusted issuer certificate, and Belfry's CA is not published for wallets.

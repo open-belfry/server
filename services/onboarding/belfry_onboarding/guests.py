@@ -62,7 +62,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import roles
 from .clients.odoo import OdooError
-from .core import Services, m2o_id, pass_fields
+from .core import Services, m2o_id
 
 log = logging.getLogger(__name__)
 
@@ -279,14 +279,12 @@ def register(app: FastAPI) -> None:
 def make_channel_invite(s: Services, pubkey: str, who: dict[str, Any], data: Any) -> dict[str, Any]:
     """A channel's invite link for the holder of PUBKEY (``who`` = holder_invites.holder): what
     POST /api/channel-invites answers. The console's members page makes its links here too."""
-    from . import checkin, followers, invite, mail
+    from . import checkin, followers, mail
     from .holder_invites import ApiError
 
     channel = str((data or {}).get("channel") or "") if isinstance(data, dict) else ""
     if not followers.CHANNEL.match(channel):
         raise ApiError(422, "invalid", "channel: a group id")
-    if not invite.own(s):
-        raise ApiError(409, "unsupported", "Guests need the belfry's own register.")
     rows = s.odoo.search_read(
         "belfry.pass",
         [["state", "=", "active"], ["keycast_pubkey", "=", pubkey]],
@@ -638,7 +636,6 @@ def register_agent_routes(app: FastAPI) -> None:
     async def accept_as_agent(request: Request, token: str) -> JSONResponse:
         """An agent takes a guest invite with its own key (NIP-98): ``{"name", "about"?,
         "picture"?}`` → ``{"channel", "relay", "until"}``."""
-        from . import invite
         from .holder_invites import ApiError, authenticate
 
         s = request.app.state.services
@@ -651,8 +648,6 @@ def register_agent_routes(app: FastAPI) -> None:
             accept_path(token),
             body,
         )
-        if not invite.own(s):
-            raise ApiError(409, "unsupported", "Guests need the belfry's own register.")
         try:
             data = json.loads(body or b"{}")
         except ValueError:
@@ -708,7 +703,7 @@ def register_add_route(app: FastAPI) -> None:
         (a person or an agent) becomes this one's guest too, for 30 days, without a link →
         ``{"added": true}``; ``{"already": true}`` when they are in it; ``{"member": true}``
         for a member, who needs no guest pass."""
-        from . import checkin, followers, invite, mail
+        from . import checkin, followers, mail
         from .holder_invites import ApiError, authenticate, holder
 
         s = request.app.state.services
@@ -725,8 +720,6 @@ def register_add_route(app: FastAPI) -> None:
         target = str(data.get("pubkey") or "").lower() if isinstance(data, dict) else ""
         if not followers.CHANNEL.match(channel) or not re.fullmatch(r"[0-9a-f]{64}", target):
             raise ApiError(422, "invalid", 'Send {"channel": "<id>", "pubkey": "<hex>"}.')
-        if not invite.own(s):
-            raise ApiError(409, "unsupported", "Guests need the belfry's own register.")
         rows = await run_in_threadpool(
             s.odoo.search_read,
             "belfry.pass",
@@ -878,7 +871,7 @@ def _is_agent(svc: Services, pubkey: str) -> bool:
     rows = svc.odoo.search_read(
         "belfry.pass",
         [["state", "=", "active"], ["keycast_pubkey", "=", pubkey]],
-        pass_fields(svc, "tier", "guest_agent"),
+        ["tier", "guest_agent"],
     )
     return any(r.get("tier") == "agent" or r.get("guest_agent") for r in rows)
 
@@ -1137,14 +1130,7 @@ def _member_info(svc: Services, inv: dict[str, Any]) -> dict[str, Any]:
 
 def _unnamed(svc: Services, pubkey: str) -> bool | None:
     """Whether PUBKEY is a guest in guest mode (no name yet); None: no guest pass at all."""
-    if hasattr(svc.odoo, "guest_unnamed"):
-        return svc.odoo.guest_unnamed(pubkey)
-    rows = svc.odoo.search_read(
-        "belfry.pass",
-        [["state", "=", "active"], ["keycast_pubkey", "=", pubkey], ["tier", "=", "guest"]],
-        ["id"],
-    )
-    return False if rows else None
+    return svc.odoo.guest_unnamed(pubkey)
 
 
 SESSION_KEY = re.compile(r"^[0-9a-f]{64}$")
@@ -1433,7 +1419,7 @@ def register_join_routes(app: FastAPI) -> None:
         one that will hold the session. With ``{"name"}`` they join by that name at once
         (``"reading": false``); without, they are in guest mode (``"reading": true``) until they
         join with a name and an e-mail (``/api/guest/save``)."""
-        from . import checkin, invite
+        from . import checkin
         from .holder_invites import ApiError, authenticate
 
         s = request.app.state.services
@@ -1446,8 +1432,6 @@ def register_join_routes(app: FastAPI) -> None:
             f"/api/channel-invites/{token}/join",
             body,
         )
-        if not invite.own(s):
-            raise ApiError(409, "unsupported", "Guests need the belfry's own register.")
         try:
             data = json.loads(body or b"{}")
         except ValueError:

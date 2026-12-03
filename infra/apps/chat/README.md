@@ -34,10 +34,8 @@ Participants can still paste a `bunker://` URL from the apps dashboard (`apps.<d
 messages is not kind-gated. The NIP-05 "handle" login of other clients does not apply: Keycast
 authorizes per app and needs the bunker URL's secret.
 
-**Checks.** `make smoke` step 6j fetches the app and checks the compiled-in relay URLs;
-`infra/scripts/chat-login-check.mjs` drives a headless browser through the bunker login, and with
-`-` as the bunker URL through the single sign-on: with `COOKIE_JAR` (an Authentik session,
-`SAVE_AK_JAR=<file> make smoke`) the app must sign in silently, without it the login screen must
+**Checks.** `infra/scripts/chat-login-check.mjs` drives a headless browser through the bunker login, and with
+`-` as the bunker URL through the single sign-on: with `COOKIE_JAR` (a curl cookie jar of an
+Authentik session) the app must sign in silently, without it the login screen must
 offer the button, and with `LOGOUT=1` as well the logout must end in the signed-out app with the
-Authentik session gone (see the script's header). Smoke steps 6l and 6m check the Keycast side
-with curl.
+Authentik session gone (see the script's header).

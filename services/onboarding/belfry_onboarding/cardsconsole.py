@@ -57,7 +57,6 @@ MSG = {
     "kind": "Choose group cards or topic cards.",
     "join_as": "Choose whether people join as members or as guests.",
     "nothing": "That card was not in use.",
-    "unsupported": "Printed cards need the belfry's own register.",
     "expired": "The form expired; try again.",
 }
 
@@ -262,9 +261,6 @@ def page_html(svc: Services, who: dict[str, Any], msg: str, err: str) -> str:
         f'<p class="bad">{E(err)}</p>' if err else ""
     )
     head = """<h1>Printed cards</h1><p class="lead">Print cards with a QR code and pin them up. The first person to scan a card starts it; everyone who scans it after joins or follows.</p>"""
-    if not cards.own(svc):
-        body = f'{STYLE}<div class="pc">{head}<div class="cpanel"><p>{E(MSG["unsupported"])}</p></div></div>'
-        return console.frame("Printed cards", PATH, who, body, panels=True)
     _logo, community = console.brand_mark()
     found = batches(svc)
     rows = [c for b in found for c in b["cards"]]
@@ -373,7 +369,7 @@ def register(app: FastAPI) -> None:
         if (no := refused(me)) is not None:
             return no
         key = name.removesuffix(".pdf")
-        found = await run_in_threadpool(batches, s) if cards.own(s) else []
+        found = await run_in_threadpool(batches, s)
         batch = next(
             (b for b in found if name.endswith(".pdf") and key.isdigit() and b["key"] == int(key)),
             None,
@@ -415,8 +411,6 @@ def register(app: FastAPI) -> None:
         if me is None:
             return back(request, err="expired")
         s = svc(request)
-        if not cards.own(s):
-            return back(request, err="unsupported")
         kind = str(form.get("kind") or "")
         if kind not in cards.KINDS:
             return back(request, err="kind")
@@ -441,8 +435,6 @@ def register(app: FastAPI) -> None:
         if me is None:
             return back(request, err="expired")
         s = svc(request)
-        if not cards.own(s):
-            return back(request, err="unsupported")
         cid = card_id.upper()
         done = cards.ID.fullmatch(cid) and await run_in_threadpool(s.odoo.card_reset, cid)
         if not done:

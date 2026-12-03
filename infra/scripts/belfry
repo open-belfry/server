@@ -6,7 +6,8 @@
 #                                    environment to infra/.env and infra/secrets/, then `belfry apply`
 #   belfry apply                     start or update the stack: up, bootstrap, apps, onboarding restart
 #   belfry add-steward EMAIL [NAME]  let someone use the steward pages (and give them a pass)
-#   belfry smoke                     the end-to-end test over HTTPS (creates a test participant)
+#   belfry smoke                     the end-to-end test over HTTPS (leaves a test person with a
+#                                    revoked pass; only once the first admin has claimed /setup)
 #   belfry update [REF]              fetch REF (default: the checked-out branch), rebuild, apply
 #   belfry inbox CHANNEL [on|off]    a channel's shared inbox ("E-mails from anyone"): its state,
 #                                    or turn it on/off (signed by the groups key, no client needed)
@@ -58,8 +59,6 @@
 #   BELFRY_REDIRECT_DOMAINS          other domains whose pages redirect to this belfry's (space-
 #                                    separated; empty: none; docs/domains.md)
 #   BELFRY_ALSO_DOMAINS              older names of this belfry that also answer (the same)
-#   BELFRY_REGISTER                  belfry | odoo: who is who lives in the belfry's own register
-#                                    (no Odoo) or in Odoo (the add-on: billing, shifts, CRM)
 #   BELFRY_SIGNER                    keycast | belfry: who holds the members' keys. belfry =
 #                                    Belfry's own signer, and with it no Keycast, no Authentik and
 #                                    no Redis (docs/own-signer.md). Only for a belfry without
@@ -73,12 +72,9 @@
 #   BELFRY_LETTERMINT_API_KEY        secret: mail through Lettermint, in the EU (a project's API
 #                                    token; SMTP smtp.lettermint.co:587, user lettermint)
 #   BELFRY_SMTP_HOST, _PORT, _USER, _ENCRYPTION (none|starttls|ssl), BELFRY_SMTP_PASSWORD (secret)
-#   BELFRY_STRIPE_PUBLISHABLE_KEY    pk_test_… / pk_live_…
-#   BELFRY_STRIPE_SECRET_KEY         secret: sk_… or a restricted rk_…
-#   BELFRY_MOLLIE_API_KEY            secret: test_… / live_…
+#   (online payments, Stripe or Mollie: in the console, Plugins › Stripe / Mollie)
 #   BELFRY_ACCOUNTING_ODOO_URL, _DB, _ISSUER, BELFRY_ACCOUNTING_ODOO_API_KEY (secret): book paid
-#                                    passes in another organisation's Odoo (the bundled Odoo needs
-#                                    nothing)
+#                                    passes in the organisation's own Odoo (JSON-2 API)
 #   BELFRY_PUSH_GATEWAY_URL          the push gateway for the phone apps (default
 #                                    https://push.belfry.sh; empty: no push notifications)
 #   BELFRY_PUSH_GATEWAY              1: this belfry runs the push gateway at push.<domain> (only
@@ -155,9 +151,6 @@ prebuilt_services() {
   done
   if own_signer; then echo signer; fi
 }
-# REGISTER=belfry: no Odoo (the belfry's own register; docker-compose.noodoo.yml)
-no_odoo() { [[ -f "$ENV_FILE" ]] && [[ "$(env_get REGISTER)" == belfry ]]; }
-
 # Open Source Village's app suite (chat., calendar., vote., wallet., people., market., photos.,
 # programme., groups.): compose profile osv-apps, only with OSV_APPS=1 in .env.
 OSV_SERVICES=(chat calendar groups village vote wallet)
@@ -182,7 +175,7 @@ ever_had_people() {
     return 0
   fi
   local project=${COMPOSE_PROJECT_NAME:-belfry}
-  if docker volume ls -q 2>/dev/null | grep -Eq "^${project}_(register-data|postgres|odoo-data|signer-data)$"; then
+  if docker volume ls -q 2>/dev/null | grep -Eq "^${project}_(register-data|postgres|signer-data)$"; then
     return 0
   fi
   return 1
@@ -190,7 +183,6 @@ ever_had_people() {
 
 compose() {
   local files=("${COMPOSE_FILES[@]}")
-  if no_odoo; then files+=(-f infra/docker-compose.noodoo.yml); fi
   if osv_apps; then files+=(--profile osv-apps)
   else local a; for a in $(extra_apps); do files+=(--profile "app-$a"); done; fi
   if push_gateway; then files+=(--profile push-gateway); fi
@@ -272,15 +264,11 @@ cmd_config() {
   if [[ -n "${BELFRY_DOMAIN:-}" && -n "$(env_get BELFRY_DOMAIN)" && "$BELFRY_DOMAIN" != "$(env_get BELFRY_DOMAIN)" ]]; then
     die "this Belfry runs on $(env_get BELFRY_DOMAIN); config does not move it to another domain (certificates and passes carry the name): belfry domains primary $BELFRY_DOMAIN does, and keeps the old name working"
   fi
-  if [[ -n "${BELFRY_NAME:-}" ]]; then pairs+=(COMMUNITY_NAME "$BELFRY_NAME" COMPANY_NAME "$BELFRY_NAME"); fi
+  if [[ -n "${BELFRY_NAME:-}" ]]; then pairs+=(COMMUNITY_NAME "$BELFRY_NAME"); fi
   if [[ -n "${BELFRY_MAIL_FROM:-}" ]]; then pairs+=(MAIL_FROM "$BELFRY_MAIL_FROM"); fi
   if [[ -n "${BELFRY_THEME:-}" ]]; then
     [[ "$BELFRY_THEME" == belfry ]] || die "BELFRY_THEME is belfry: any other look is a theme folder (belfry theme set DIR)"
     pairs+=(THEME "$BELFRY_THEME")
-  fi
-  if [[ -n "${BELFRY_REGISTER:-}" ]]; then
-    [[ "$BELFRY_REGISTER" =~ ^(belfry|odoo)$ ]] || die "BELFRY_REGISTER is belfry or odoo"
-    pairs+=(REGISTER "$BELFRY_REGISTER")
   fi
   if [[ -n "${BELFRY_SIGNER:-}" ]]; then
     [[ "$BELFRY_SIGNER" =~ ^(belfry|keycast)$ ]] || die "BELFRY_SIGNER is belfry or keycast"
@@ -344,18 +332,6 @@ cmd_config() {
     if [[ -n "${!n:-}" ]]; then pairs+=("SMTP_$v" "${!n}"); fi
   done
   if [[ -n "${BELFRY_SMTP_PASSWORD:-}" ]]; then secret_set smtp_password "$BELFRY_SMTP_PASSWORD"; changed=1; fi
-  if [[ -n "${BELFRY_STRIPE_PUBLISHABLE_KEY:-}" ]]; then
-    [[ "$BELFRY_STRIPE_PUBLISHABLE_KEY" == pk_* ]] || die "BELFRY_STRIPE_PUBLISHABLE_KEY must start with pk_"
-    pairs+=(STRIPE_PUBLISHABLE_KEY "$BELFRY_STRIPE_PUBLISHABLE_KEY")
-  fi
-  if [[ -n "${BELFRY_STRIPE_SECRET_KEY:-}" ]]; then
-    [[ "$BELFRY_STRIPE_SECRET_KEY" =~ ^(sk|rk)_(test|live)_ ]] || die "BELFRY_STRIPE_SECRET_KEY must start with sk_ or rk_ (test or live)"
-    secret_set stripe_secret_key "$BELFRY_STRIPE_SECRET_KEY"; changed=1
-  fi
-  if [[ -n "${BELFRY_MOLLIE_API_KEY:-}" ]]; then
-    [[ "$BELFRY_MOLLIE_API_KEY" =~ ^(test|live)_ ]] || die "BELFRY_MOLLIE_API_KEY must start with test_ or live_"
-    secret_set mollie_api_key "$BELFRY_MOLLIE_API_KEY"; changed=1
-  fi
   for v in URL DB ISSUER; do
     local n="BELFRY_ACCOUNTING_ODOO_$v"
     if [[ -n "${!n:-}" ]]; then
@@ -404,10 +380,9 @@ cmd_config() {
 }
 
 bootstrap_env() {
-  local d prefix
+  local d
   d=$(env_get BELFRY_DOMAIN); [[ -n "$d" ]] || die "BELFRY_DOMAIN is not set in $ENV_FILE"
-  prefix=$(env_get ODOO_HOST_PREFIX); prefix=${prefix:-shop}
-  export ODOO_URL="https://$prefix.$d" AK_URL="https://login.$d" KC_URL="https://apps.$d"
+  export AK_URL="https://login.$d" KC_URL="https://apps.$d"
 }
 
 free_gb() { df -Pk "$ROOT" | awk 'NR==2 {printf "%d", $4/1048576}'; }
@@ -616,8 +591,8 @@ print(" ".join(sorted(k for k, v in (c.get("secrets") or {}).items()
   else
     compose up -d --build
   fi
-  if own_signer; then say "Bootstrap (Odoo, Stripe and Mollie when their keys are set)"
-  else say "Bootstrap (Odoo, Authentik, the signer, Stripe and Mollie when their keys are set)"; fi
+  if own_signer; then say "Bootstrap"
+  else say "Bootstrap (Authentik and the signer)"; fi
   infra/scripts/bootstrap.sh
   say "The onboarding service and the apps"
   # lean: every image was built (or found) by lean_build above; never --build again
@@ -720,8 +695,6 @@ print(next((a["username"] for a in r.json().get("accounts", []) if a.get("userna
   say "Configured"
   local smtp; smtp=$(env_get SMTP_HOST)
   printf '  mail         %s (password %s), from %s\n' "${smtp:-none}" "$(secret_state smtp_password)" "$(env_get MAIL_FROM)"
-  printf '  stripe       publishable %s, secret %s\n' "$( [[ -n "$(env_get STRIPE_PUBLISHABLE_KEY)" ]] && echo set || echo 'not set')" "$(secret_state stripe_secret_key)"
-  printf '  mollie       %s\n' "$(secret_state mollie_api_key)"
   local gw=https://push.belfry.sh
   if grep -qE '^PUSH_GATEWAY_URL=' "$ENV_FILE"; then gw=$(env_get PUSH_GATEWAY_URL); gw=${gw:-"nothing (off)"}; fi
   printf '  push         through %s\n' "$gw"
@@ -830,9 +803,13 @@ cmd_update_request() {
 
 cmd_smoke() {
   local d; d=$(env_get BELFRY_DOMAIN)
-  bootstrap_env
-  export ONB_URL="https://pass.$d" BLOSSOM_URL="https://blossom.$d" WALLET_MAP="" BUNKER_MAP="" ONB_ADMIN_EXEC=1
-  infra/scripts/smoke.sh
+  # the test person makes this a belfry with people: an unclaimed /setup would close for good
+  [[ "$(compose --profile app exec -T onboarding python -c 'from belfry_onboarding import setup
+from belfry_onboarding.app import build_services
+from belfry_onboarding.settings import Settings
+print(setup.open_for_anyone(build_services(Settings())))')" == False ]] \
+    || die "the setup page is still open for anyone: claim it first (https://belfry.$d/setup)"
+  ONB_URL="https://pass.$d" MAP="" infra/scripts/smoke.sh
 }
 
 cmd_homepage() {
@@ -854,8 +831,7 @@ cmd_homepage() {
 # which takes only these keys (the page's fields) and runs `belfry config` on them.
 SETUP_DIR="$INFRA/data/setup"
 SETUP_KEYS=(BELFRY_RESEND_API_KEY BELFRY_LETTERMINT_API_KEY BELFRY_MAIL_FROM BELFRY_NAME BELFRY_THEME BELFRY_ENV_HOMEPAGE
-  BELFRY_GIT_REPO BELFRY_STRIPE_PUBLISHABLE_KEY BELFRY_STRIPE_SECRET_KEY BELFRY_MOLLIE_API_KEY
-  BELFRY_ACCOUNTING_ODOO_URL BELFRY_ACCOUNTING_ODOO_DB BELFRY_ACCOUNTING_ODOO_ISSUER
+  BELFRY_GIT_REPO BELFRY_ACCOUNTING_ODOO_URL BELFRY_ACCOUNTING_ODOO_DB BELFRY_ACCOUNTING_ODOO_ISSUER
   BELFRY_ACCOUNTING_ODOO_API_KEY BELFRY_EXTRA_APPS BELFRY_REDIRECT_DOMAINS)
 # BELFRY_ALSO_DOMAINS is not among them: an older name is given its role on the server
 # (belfry domains), never from the page
@@ -887,7 +863,6 @@ def secret(n):
 names = {"BELFRY_NAME": "COMMUNITY_NAME", "BELFRY_MAIL_FROM": "MAIL_FROM", "BELFRY_THEME": "THEME",
          "BELFRY_ENV_HOMEPAGE": "HOMEPAGE", "BELFRY_GIT_REPO": "GIT_REPO", "BELFRY_EXTRA_APPS": "EXTRA_APPS",
          "BELFRY_REDIRECT_DOMAINS": "REDIRECT_DOMAINS",
-         "BELFRY_STRIPE_PUBLISHABLE_KEY": "STRIPE_PUBLISHABLE_KEY",
          "BELFRY_ACCOUNTING_ODOO_URL": "ACCOUNTING_ODOO_URL",
          "BELFRY_ACCOUNTING_ODOO_DB": "ACCOUNTING_ODOO_DB",
          "BELFRY_ACCOUNTING_ODOO_ISSUER": "ACCOUNTING_ISSUER"}
@@ -896,8 +871,6 @@ is_set = {k: bool(v) for k, v in values.items()}
 is_set.update({
     "BELFRY_RESEND_API_KEY": env.get("SMTP_HOST") == "smtp.resend.com" and secret("smtp_password"),
     "BELFRY_LETTERMINT_API_KEY": env.get("SMTP_HOST") == "smtp.lettermint.co" and secret("smtp_password"),
-    "BELFRY_STRIPE_SECRET_KEY": secret("stripe_secret_key"),
-    "BELFRY_MOLLIE_API_KEY": secret("mollie_api_key"),
     "BELFRY_ACCOUNTING_ODOO_API_KEY": secret("accounting_odoo_api_key"),
 })
 try:

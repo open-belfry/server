@@ -10,19 +10,15 @@ from .test_steward import stewarding, web  # noqa: F401 - fixtures are used by n
 def test_apply_form_and_submit(web, odoo, authentik):  # noqa: F811
     page = web.get("/apply")
     assert page.status_code == 200
-    assert 'action="/apply"' in page.text and 'name="kind" value="volunteer"' in page.text
+    # no volunteer choice: volunteering is asked for on the requests page
+    assert 'action="/apply"' in page.text and 'name="kind"' not in page.text
     r = web.post(
         "/apply",
-        data={
-            "name": "Carol",
-            "email": "carol@example.org",
-            "motivation": "Mesh networks.",
-            "kind": "volunteer",
-        },
+        data={"name": "Carol", "email": "carol@example.org", "motivation": "Mesh networks."},
     )
     assert r.status_code == 200 and "Thank you" in r.text
     row = next(iter(odoo.tables["belfry.application"].values()))
-    assert (row["name"], row["kind"], row["motivation"]) == ("Carol", "volunteer", "Mesh networks.")
+    assert (row["name"], row["kind"], row["motivation"]) == ("Carol", "visitor", "Mesh networks.")
 
 
 def test_apply_refuses_missing_fields_bad_addresses_and_bots(web, odoo):  # noqa: F811

@@ -1,8 +1,7 @@
-"""Steward pages (/steward): Belfry's own UI for stewards, Odoo stays the backend (decided
-2026-10-23). Stewards sign in through Authentik (application belfry-steward, group
-belfry-stewards; blueprint belfry-steward-app) and can create, copy and revoke invites, mark a
-pending pass paid, re-send a participant's sign-in link and revoke a pass. Every Odoo call runs
-as the service user; the steward's e-mail is written on what they create or mark.
+"""Steward pages (/steward): Belfry's own UI for stewards, on the belfry's own register.
+Stewards sign in through Authentik (application belfry-steward, group belfry-stewards;
+blueprint belfry-steward-app) and can create, copy and revoke invites, re-send a participant's
+sign-in link and revoke a pass. The steward's e-mail is written on what they create.
 
 Login: authorization code + PKCE. The code is exchanged and the user read from userinfo over the
 Compose network (AUTHENTIK_URL), server to server with the client secret, so no ID token is
@@ -13,16 +12,13 @@ every form carries the session's CSRF token.
 from __future__ import annotations
 
 import base64
-import datetime as dt
 import hashlib
 import html
 import logging
 import secrets
 import time
 import urllib.parse
-from collections.abc import Callable
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import httpx
 import jwt
@@ -243,8 +239,6 @@ PASS_FIELDS = [
     "date_start",
     "date_end",
     "member_number",
-    "invoice_id",
-    "manual_paid_by",
     "login_mail_sent_at",
 ]
 
@@ -291,34 +285,17 @@ def dashboard_data(svc: Services) -> dict[str, Any]:
         if partner_ids
         else {}
     )
-    invoice_ids = sorted({core.m2o_id(p["invoice_id"]) for p in passes if p.get("invoice_id")})
-    invoices = (
-        {
-            r["id"]: r
-            for r in odoo.read(
-                "account.move", invoice_ids, ["name", "amount_total", "payment_state"]
-            )
-        }
-        if invoice_ids
-        else {}
-    )
     reports = odoo.search_read("belfry.report", [], REPORT_FIELDS, limit=50, order="id desc")
     feedback = odoo.search_read("belfry.feedback", [], FEEDBACK_FIELDS, limit=100, order="id desc")
     applications = odoo.search_read(
         "belfry.application", [], APPLICATION_FIELDS, limit=100, order="id desc"
     )
-    shifts = odoo.call("belfry.shift", "belfry_shift_board", [])
-    volunteers = odoo.call("belfry.pass", "belfry_steward_volunteers", [])
     return {
-        "tz": svc.settings.programme_timezone,
-        "shifts": shifts,
-        "volunteers": volunteers,
         "applications": applications,
         "feedback": feedback,
         "invites": invites,
         "passes": passes,
         "partners": partners,
-        "invoices": invoices,
         "reports": reports,
     }
 
@@ -333,16 +310,6 @@ def create_invite(svc: Services, sess: dict[str, Any], note: str) -> dict[str, A
 
 def revoke_invite(svc: Services, invite_id: int) -> None:
     svc.odoo.call("belfry.invite", "action_revoke", [[invite_id]])
-
-
-def mark_paid(svc: Services, sess: dict[str, Any], pass_id: int) -> str:
-    """Registers the payment in Odoo; Odoo's invoice-paid webhook then activates the pass. The
-    activation is also run here, so the page shows the result without waiting for the hook
-    (activate_pass is idempotent)."""
-    svc.odoo.call("belfry.pass", "belfry_steward_mark_paid", [[pass_id], sess["email"]])
-    row = svc.odoo.read_one("belfry.pass", pass_id, ["invoice_id"])
-    invoice_id = core.m2o_id(row["invoice_id"]) if row else None
-    return core.activate_pass(svc, invoice_id) if invoice_id else "not_found"
 
 
 def handle_report(svc: Services, sess: dict[str, Any], report_id: int, action: str) -> str:
@@ -369,52 +336,6 @@ def answer_application(
     )
 
 
-def accept_volunteer(svc: Services, sess: dict[str, Any], application_id: int) -> int:
-    log.info("steward %s: application %s accepted as volunteer", sess["email"], application_id)
-    return svc.odoo.call(
-        "belfry.application", "belfry_application_volunteer", [[application_id], sess["email"]]
-    )
-
-
-def add_volunteer(svc: Services, sess: dict[str, Any], name: str, email: str) -> int:
-    log.info("steward %s: volunteer %s added", sess["email"], email)
-    return svc.odoo.call(
-        "belfry.pass", "belfry_steward_volunteer_add", [name.strip(), email.strip()]
-    )
-
-
-def create_shift(svc: Services, form: dict[str, str]) -> int:
-    """Day, times (Brussels time) and capacity from the form; Odoo stores UTC."""
-    tz = ZoneInfo(svc.settings.programme_timezone)
-    try:
-        day = dt.date.fromisoformat(form["day"])
-        start = dt.datetime.combine(day, dt.time.fromisoformat(form["start"]), tz)
-        end = dt.datetime.combine(day, dt.time.fromisoformat(form["end"]), tz)
-        capacity = int(form.get("capacity") or 1)
-    except (KeyError, ValueError) as exc:
-        raise StewardError(400, "Give the shift a day, a start and an end time.") from exc
-    if end <= start:
-        end += dt.timedelta(days=1)  # a night shift ends the next day
-
-    def utc(value: dt.datetime) -> str:
-        return value.astimezone(dt.UTC).strftime("%Y-%m-%d %H:%M:%S")
-
-    vals = {
-        "name": form.get("name", "").strip()[:200],
-        "description": form.get("description", "").strip()[:2000] or False,
-        "place": form.get("place", "").strip()[:200] or False,
-        "start": utc(start),
-        "end": utc(end),
-        "capacity": max(capacity, 1),
-    }
-    return svc.odoo.call("belfry.shift", "belfry_steward_shift_create", [vals])
-
-
-def cancel_shift(svc: Services, sess: dict[str, Any], shift_id: int) -> None:
-    log.info("steward %s: shift %s cancelled", sess["email"], shift_id)
-    svc.odoo.call("belfry.shift", "belfry_steward_shift_cancel", [[shift_id]])
-
-
 def handle_feedback(svc: Services, sess: dict[str, Any], feedback_id: int, action: str) -> str:
     return svc.odoo.call(
         "belfry.feedback", "belfry_feedback_handle", [[feedback_id], action, sess["email"]]
@@ -439,9 +360,7 @@ def revoke_pass(svc: Services, sess: dict[str, Any], pass_id: int) -> str:
     return core.revoke_pass(svc, pass_id, "steward")
 
 
-def add_steward(
-    svc: Services, email: str, name: str = "", activate: Activate | None = None
-) -> dict[str, Any]:
+def add_steward(svc: Services, email: str, name: str = "") -> dict[str, Any]:
     """Make the Authentik user with this e-mail a steward (CLI ``add-steward``) and give them
     their free pass (``steward_pass``). A participant keeps their account; anyone else gets a new
     passwordless user (path belfry/stewards), who signs in by magic link."""
@@ -451,7 +370,7 @@ def add_steward(
     if stewards.own(svc):
         # a belfry without Authentik: the membership first (it makes the person when there is
         # none), then the flag on that person in the register
-        made = steward_pass(svc, email, name, activate)
+        made = steward_pass(svc, email, name)
         row = svc.odoo.read_one("belfry.pass", made["pass_id"], ["partner_id"]) or {}
         partner = core.m2o_id(row.get("partner_id"))
         if partner is None:
@@ -485,58 +404,30 @@ def add_steward(
         "email": email,
         "authentik_user": int(user["pk"]),
         "created": created,
-        "pass": steward_pass(svc, email, name or user.get("name") or "", activate),
+        "pass": steward_pass(svc, email, name or user.get("name") or ""),
     }
 
 
-# Activates the pass of a paid invoice and returns core.activate_pass's result.
-Activate = Callable[[int], str]
-
-
-def activation_via_hook(svc: Services, url: str = "http://127.0.0.1:8100") -> Activate:
-    """For the CLI: the zero invoice fires Odoo's invoice-paid webhook to the running service at
-    once, and activation is serialized per invoice only inside that process. So the CLI asks the
-    service through the same hook instead of activating in a second process (two activations
-    would race: duplicate tokens, a serialization failure in Odoo)."""
-
-    def activate(invoice_id: int) -> str:
-        r = httpx.post(
-            f"{url}/hooks/odoo/invoice-paid",
-            params={"token": svc.settings.hook_token},
-            json={"_id": invoice_id, "_model": "account.move"},
-            timeout=120,
-        )
-        r.raise_for_status()
-        return str(r.json().get("result"))
-
-    return activate
-
-
-def steward_pass(
-    svc: Services, email: str, name: str = "", activate: Activate | None = None
-) -> dict[str, Any]:
-    """Stewards get a free pass (decided 2026-10-30): Odoo makes it on a zero-amount invoice
-    (``belfry_steward_pass``, idempotent) and it is activated like a paid one. A steward who
-    holds a pass already keeps it. Returns the pass id and the activation's result."""
+def steward_pass(svc: Services, email: str, name: str = "") -> dict[str, Any]:
+    """Stewards get a free pass (decided 2026-10-30): the register makes it
+    (``belfry_steward_pass``, idempotent) and it opens as a membership. A steward who holds a
+    pass already keeps it. Returns the pass id and the activation's result."""
     row = svc.odoo.call("belfry.pass", "belfry_steward_pass", [email, name or False])
     result = "already_" + row["state"] if row["state"] != "pending" else "pending"
-    if row["state"] == "pending" and row.get("invoice_id"):
-        result = (activate or (lambda i: core.activate_pass(svc, i)))(row["invoice_id"])
-    elif row["state"] == "pending":  # the belfry's own register: a membership has no invoice
+    if row["state"] == "pending":
         result = core.activate_free_pass(svc, row["pass_id"])
-    # Odoo's own invoice-paid webhook may have activated it first ("already_active")
     state = (svc.odoo.read_one("belfry.pass", row["pass_id"], ["state"]) or {}).get("state")
     log.info("steward pass for %s: pass %s, %s, %s", email, row["pass_id"], result, state)
     return {"pass_id": row["pass_id"], "result": result, "state": state}
 
 
-def steward_passes(svc: Services, activate: Activate | None = None) -> dict[str, Any]:
+def steward_passes(svc: Services) -> dict[str, Any]:
     """A free pass for every member of the stewards group (CLI ``steward-passes``, run by
     deploys; ``add-steward`` gives new stewards theirs)."""
     done: dict[str, Any] = {}
     for email in stewards.emails(svc):
         try:
-            done[email] = steward_pass(svc, email, activate=activate)
+            done[email] = steward_pass(svc, email)
         except Exception as exc:  # one steward's failure must not stop the others
             log.warning("steward pass for %s failed: %s", email, exc)
             done[email] = {"error": str(exc)[:300]}
@@ -633,62 +524,6 @@ def _date(value: Any) -> str:
     return E(str(value)[:10]) if value else ""
 
 
-def shifts_section(sess: dict[str, Any], data: dict[str, Any], svc_tz: str | None) -> str:
-    tz = ZoneInfo(svc_tz or "Europe/Brussels")
-
-    def local(value: str) -> dt.datetime:
-        return dt.datetime.fromisoformat(value).replace(tzinfo=dt.UTC).astimezone(tz)
-
-    rows = []
-    for sh in data.get("shifts") or []:
-        start, end = local(sh["start"]), local(sh["end"])
-        people = E(", ".join(sh.get("people") or [])) or "<span class='muted'>nobody</span>"
-        place = f"<br><span class='muted'>{E(sh['place'])}</span>" if sh.get("place") else ""
-        cancel = _form(
-            f"/steward/shifts/{sh['id']}/cancel",
-            sess,
-            "Cancel",
-            quiet=True,
-            confirm="Cancel this shift? The people signed up get a mail.",
-        )
-        rows.append(
-            f"<tr><td>{start:%a %d %b %H:%M}–{end:%H:%M}</td><td>{E(sh['title'])}{place}</td>"
-            f"<td>{sh['taken']}/{sh['capacity']}</td><td>{people}</td><td>{cancel}</td></tr>"
-        )
-    vrows = "".join(
-        f"<tr><td>{E(v['name'])}<br><span class='muted'>{E(v['email'])}</span></td>"
-        f"<td>{v['count']}/{v['min_shifts']}</td>"
-        f"<td><span class='state'>{E(v['state'])}</span></td></tr>"
-        for v in data.get("volunteers") or []
-    )
-    csrf_input = f'<input type="hidden" name="csrf" value="{E(sess["csrf"])}">'
-    return (
-        "<section id='shifts'><h2>Volunteer shifts</h2>"
-        "<p class='muted'>Volunteers choose their shifts on their own shift page (the link in "
-        "their mail); the volunteer pass activates with the minimum. Times in Brussels time.</p>"
-        f'<form method="post" action="/steward/shifts">{csrf_input}'
-        '<input type="text" name="name" maxlength="200" placeholder="Task, e.g. Bar" required> '
-        '<input type="date" name="day" required> <input type="time" name="start" required> '
-        '<input type="time" name="end" required> '
-        '<input type="text" name="place" maxlength="200" placeholder="Place"> '
-        '<input type="number" name="capacity" min="1" max="50" value="2" title="People"> '
-        "<button>Add shift</button></form>"
-        "<div class='wrap'><table><thead><tr><th>When</th><th>Task</th><th>Taken</th><th>Who</th>"
-        "<th></th></tr></thead><tbody>"
-        + ("".join(rows) or "<tr><td colspan=5 class='muted'>No shifts yet.</td></tr>")
-        + "</tbody></table></div>"
-        "<h3>Volunteers</h3>"
-        f'<form method="post" action="/steward/volunteers">{csrf_input}'
-        '<input type="text" name="name" maxlength="200" placeholder="Name" required> '
-        '<input type="email" name="email" maxlength="200" placeholder="E-mail" required> '
-        "<button>Add volunteer</button></form>"
-        "<div class='wrap'><table><thead><tr><th>Who</th><th>Shifts</th><th>Pass</th></tr></thead>"
-        "<tbody>"
-        + (vrows or "<tr><td colspan=3 class='muted'>No volunteers yet.</td></tr>")
-        + "</tbody></table></div></section>"
-    )
-
-
 def dashboard(sess: dict[str, Any], data: dict[str, Any], msg: str = "", err: str = "") -> str:
     parts: list[str] = []
     if msg:
@@ -696,33 +531,21 @@ def dashboard(sess: dict[str, Any], data: dict[str, Any], msg: str = "", err: st
     if err:
         parts.append(f'<div class="card err">{E(err)}</div>')
 
-    parts.append(shifts_section(sess, data, svc_tz=data.get("tz")))
-
     applications = data.get("applications") or []
     rows = []
     for a in applications:
-        kind = "volunteer" if a.get("kind") == "volunteer" else "visitor"
         dup = (
             f"<br><span class='muted'>{E(a['duplicate_note'])}</span>"
             if a.get("duplicate_note")
             else ""
         )
         if a["state"] == "new":
-            accept = (
-                _form(f"/steward/applications/{a['id']}/volunteer", sess, "Accept as volunteer")
-                if kind == "volunteer"
-                else ""
-            )
-            buttons = (
-                accept
-                + _form(f"/steward/applications/{a['id']}/invite", sess, "Invite")
-                + _form(
-                    f"/steward/applications/{a['id']}/decline",
-                    sess,
-                    "Decline",
-                    quiet=True,
-                    confirm=f"Decline {a['name']}? They get a friendly no by mail.",
-                )
+            buttons = _form(f"/steward/applications/{a['id']}/invite", sess, "Invite") + _form(
+                f"/steward/applications/{a['id']}/decline",
+                sess,
+                "Decline",
+                quiet=True,
+                confirm=f"Decline {a['name']}? They get a friendly no by mail.",
             )
         else:
             buttons = f"<span class='muted'>{E(a.get('handled_by') or '')}</span>"
@@ -730,7 +553,7 @@ def dashboard(sess: dict[str, Any], data: dict[str, Any], msg: str = "", err: st
             f"<tr><td>{_date(a.get('create_date'))}</td>"
             f"<td>{E(a['name'])}<br><span class='muted'>{E(a['email'])}</span>{dup}</td>"
             f"<td class='pre'>{E(a.get('motivation') or '')}</td>"
-            f"<td>{kind}<br><span class='state'>{E(a['state'])}</span></td>"
+            f"<td><span class='state'>{E(a['state'])}</span></td>"
             f"<td>{buttons}</td></tr>"
         )
     new_count = sum(1 for a in applications if a["state"] == "new")
@@ -740,7 +563,7 @@ def dashboard(sess: dict[str, Any], data: dict[str, Any], msg: str = "", err: st
         "<p class='muted'>From the apply page. Invite mails the applicant an invite link in your "
         "name; they choose and pay a pass. Decline sends a friendly no.</p>"
         "<div class='wrap'><table><thead><tr><th>Date</th><th>Who</th><th>Motivation</th>"
-        "<th>As</th><th></th></tr></thead><tbody>"
+        "<th>State</th><th></th></tr></thead><tbody>"
         + ("".join(rows) or "<tr><td colspan=5 class='muted'>No applications yet.</td></tr>")
         + "</tbody></table></div></section>"
     )
@@ -894,30 +717,7 @@ def dashboard(sess: dict[str, Any], data: dict[str, Any], msg: str = "", err: st
     rows = []
     for p in data["passes"]:
         partner = data["partners"].get(core.m2o_id(p.get("partner_id")), {})
-        invoice = data["invoices"].get(core.m2o_id(p.get("invoice_id")), {})
-        pay = ""
-        if invoice:
-            pay = (
-                f"{E(invoice.get('name') or '')} · {invoice.get('amount_total', 0):.2f} · "
-                f"{E(invoice.get('payment_state') or '')}"
-            )
-            if p.get("manual_paid_by"):
-                pay += f"<br><span class='muted'>marked paid by {E(p['manual_paid_by'])}</span>"
         actions = []
-        if (
-            p["state"] == "pending"
-            and invoice
-            and invoice.get("payment_state") not in ("paid", "in_payment")
-        ):
-            actions.append(
-                _form(
-                    f"/steward/passes/{p['id']}/mark-paid",
-                    sess,
-                    "Mark paid",
-                    confirm="Register the full payment of this invoice "
-                    "(cash or bank transfer received)?",
-                )
-            )
         if p["state"] == "active":
             actions.append(
                 _form(
@@ -940,13 +740,13 @@ def dashboard(sess: dict[str, Any], data: dict[str, Any], msg: str = "", err: st
             f"<tr><td>{E(p.get('member_number') or '')}</td><td>{E(partner.get('name') or '')}"
             f"<br><span class='muted'>{E(partner.get('email') or '')}</span></td>"
             f"<td>{E(p.get('tier') or '')}</td><td><span class='state'>{E(p['state'])}</span></td>"
-            f"<td>{_date(p.get('date_start'))} – {_date(p.get('date_end'))}</td><td>{pay}</td>"
+            f"<td>{_date(p.get('date_start'))} – {_date(p.get('date_end'))}</td>"
             f"<td>{' '.join(actions)}</td></tr>"
         )
     parts.append(
         "<section><h2>Passes</h2><div class='wrap'><table><thead><tr><th>Member</th><th>Holder</th>"
-        "<th>Tier</th><th>State</th><th>Valid</th><th>Invoice</th><th></th></tr></thead><tbody>"
-        + ("".join(rows) or "<tr><td colspan=7 class='muted'>No passes yet.</td></tr>")
+        "<th>Tier</th><th>State</th><th>Valid</th><th></th></tr></thead><tbody>"
+        + ("".join(rows) or "<tr><td colspan=6 class='muted'>No passes yet.</td></tr>")
         + "</tbody></table></div></section>"
     )
     parts.append(
@@ -968,18 +768,12 @@ def created_message(invite: dict[str, Any]) -> str:
 
 MESSAGES = {
     "revoked-invite": "Invite revoked.",
-    "paid": "Payment registered. The pass is active and the sign-in mail is on its way.",
-    "paid-pending": "Payment registered. The pass activates in a moment; reload to see it.",
     "link": "A new sign-in link was mailed to the participant.",
     "revoked-pass": "Pass revoked.",
     "report-hide": "The content is hidden in the apps.",
     "report-dismiss": "Report dismissed.",
     "report-reopen": "Report reopened.",
     "application-invite": "Invite mailed to the applicant.",
-    "application-volunteer": "Accepted as volunteer; the shift-page link is on its way by mail.",
-    "volunteer-added": "Volunteer added; the shift-page link is on its way by mail.",
-    "shift-added": "Shift added.",
-    "shift-cancelled": "Shift cancelled; the people signed up got a mail.",
     "application-decline": "Application declined; the applicant got a mail.",
     "feedback-done": "Feedback marked done.",
     "feedback-reopen": "Feedback reopened.",
@@ -1128,15 +922,6 @@ def register(app: FastAPI) -> None:
         await run_in_threadpool(revoke_invite, services, invite_id)
         return back("revoked-invite")
 
-    @app.post("/steward/passes/{pass_id}/mark-paid")
-    async def steward_mark_paid(pass_id: int, request: Request, csrf: str = Form("")):
-        services, sess = signed_in(request, csrf)
-        try:
-            result = await run_in_threadpool(mark_paid, services, sess, pass_id)
-        except core.OdooError as exc:
-            return back(err=f"Odoo refused: {exc}")
-        return back("paid" if result in ("activated", "already_active") else "paid-pending")
-
     @app.post("/steward/passes/{pass_id}/login-link")
     async def steward_login_link(pass_id: int, request: Request, csrf: str = Form("")):
         services, _sess = signed_in(request, csrf)
@@ -1156,43 +941,13 @@ def register(app: FastAPI) -> None:
         application_id: int, action: str, request: Request, csrf: str = Form("")
     ):
         services, sess = signed_in(request, csrf)
-        if action not in ("invite", "decline", "volunteer"):
+        if action not in ("invite", "decline"):
             raise StewardError(404, "Unknown action.")
         try:
-            if action == "volunteer":
-                await run_in_threadpool(accept_volunteer, services, sess, application_id)
-            else:
-                await run_in_threadpool(answer_application, services, sess, application_id, action)
+            await run_in_threadpool(answer_application, services, sess, application_id, action)
         except core.OdooError as exc:
             return back(err=f"Odoo refused: {exc}")
         return back(f"application-{action}")
-
-    @app.post("/steward/shifts")
-    async def steward_create_shift(request: Request):
-        form = {k: str(v) for k, v in (await request.form()).items()}
-        services, _sess = signed_in(request, form.get("csrf", ""))
-        try:
-            await run_in_threadpool(create_shift, services, form)
-        except core.OdooError as exc:
-            return back(err=f"Odoo refused: {exc}")
-        return back("shift-added")
-
-    @app.post("/steward/shifts/{shift_id}/cancel")
-    async def steward_cancel_shift(shift_id: int, request: Request, csrf: str = Form("")):
-        services, sess = signed_in(request, csrf)
-        await run_in_threadpool(cancel_shift, services, sess, shift_id)
-        return back("shift-cancelled")
-
-    @app.post("/steward/volunteers")
-    async def steward_add_volunteer(
-        request: Request, csrf: str = Form(""), name: str = Form(""), email: str = Form("")
-    ):
-        services, sess = signed_in(request, csrf)
-        try:
-            await run_in_threadpool(add_volunteer, services, sess, name, email)
-        except core.OdooError as exc:
-            return back(err=f"Odoo refused: {exc}")
-        return back("volunteer-added")
 
     @app.post("/steward/feedback/{feedback_id}/{action}")
     async def steward_feedback(

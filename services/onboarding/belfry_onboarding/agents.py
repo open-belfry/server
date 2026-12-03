@@ -115,10 +115,8 @@ def out_of_channels(svc: Services, pubkey: str) -> int:
 def closed(svc: Services, pass_row: dict[str, Any]) -> None:
     """A pass that is not a guest's closed (core._close_pass). An agent: out of its channels. A
     member with no other membership: their agents go, and they leave the channels."""
-    from . import core, invite
+    from . import core
 
-    if not invite.own(svc):
-        return
     pubkey = pass_row.get("keycast_pubkey") or ""
     partner = m2o_id(pass_row.get("partner_id"))
     if pass_row.get("tier") == "agent":
@@ -211,8 +209,7 @@ async def running(app: FastAPI):
         while True:
             await asyncio.sleep(MIRROR_SECONDS)
             try:
-                if invite_own(app.state.services):
-                    await run_in_threadpool(mirror, app.state.services)
+                await run_in_threadpool(mirror, app.state.services)
             except Exception as exc:  # noqa: BLE001
                 log.warning("agents: mirror failed: %r", exc)
 
@@ -221,12 +218,6 @@ async def running(app: FastAPI):
         yield
     finally:
         task.cancel()
-
-
-def invite_own(svc: Services) -> bool:
-    from . import invite
-
-    return invite.own(svc)
 
 
 def joined(svc: Services, pubkey: str, channel: str, inviter: str, name: str) -> None:
@@ -377,7 +368,6 @@ def set_limit(svc: Services, caller: str, limit: Any) -> int:
 
 
 def register(app: FastAPI) -> None:
-    from . import invite
     from .holder_invites import ApiError, authenticate
 
     @app.post(PATH)
@@ -387,8 +377,6 @@ def register(app: FastAPI) -> None:
         caller = authenticate(
             s, request.app.state.api_seen, request.headers.get("authorization"), "POST", PATH, body
         )
-        if not invite.own(s):
-            raise ApiError(409, "unsupported", "Agents need the belfry's own register.")
         try:
             data: Any = json.loads(body or b"{}")
         except ValueError:
