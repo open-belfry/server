@@ -88,7 +88,11 @@ services:
       # what a connection of an outside app is never given a signature for (limits.rs): the
       # belfry's own hosts and relays, by its domain, plus the relays' internal names
       SIGNER_OWN_DOMAIN: ${NIP05_DOMAIN:-${BELFRY_DOMAIN:-}}
-      SIGNER_OWN_RELAY_HOSTS: relay keycast-relay groups-relay ${BUNKER_PUBLIC_RELAYS:-}
+      # …and the hosts of its older names (ALSO_DOMAINS, docs/domains.md): `belfry apply`
+      # writes the three SIGNER_ALSO_* lists into .env from that setting
+      SIGNER_OWN_API_HOSTS: ${SIGNER_ALSO_API_HOSTS:-}
+      SIGNER_OWN_RELAY_HOSTS: relay keycast-relay groups-relay ${BUNKER_PUBLIC_RELAYS:-} ${SIGNER_ALSO_RELAY_HOSTS:-}
+      SIGNER_OWN_BLOSSOM_HOSTS: ${SIGNER_ALSO_BLOSSOM_HOSTS:-}
       RUST_LOG: ${SIGNER_LOG:-info}
     volumes:
       # nocopy: Docker would otherwise copy the image's /data (owned by 10001, the image's

@@ -358,7 +358,10 @@ def own_address(svc: Services, typed: str) -> str:
 
     local, _, domain = typed.partition("@")
     name = usernames.clean(local)
-    if domain.lower() != (svc.settings.nip05_domain or "").lower() or not name:
+    from . import domains
+
+    # the belfry's own domain, or an older name of it (docs/domains.md)
+    if domains.home(svc.settings, domain) != (svc.settings.nip05_domain or "").lower() or not name:
         return typed
     if usernames.problem(name) in ("long", "chars") or apps.member_by_email(svc, typed):
         return typed

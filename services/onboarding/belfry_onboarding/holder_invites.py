@@ -80,6 +80,11 @@ def authenticate(
     console = (getattr(svc.settings, "console_url", "") or "").rstrip("/")
     if console and path.startswith("/api/"):
         urls.append(console + "/api/v1/" + path.removeprefix("/api/"))
+    # …or any of them on a domain that also answers (an older name of this belfry,
+    # docs/domains.md): apps that still know that name sign its URL
+    from . import domains
+
+    urls = [each for u in urls for each in domains.same(svc.settings, u)]
     try:
         event = parse_authorization(authorization)
         pubkey = check_nip98(event, method, urls)
@@ -91,6 +96,7 @@ def authenticate(
             raise ApiError(401, "unauthorized", "payload tag is not the body's SHA-256")
     if not seen.first_use(event["id"]):
         raise ApiError(401, "unauthorized", "this authorization was used already")
+    domains.note_use(svc, pubkey)
     return pubkey
 
 

@@ -55,6 +55,7 @@ MSG = {
     "exists": "That domain is on the list already.",
     "limit": "A belfry holds at most ten other domains.",
     "role": "A domain can only be added as Redirects for now.",
+    "also": "An older name of this belfry is changed on the server: belfry domains.",
     "unsupported": "This belfry can't change its domains from here. "
     "Use belfry domains on the server.",
 }
@@ -103,6 +104,8 @@ font-size:15px;line-height:22px}
 .dz .role{font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;letter-spacing:.01em;white-space:nowrap}
 .dz .role.pri{background:var(--fg);color:var(--surface)}
 .dz .role.red{background:var(--surface-deep);color:var(--fg-muted)}
+.dz .role.also{background:#FBE7C6;color:#7A4A00}
+.dz .cmd{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;background:var(--surface-deep);border-radius:6px;padding:2px 6px;overflow-wrap:anywhere}
 .dz .st{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600}
 .dz .st.s-ok{color:var(--d-acc)} .dz .st.s-wait{color:var(--d-warn)} .dz .st.s-mut{color:var(--fg-muted)}
 .dz .st .ic{width:15px;height:15px;stroke-width:2.6}
@@ -196,6 +199,7 @@ if(f.requestSubmit)f.requestSubmit();else f.submit()},600000)}
 ROLE = {
     "primary": '<span class="role pri">Primary</span>',
     "redirect": '<span class="role red">Redirects</span>',
+    "also": '<span class="role also">Also answers</span>',
 }
 
 
@@ -250,6 +254,9 @@ def find(settings: Any, name: str) -> dict[str, Any] | None:
 def summary(settings: Any) -> str:
     """The Setup page's line (HTML): the primary, and what redirects to it."""
     p = E(domains.primary(settings))
+    older = domains.also(settings)
+    if older:  # after a move: the old name is what an admin looks for here
+        return f"<b>{p}</b>; {E(older[0])} also answers."
     others = domains.redirects(settings)
     if not others:
         return f"<b>{p}</b>"
@@ -299,6 +306,41 @@ def mail_rows(svc: Services) -> list[tuple[str, str]]:
     return [("Receives mail", got), ("Can send mail", sent)]
 
 
+def sessions_line(n: int | None) -> str:
+    """The list row's last words (board domains-after: "12 sessions still use it."); "" when
+    this belfry keeps no count."""
+    if n is None:
+        return ""
+    if n == 0:
+        return "No sessions use it any more."
+    return "1 session still uses it." if n == 1 else f"{n} sessions still use it."
+
+
+def also_mail(svc: Services, name: str) -> str:
+    """The "Receives mail" value of an older name, from its MX record: only what DNS says."""
+    from . import mailcheck
+
+    p = domains.primary(svc.settings)
+    try:
+        hosts = []
+        for r in mailcheck.RESOLVE(name, "MX"):
+            parts = r.split()
+            if len(parts) == 2 and parts[0].isdigit() and parts[1].rstrip("."):
+                hosts.append(parts[1].rstrip(".").lower())
+        if not hosts:
+            return st("wait", "No") + (
+                f"<small>{E(name)} has no MX record. To receive mail there: "
+                f"{E(name)} MX 10 {E(p)}.</small>"
+            )
+        mine = {a for v in mailcheck._addresses(p).values() for a in v}
+        for h in hosts:
+            if h in (name, p) or mine & {a for v in mailcheck._addresses(h).values() for a in v}:
+                return st("ok", "Yes") + f"<small>Mail to anyone@{E(name)} still arrives</small>"
+        return st("wait", "No") + f"<small>The MX record of {E(name)} names another server.</small>"
+    except Exception:  # noqa: BLE001 — DNS not answering: not known, never guessed
+        return st("mut", "Not known")
+
+
 # ── the pages ───────────────────────────────────────────────────────────────────────────────
 def _note(msg: str, err: str) -> str:
     out = ""
@@ -338,11 +380,15 @@ def list_html(svc: Services, who: dict[str, Any], msg: str = "", err: str = "") 
     p = domains.primary(svc.settings)
     items = ""
     for r in rows(svc.settings):
-        sub = (
-            "Links, members' addresses and e-mail use this name."
-            if r["role"] == "primary"
-            else f"Every page goes to {E(p)}."
-        )
+        if r["role"] == "primary":
+            sub = "Links, members' addresses and e-mail use this name."
+        elif r["role"] == "also":
+            line = sessions_line(domains.still_using(svc, r["name"]))
+            sub = f"Pages send people to {E(p)}; apps, files and mail still work here." + (
+                f" <b>{line}</b>" if line else ""
+            )
+        else:
+            sub = f"Every page goes to {E(p)}."
         items += (
             f'<a class="r" href="{PATH}/{E(r["name"])}"><span class="rt"><span class="t">{E(r["name"])}'
             f'{ROLE[r["role"]]}</span><span class="s">{sub}</span></span>'
@@ -496,6 +542,53 @@ def detail_html(
             "Make another domain the primary first.</p>"
         )
         over = ""
+    elif row["role"] == "also":
+        # board domains-detail-still. Its two buttons (Make it the primary again, Remove) are
+        # commands on the server for now: said in words, no button that does nothing
+        if row.get("dns") == "points_here":
+            here_v = st("ok", "Yes")
+        elif row.get("dns") == "not_yet":
+            here_v = st("wait", "No") + f"<small>{name} doesn't point at this belfry.</small>"
+        else:
+            here_v = st("mut", "Not known")
+        n = domains.still_using(svc, row["name"])
+        pairs = [
+            (
+                "What it does",
+                f"Also answers<small>The old name: its pages send people to {p}; apps, files and "
+                "incoming mail keep working.</small>",
+            )
+        ]
+        if n is not None:
+            count = "1 session" if n == 1 else f"{n} sessions"
+            pairs.append(
+                (
+                    "Still used by",
+                    f"{count}<small>Apps not updated yet, or browsers that haven't signed in "
+                    "again. Falls as people move.</small>",
+                )
+            )
+        pairs += [
+            ("Points here", here_v),
+            (
+                "Certificate",
+                st("ok", "Ready") if row.get("ready") else st("spin", "Making the certificate…"),
+            ),
+            ("Receives mail", also_mail(svc, row["name"])),
+            (
+                "Can send mail",
+                st("mut", f"As {domains.primary(settings)}")
+                + f"<small>Mail written from name@{name} leaves as name@{p}.</small>",
+            ),
+        ]
+        foot = (
+            '<p class="lead" style="font-size:14px;margin:0">Making it the primary again, or '
+            "removing it, is done on the server: "
+            f'<span class="cmd">belfry domains primary {name}</span>, '
+            f'<span class="cmd">belfry domains remove {name}</span>. Removing it stops apps, '
+            "files and mail on this name.</p>"
+        )
+        over = ""
     else:
         if row.get("dns") == "points_here":
             names = f"{name} and *.{name}" if row.get("wildcard") else name
@@ -638,7 +731,7 @@ def register(app: FastAPI) -> None:
         s = state_of(row)
         if s == "removing":
             return RedirectResponse(PATH, status_code=303)
-        if s not in ("primary", "ready"):
+        if s not in ("primary", "ready") and row["role"] != "also":
             return RedirectResponse(f"{PATH}/{row['name']}/check", status_code=303)
         return page(request, await run_in_threadpool(detail_html, svc(request), me, row))
 
@@ -649,6 +742,8 @@ def register(app: FastAPI) -> None:
             return me
         if row is None or state_of(row) in ("primary", "removing"):
             return to(request, PATH, err="" if row else "gone")
+        if row["role"] == "also":  # an older name has no "on its way" page
+            return RedirectResponse(f"{PATH}/{row['name']}", status_code=303)
         _msg, err = flash.peek(request, svc(request))
         return page(request, await run_in_threadpool(check_html, svc(request), me, row, err))
 
@@ -685,7 +780,7 @@ def register(app: FastAPI) -> None:
             return me
         if row is None:
             return to(request, PATH, err="gone")
-        if state_of(row) != "ready":
+        if state_of(row) != "ready" or row["role"] == "also":
             return RedirectResponse(f"{PATH}/{row['name']}", status_code=303)
         return page(request, await run_in_threadpool(detail_html, svc(request), me, row, True))
 
@@ -700,6 +795,8 @@ def register(app: FastAPI) -> None:
             return to(request, PATH, err="gone")
         if row["role"] == "primary":
             return to(request, PATH, err="primary")
+        if row["role"] == "also":
+            return to(request, PATH, err="also")
         try:
             if row.get("waiting"):
                 await run_in_threadpool(domains.stop_waiting, s.settings, row["name"])

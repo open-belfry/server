@@ -136,9 +136,12 @@ def mask(email: str) -> str:
 
 
 def domains(settings: Any) -> set[str]:
+    from . import domains as other
     from . import pages
 
-    return {d.lower() for d in (settings.nip05_domain, pages.site_domain(settings)) if d}
+    # …and the belfry's older names (docs/domains.md): name@old signs in as name@domain
+    own = {d.lower() for d in (settings.nip05_domain, pages.site_domain(settings)) if d}
+    return own | set(other.also(settings))
 
 
 class Sessions:

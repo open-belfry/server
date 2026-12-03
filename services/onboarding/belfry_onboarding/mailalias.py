@@ -112,8 +112,13 @@ def _write(svc: Services, channel: str, name: str) -> str:
 def clean(svc: Services, wanted: Any) -> str:
     """WANTED as typed: trimmed, lowercased, without "@<this belfry's domain>"."""
     name = str(wanted or "").strip().lower()
+    from . import domains
+
     dom = (svc.settings.nip05_domain or "").lower()
-    return name.removesuffix("@" + dom) if dom else name
+    for d in [dom, *domains.also(svc.settings)]:  # …or an older name of the belfry
+        if d and name.endswith("@" + d):
+            return name.removesuffix("@" + d)
+    return name
 
 
 def _person(svc: Services, name: str) -> str:

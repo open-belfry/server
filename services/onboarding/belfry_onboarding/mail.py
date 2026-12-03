@@ -122,8 +122,28 @@ def domains_in(svc: Services) -> set[str]:
     from . import domainrules
 
     own = domain(svc)
-    others = domainrules.accepted(getattr(svc.settings, "redirect_domains", "") or "", own)
-    return {own, *others}
+    also, others = domainrules.plan(
+        own,
+        getattr(svc.settings, "also_domains", "") or "",
+        getattr(svc.settings, "redirect_domains", "") or "",
+    )
+    return {own, *also, *others}
+
+
+def also_domains(svc: Services) -> list[str]:
+    """The older names of this belfry (ALSO_DOMAINS): name@old is name@domain everywhere."""
+    from . import domainrules
+
+    return domainrules.plan(domain(svc), getattr(svc.settings, "also_domains", "") or "", "")[0]
+
+
+def home_address(svc: Services, address: str) -> str:
+    """ADDRESS with the belfry's current domain when its domain is an older name of this belfry
+    (name@old → name@domain); any other address unchanged."""
+    local, at, dom = (address or "").rpartition("@")
+    if at and dom.lower().rstrip(".") in also_domains(svc):
+        return f"{local}@{domain(svc)}"
+    return address
 
 
 def _limited(key: str, limit: int, seconds: float) -> bool:
@@ -1278,7 +1298,9 @@ def outgoing(
     delivery report is sealed to, "" for the account key) a mail with an HTML part leaves as
     one copy per recipient, each with its own picture (docs/receipts.md §4), unless the rumor
     says ``["receipts", "off"]``."""
-    mail_from = tag(rumor, "mail-from").lower()
+    # an app that still knows the belfry by an older name composes as name@old: the same
+    # mailbox, and the mail leaves as name@domain (docs/domains.md)
+    mail_from = home_address(svc, tag(rumor, "mail-from").lower())
     rcpts = [r.strip() for r in tags(rumor, "rcpt-to") if "@" in r][:MAX_RCPT]
     local, _, dom = mail_from.rpartition("@")
     if not rcpts:
@@ -1303,8 +1325,13 @@ def outgoing(
     if not raw and tag(rumor, "x"):
         raise MailError(554, "Large mails cannot be sent yet.")
     msg = parse(raw.encode("utf-8"))
-    if address_of(msg["From"]) != mail_from:
+    written = address_of(msg["From"])
+    if home_address(svc, written) != mail_from:
         raise MailError(554, "The From header must be your own address.")
+    if written != mail_from:  # written with an older name of the belfry: the name stays
+        shown = email.utils.parseaddr(str(msg["From"] or ""))[0]
+        del msg["From"]
+        msg["From"] = email.utils.formataddr((shown, mail_from))
     del msg["Bcc"]
     if not msg["Date"]:
         msg["Date"] = email.utils.formatdate(localtime=False)

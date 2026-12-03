@@ -52,6 +52,14 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser(
         "usernames", help="members whose username is still a number get their name as a slug"
     )
+    move = sub.add_parser(
+        "nip05-move",
+        help="after a move to a new domain: profiles that say <username>@<the old domain> get "
+        "<username>@<domain> (accounts with their own key are left alone)",
+    )
+    move.add_argument(
+        "--dry-run", action="store_true", help="say what would change, change nothing"
+    )
     sub.add_parser(
         "publish-starter-events",
         help="publish the missing profile, follow and relay lists of every active pass",
@@ -294,6 +302,10 @@ def main(argv: list[str] | None = None) -> int:
         from . import usernames
 
         result = usernames.backfill(services)
+    elif args.command == "nip05-move":
+        from . import usernames
+
+        result = usernames.nip05_move(services, dry_run=args.dry_run)
     elif args.command == "import-stewards":
         from . import stewards
         from .clients.authentik import AuthentikClient

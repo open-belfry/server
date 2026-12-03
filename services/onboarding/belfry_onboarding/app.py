@@ -407,6 +407,8 @@ def create_app(services: Services | None = None) -> FastAPI:
     wallet_tokens.register(app)  # /wallet/pass-tokens: the pass's tokens for the wallet
     holder_invites.register(app)  # /api/invites: invites by e-mail, signed with the holder's key
     discovery.register(app)  # /.well-known/belfry.json, /api/me, CORS of /api/* (discovery.py)
+    # which older name of the belfry a request came in through (docs/domains.md)
+    app.add_middleware(domains.ArrivedMiddleware)
     email_code.register(app)  # /api/email-code: an app's own key proves an e-mail address
     meetingguests.register(app)  # /api/meeting-guests: people a meeting's host adds by name
     # The repo's brand/ folder (Open Source Village logos, Geist fonts, tokens.css) at /brand:

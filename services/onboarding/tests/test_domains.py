@@ -539,8 +539,12 @@ def test_belfry_json_names_the_primary_and_the_redirects(settings):
     settings.site_url = "https://belfry.test"
     doc = discovery.document(settings)
     assert doc["domain"] == "belfry.test"
-    assert doc["domains"] == {"primary": "belfry.test", "redirects": []}
+    assert doc["domains"] == {"primary": "belfry.test", "redirects": [], "also": []}
     settings.redirect_domains = "belfry.com, example.net bad_name belfry.test"
     doc = discovery.document(settings)
-    assert doc["domains"] == {"primary": "belfry.test", "redirects": ["belfry.com", "example.net"]}
+    assert doc["domains"] == {
+        "primary": "belfry.test",
+        "redirects": ["belfry.com", "example.net"],
+        "also": [],
+    }
     assert doc["domain"] == "belfry.test"

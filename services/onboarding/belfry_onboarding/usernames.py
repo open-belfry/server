@@ -357,6 +357,78 @@ def backfill(svc: Services) -> dict[str, str]:
     return done
 
 
+def nip05_move(svc: Services, dry_run: bool = False) -> dict[str, list[str]]:
+    """After the belfry moved to a new domain (docs/domains.md): every account whose profile
+    says ``<its own username>@<an older name of the belfry>`` gets ``<username>@<domain>`` in
+    it, through the signer; nothing else in the profile changes. Left alone: accounts that hold
+    their own key, profiles with any other address (or none), and profiles that cannot be read.
+    ``{"moved": [...], "kept": [...], "skipped": [...]}``, each entry ``<username>: <why>``;
+    with DRY_RUN nothing is published (CLI ``nip05-move``)."""
+    from . import community, core, domains
+
+    out: dict[str, list[str]] = {"moved": [], "kept": [], "skipped": []}
+    old = domains.also(svc.settings)
+    domain = (svc.settings.nip05_domain or "").lower()
+    if not old or not domain or svc.relay is None:
+        return out
+    seen: set[int] = set()
+    for row in svc.odoo.search_read(
+        "belfry.pass", [["state", "=", "active"]], core.pass_fields(svc, "partner_id", "tier")
+    ):
+        partner = core.m2o_id(row.get("partner_id"))
+        if not partner or partner in seen:
+            continue
+        seen.add(partner)
+        who = f"partner-{partner}"
+        try:
+            found = community.member_token(svc, partner)
+            if found is None:
+                out["skipped"].append(f"{who}: holds its own key")
+                continue
+            pubkey, token = found
+            name = current(svc, token)
+            who = name or who
+            if not name:
+                out["skipped"].append(f"{who}: no username")
+                continue
+            events = community.query(svc, [{"kinds": [0], "authors": [pubkey], "limit": 1}])
+            if not events:
+                out["skipped"].append(f"{who}: no profile")
+                continue
+            try:
+                content = json.loads(events[0].get("content") or "{}")
+            except ValueError:
+                content = None
+            if not isinstance(content, dict):
+                out["skipped"].append(f"{who}: profile not readable")
+                continue
+            now = str(content.get("nip05") or "")
+            if now.lower() not in {f"{name}@{o}" for o in old}:
+                out["kept"].append(f"{who}: {now or 'no address'}")
+                continue
+            if not dry_run:
+                content["nip05"] = f"{name}@{domain}"
+                at = max(int(time.time()), int(events[0].get("created_at") or 0) + 1)
+                sign = lambda u, t=token, k=pubkey: svc.keycast.sign_event(  # noqa: E731
+                    t, {"pubkey": k, **u}
+                )
+                # the profile's own tags stay with it
+                event = sign(
+                    {
+                        "kind": 0,
+                        "created_at": at,
+                        "tags": events[0].get("tags") or [],
+                        "content": json.dumps(content),
+                    }
+                )
+                svc.relay.publish(event, sign)
+            out["moved"].append(f"{who}: {now} -> {name}@{domain}")
+        except Exception as exc:  # noqa: BLE001 — one account's failure must not stop the others
+            log.warning("usernames: nip05 of partner %s not moved: %s", partner, exc)
+            out["skipped"].append(f"{who}: failed ({type(exc).__name__})")
+    return out
+
+
 def change(svc: Services, pubkey: str, wanted: str) -> dict[str, str]:
     from . import community, core, mail
     from .holder_invites import ApiError

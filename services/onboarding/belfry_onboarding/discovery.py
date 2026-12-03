@@ -74,6 +74,23 @@ def _redirects(settings: Any) -> list[str]:
     return domains.redirects(settings)
 
 
+def _also(settings: Any) -> list[str]:
+    from . import domains
+
+    return domains.also(settings)
+
+
+def moved(settings: Any, headers: Any) -> dict[str, str] | None:
+    """``{"from", "to"}`` for a document asked through an older name of this belfry (the proxy
+    passes the host that was asked): an app that fetched belfry.json there learns where the
+    belfry is now. None for the primary and for any name that is not this belfry's own."""
+    from . import domains
+
+    old = domains.arrived(settings, headers)
+    to = domains.primary(settings)
+    return {"from": old, "to": to} if old and to else None
+
+
 def document(settings: Any) -> dict[str, Any]:
     """The discovery document. Addresses not configured here are left out."""
     public = _url(settings.public_url)
@@ -108,7 +125,7 @@ def document(settings: Any) -> dict[str, Any]:
         "domain": domain,
         # docs/domains.md: the one name in links and addresses, and the belfry's other domains
         # whose pages redirect to it
-        "domains": {"primary": domain, "redirects": _redirects(settings)},
+        "domains": {"primary": domain, "redirects": _redirects(settings), "also": _also(settings)},
         "nip05_domain": settings.nip05_domain,
         "site": site,
         "pass": public,
@@ -280,6 +297,9 @@ def allowed_origin(settings: Any, origin: str | None, svc: Services | None = Non
 
         allowed.append(f"https://{domain}")
         allowed += [f"https://{name}.{domain}" for name in OWN_HOST]  # chat.<domain>
+        # the chat of an older name: its pages redirect now, but a tab opened before the move
+        # keeps calling until it is reloaded (docs/domains.md)
+        allowed += [f"https://{name}.{old}" for old in _also(settings) for name in OWN_HOST]
     if "*" in allowed:
         return "*"
     if origin.rstrip("/") in allowed:
@@ -457,6 +477,9 @@ def register(app: FastAPI) -> None:
     async def well_known(request: Request) -> JSONResponse:
         services = request.app.state.services
         doc = document(services.settings)
+        # asked through an older name (docs/domains.md): everything above is the primary's
+        if was := moved(services.settings, request.headers):
+            doc["moved"] = was
         # the community's admins (keys): they administer every channel too (zooid patch 0003)
         try:
             from . import apps

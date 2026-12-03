@@ -777,6 +777,8 @@ services:
       # the belfry's other domains, which redirect to this one (docs/domains.md; the proxy's
       # file is written from the same setting by `belfry apply`)
       REDIRECT_DOMAINS: ${REDIRECT_DOMAINS:-}
+      # older names of this belfry that also answer (docs/domains.md, "The primary switch")
+      ALSO_DOMAINS: ${ALSO_DOMAINS:-}
       PASS_SIGNIN: ${PASS_SIGNIN:-authentik}
       # push notifications to the phone apps go through this gateway (push.py); empty: no push
       PUSH_GATEWAY_URL: ${PUSH_GATEWAY_URL-https://push.belfry.sh}
@@ -799,7 +801,10 @@ services:
     group_add: *secret-group
     secrets: [apns_key, fcm_service_account]
     environment:
-      PUBLIC_URL: https://push.${BELFRY_DOMAIN:-localhost}
+      # the address belfries sign their requests for (NIP-98). A gateway whose belfry moved to
+      # another domain keeps its old address (PUSH_PUBLIC_URL, written by `belfry domains
+      # primary`): every other belfry and every released app knows it by that one
+      PUBLIC_URL: ${PUSH_PUBLIC_URL:-https://push.${BELFRY_DOMAIN:-localhost}}
       APNS_KEY_ID: ${APNS_KEY_ID:-}
       APNS_TEAM_ID: ${APNS_TEAM_ID:-}
       APNS_TOPIC: ${APNS_TOPIC:-sh.belfry.app}
@@ -829,6 +834,8 @@ services:
     ports: ["2525:2525"]
     environment:
       NIP05_DOMAIN: ${NIP05_DOMAIN:-localhost}
+      # older names of this belfry: STARTTLS answers each with its own certificate
+      ALSO_DOMAINS: ${ALSO_DOMAINS:-}
       MAIL_BACKEND: http://onboarding:8100
       MAIL_PORT: "2525"
       MAIL_CERTS: /caddy/caddy/certificates

@@ -491,7 +491,10 @@ def blossom_base(svc: Services) -> str:
 
 
 def _blossom_hosts(svc: Services) -> set[str]:
-    hosts = {f"blossom.{domain(svc)}".lower()}
+    from . import domains
+
+    # …and under the belfry's older names: what was uploaded before a move keeps its address
+    hosts = {f"blossom.{d}".lower() for d in [domain(svc), *domains.also(svc.settings)]}
     m = re.fullmatch(r"https://([a-z0-9.-]+)", blossom_base(svc).lower())
     if m:
         hosts.add(m.group(1))

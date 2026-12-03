@@ -96,6 +96,14 @@ def _domain(svc: Services) -> str:
     return (svc.settings.nip05_domain or "").lower()
 
 
+def _domains(svc: Services) -> list[str]:
+    """The belfry's domain and its older names (docs/domains.md): all of them are "this
+    belfry" for the loop guards."""
+    from . import domains
+
+    return [d for d in dict.fromkeys([_domain(svc), *domains.also(svc.settings)]) if d]
+
+
 def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -199,7 +207,7 @@ def _ours(dom: str, mine: str) -> bool:
 
 
 def own_domain(svc: Services, address: str) -> bool:
-    return _ours(address.rpartition("@")[2], _domain(svc))
+    return any(_ours(address.rpartition("@")[2], d) for d in _domains(svc))
 
 
 # ── the API ─────────────────────────────────────────────────────────────────────────────────
@@ -484,16 +492,16 @@ def skip_reason(
     if rec.get("state") != "on":
         return "pending"
     fields, _, _ = _split(raw)
-    dom = _domain(svc)
+    mine = _domains(svc)
     for f in fields:
-        if _name(f) == HEADER.lower() and _value(f).decode("ascii", "replace").lower() == dom:
+        if _name(f) == HEADER.lower() and _value(f).decode("ascii", "replace").lower() in mine:
             return "forwarded already"
     target = rec["address"].lower()
     sender = (sender or "").lower()
     sdom = sender.rpartition("@")[2]
     if sender == target:
         return "from the forward address"
-    if _ours(sdom, dom):
+    if any(_ours(sdom, d) for d in mine):
         return "from this belfry's domain"
     if not _public_provider(target) and sdom == target.rpartition("@")[2]:
         return "from the forward address's domain"

@@ -36,7 +36,17 @@
 #   belfry domains add NAME [--no-check]   every page of NAME, www.NAME, chat.NAME and
 #                                    belfry.NAME goes to the same place on the belfry's domain.
 #                                    NAME's DNS must point at this server (--no-check: not asked)
+#   belfry domains add NAME --also   NAME is another name of this belfry: its pages redirect,
+#                                    and apps, relays, the API and mail keep working on it
+#   belfry domains role NAME also|redirect   change what NAME is
 #   belfry domains remove NAME       NAME stops answering
+#   belfry domains hosts [NAME]      every host that asks for a certificate (with NAME: as they
+#                                    would be with NAME as the belfry's domain)
+#   belfry domains primary NAME [--yes] [--no-check] [--no-backup-check]
+#                                    MOVE the belfry to NAME: it becomes the domain in links,
+#                                    addresses and mail, and today's domain keeps answering as
+#                                    an older name (docs/domains.md, "The primary switch"). The
+#                                    way back is the same command with the old name
 #   belfry app install NAME DIR      serve a built web app at <domain>/NAME/ (list, remove NAME;
 #                                    the shipped one, the chat at chat.<domain>, comes with belfry apply)
 #   belfry compose ARGS…             docker compose with the right files and profile
@@ -47,6 +57,7 @@
 #   BELFRY_EXTRA_APPS                apps added on apps.<domain>: calendar vote wallet groups village
 #   BELFRY_REDIRECT_DOMAINS          other domains whose pages redirect to this belfry's (space-
 #                                    separated; empty: none; docs/domains.md)
+#   BELFRY_ALSO_DOMAINS              older names of this belfry that also answer (the same)
 #   BELFRY_REGISTER                  belfry | odoo: who is who lives in the belfry's own register
 #                                    (no Odoo) or in Odoo (the add-on: billing, shifts, CRM)
 #   BELFRY_SIGNER                    keycast | belfry: who holds the members' keys. belfry =
@@ -259,7 +270,7 @@ cmd_config() {
   local changed=0
   say "Settings"
   if [[ -n "${BELFRY_DOMAIN:-}" && -n "$(env_get BELFRY_DOMAIN)" && "$BELFRY_DOMAIN" != "$(env_get BELFRY_DOMAIN)" ]]; then
-    die "this Belfry runs on $(env_get BELFRY_DOMAIN); moving it to another domain is not supported by config (certificates and passes carry the name)"
+    die "this Belfry runs on $(env_get BELFRY_DOMAIN); config does not move it to another domain (certificates and passes carry the name): belfry domains primary $BELFRY_DOMAIN does, and keeps the old name working"
   fi
   if [[ -n "${BELFRY_NAME:-}" ]]; then pairs+=(COMMUNITY_NAME "$BELFRY_NAME" COMPANY_NAME "$BELFRY_NAME"); fi
   if [[ -n "${BELFRY_MAIL_FROM:-}" ]]; then pairs+=(MAIL_FROM "$BELFRY_MAIL_FROM"); fi
@@ -304,9 +315,15 @@ cmd_config() {
   fi
   if [[ -n "${BELFRY_REDIRECT_DOMAINS+set}" ]]; then  # may be empty: none
     local rd
-    rd=$(python3 "$DOMAINRULES" normalize "$(env_get BELFRY_DOMAIN)" "$BELFRY_REDIRECT_DOMAINS" 2>&1) \
+    rd=$(python3 "$DOMAINRULES" normalize "$(env_get BELFRY_DOMAIN)" "$BELFRY_REDIRECT_DOMAINS" "${BELFRY_ALSO_DOMAINS-$(env_get ALSO_DOMAINS)}" 2>&1) \
       || die "BELFRY_REDIRECT_DOMAINS: $(domain_refusal "$rd")"
     pairs+=(REDIRECT_DOMAINS "$rd")
+  fi
+  if [[ -n "${BELFRY_ALSO_DOMAINS+set}" ]]; then  # may be empty: none
+    local ad
+    ad=$(python3 "$DOMAINRULES" normalize-also "$(env_get BELFRY_DOMAIN)" "$BELFRY_ALSO_DOMAINS" "${BELFRY_REDIRECT_DOMAINS-$(env_get REDIRECT_DOMAINS)}" 2>&1) \
+      || die "BELFRY_ALSO_DOMAINS: $(domain_refusal "$ad")"
+    pairs+=(ALSO_DOMAINS "$ad")
   fi
   if [[ -n "${BELFRY_GIT_REPO:-}" ]]; then
     [[ "$BELFRY_GIT_REPO" =~ ^(nostr|https):// ]] || die "BELFRY_GIT_REPO is a nostr:// (ngit) or https:// URL"
@@ -563,6 +580,7 @@ cmd_apply() {
     say "No prebuilt images for this version of the code: building them here (the signer takes 15 to 30 minutes)"
   fi
   shipped_apps
+  also_env  # the signer's list of the belfry's own hosts, before it starts
   write_domains || say "  warning: the domain redirects could not be written"  # before the proxy starts or reloads
   # the signer's token and master key, on a belfry installed before they existed
   if own_signer && [[ ! -s "$SECRETS/signer_token" || ! -s "$SECRETS/signer_master_key" ]]; then
@@ -839,6 +857,8 @@ SETUP_KEYS=(BELFRY_RESEND_API_KEY BELFRY_LETTERMINT_API_KEY BELFRY_MAIL_FROM BEL
   BELFRY_GIT_REPO BELFRY_STRIPE_PUBLISHABLE_KEY BELFRY_STRIPE_SECRET_KEY BELFRY_MOLLIE_API_KEY
   BELFRY_ACCOUNTING_ODOO_URL BELFRY_ACCOUNTING_ODOO_DB BELFRY_ACCOUNTING_ODOO_ISSUER
   BELFRY_ACCOUNTING_ODOO_API_KEY BELFRY_EXTRA_APPS BELFRY_REDIRECT_DOMAINS)
+# BELFRY_ALSO_DOMAINS is not among them: an older name is given its role on the server
+# (belfry domains), never from the page
 
 setup_folder() {
   mkdir -p "$SETUP_DIR"
@@ -1290,7 +1310,8 @@ domain_refusal() {  # "<reason>: <name>" from domainrules.py, in words
     under_primary) echo "$name is under this belfry's own domain" ;;
     overlap) echo "$name shares a host (www., chat. or belfry.) with another of the belfry's domains" ;;
     duplicate) echo "$name is on the list already" ;;
-    limit) echo "a belfry holds at most ten other domains" ;;
+    limit) echo "a belfry holds at most ten domains that redirect, and three older names" ;;
+    nested) echo "$name sits under, or over, another of the belfry's domains" ;;
     *) echo "$1" ;;
   esac
 }
@@ -1302,8 +1323,9 @@ write_domains() {
   local dir="$APPS_DIR/_domains" text
   local file="$dir/redirects.caddy"
   mkdir -p "$dir"; chmod 755 "$dir" 2>/dev/null || true
-  if ! text=$(python3 "$DOMAINRULES" caddy "$(env_get BELFRY_DOMAIN)" "$(env_get REDIRECT_DOMAINS)" 2>&1); then
-    say "  warning: REDIRECT_DOMAINS in infra/.env is not accepted ($(domain_refusal "$text")): no domain redirects until it is fixed"
+  local push=""; push_gateway && push=push
+  if ! text=$(python3 "$DOMAINRULES" caddy "$(env_get BELFRY_DOMAIN)" "$(env_get REDIRECT_DOMAINS)" "$(env_get ALSO_DOMAINS)" $push 2>&1); then
+    say "  warning: REDIRECT_DOMAINS or ALSO_DOMAINS in infra/.env is not accepted ($(domain_refusal "$text")): none of the belfry's other domains answers until it is fixed"
     text=""
   fi
   if [[ -z "$text" ]]; then rm -f "$file"; return 0; fi
@@ -1312,6 +1334,13 @@ write_domains() {
   mv "$file.new" "$file"
   compose ps --status running -q proxy 2>/dev/null | grep -q . || return 0
   local check=(compose exec -T proxy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile)
+  # The running proxy still has the domain it started with. After a move (belfry domains
+  # primary) that is the OLD one, and the file now holds sites for that very name: asked there,
+  # the configuration would be refused for the wrong reason and the old name put aside. Ask a
+  # proxy as it will start instead (the new settings, nothing listening).
+  if [[ "$(compose exec -T proxy printenv BELFRY_DOMAIN 2>/dev/null | tr -d '\r\n')" != "$(env_get BELFRY_DOMAIN)" ]]; then
+    check=(compose run --rm --no-deps -T proxy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile)
+  fi
   if ! "${check[@]}" >/dev/null 2>&1; then
     mv "$file" "$file.refused"
     if "${check[@]}" >/dev/null 2>&1; then
@@ -1321,45 +1350,250 @@ write_domains() {
     fi
   fi
 }
+# The signer's lists of the belfry's own hosts under its other names (docker-compose.signer.yml
+# reads SIGNER_ALSO_*): derived from ALSO_DOMAINS and REDIRECT_DOMAINS at every apply, so they
+# never disagree. An outside app is refused a signature for the belfry's hosts on every one.
+also_env() {
+  local out api relays blossom push="-"
+  push_gateway && push=push
+  out=$(python3 "$DOMAINRULES" signer "$(env_get BELFRY_DOMAIN)" "$(env_get ALSO_DOMAINS)" "$push" "$(env_get REDIRECT_DOMAINS)" 2>/dev/null) || return 0
+  api=$(sed -n 1p <<<"$out"); relays=$(sed -n 2p <<<"$out"); blossom=$(sed -n 3p <<<"$out")
+  if [[ "$api" != "$(env_get SIGNER_ALSO_API_HOSTS)" || "$relays" != "$(env_get SIGNER_ALSO_RELAY_HOSTS)" || "$blossom" != "$(env_get SIGNER_ALSO_BLOSSOM_HOSTS)" ]]; then
+    env_set SIGNER_ALSO_API_HOSTS "$api" SIGNER_ALSO_RELAY_HOSTS "$relays" SIGNER_ALSO_BLOSSOM_HOSTS "$blossom"
+  fi
+}
+# dns_points_here PRIMARY NAME [wildcard]: NAME's DNS (and, with "wildcard", the names under it)
+# points at this belfry; else says what to set and fails.
+dns_points_here() {
+  local out rc=0
+  out=$(python3 "$DOMAINRULES" check "$1" "$2") || rc=$?
+  case $rc in
+    0) if grep -qx wildcard_missing <<<"$out"; then
+         if [[ "${3:-}" == wildcard ]]; then
+           say "The names under $2 do not point at this belfry yet (the * record; asked for chat.$2). Every service has its own host there. Set these records at its DNS provider (@ is the domain itself, * every name under it), then run this again:"
+           tail -n +2 <<<"$out" | grep -v '^wildcard_missing$' | sed 's/^/  /'
+           return 1
+         fi
+         say "  note: chat.$2 does not point here yet (the * record): chat.$2 and belfry.$2 answer once it does"
+       fi ;;
+    3) say "$2 does not point at this belfry yet. Set these records at its DNS provider (@ is the domain itself, * every name under it), then run this again:"
+       tail -n +2 <<<"$out" | sed 's/^/  /'
+       return 1 ;;
+    *) say "The DNS of $2 could not be read; try again (or --no-check when you know it points here)"; return 1 ;;
+  esac
+}
+# A belfry the switch can move: its own register and signer, its own sign-in, none of the Open
+# Source Village apps. Says why not, in words, and fails.
+movable() {
+  no_odoo || { say "This belfry keeps its register in Odoo (REGISTER is not belfry): invoices, payment links and Odoo's own settings carry the domain, and the switch does not move them."; return 1; }
+  own_signer || { say "This belfry signs with Keycast (SIGNER is not belfry): Keycast and Authentik hold the domain in their own databases (tenant, OIDC issuer, redirect addresses), and the switch does not move them. Move to Belfry's own signer first (docs/own-signer.md)."; return 1; }
+  [[ "$(env_get PASS_SIGNIN)" != authentik ]] || { say "This belfry signs people in through Authentik (PASS_SIGNIN=authentik): its addresses are in Authentik's database, and the switch does not move them."; return 1; }
+  if osv_apps || [[ -n "$(extra_apps)" ]]; then
+    say "This belfry runs Open Source Village apps (OSV_APPS=1 or EXTRA_APPS): their addresses are built into their images, and the switch does not rebuild or move them."; return 1
+  fi
+}
+# recent_backup: a backup made in the last 24 hours, here or at a BACKUP_TARGET that is a folder
+recent_backup() {
+  local dir
+  for dir in "$HOME/belfry-backups" "$(env_get BACKUP_TARGET)"; do
+    dir=${dir#file://}
+    [[ "$dir" == /* && -d "$dir" ]] || continue
+    if find "$dir" -maxdepth 1 -name 'belfry-*.tar.age' -mmin -1440 2>/dev/null | grep -q .; then return 0; fi
+  done
+  return 1
+}
+# domains_primary NEW: the belfry moves to NEW (docs/domains.md, "The primary switch"). A rename
+# plus an alias: every setting that carries the domain is written again for NEW (prod-env.sh, as
+# install.sh does), and today's domain goes into ALSO_DOMAINS, where the proxy keeps it answering.
+domains_primary() {
+  local new=$1 yes=$2 nocheck=$3 nobackup=$4
+  local old also redirects d
+  old=$(env_get BELFRY_DOMAIN); also=$(env_get ALSO_DOMAINS); redirects=$(env_get REDIRECT_DOMAINS)
+  [[ -n "$new" ]] || die "usage: belfry domains primary NAME [--yes] [--no-check] [--no-backup-check]"
+  [[ -n "$old" ]] || die "BELFRY_DOMAIN is not set in $ENV_FILE"
+  [[ "$new" != "$old" ]] || die "$new is this belfry's domain already"
+  movable || exit 1
+  # the lists as they will be: NEW out of both, the old domain first among the older names
+  local -a keep_also=("$old") keep_red=()
+  for d in $also; do [[ "$d" == "$new" || "$d" == "$old" ]] || keep_also+=("$d"); done
+  for d in $redirects; do [[ "$d" == "$new" || "$d" == "$old" ]] || keep_red+=("$d"); done
+  local new_also new_red
+  python3 "$DOMAINRULES" hosts "$new" >/dev/null 2>&1 || die "$(domain_refusal "format: $new")"
+  new_also=$(python3 "$DOMAINRULES" normalize-also "$new" "${keep_also[*]}" "${keep_red[*]:-}" 2>&1) \
+    || die "with $new as the domain: $(domain_refusal "$new_also")"
+  new_red=$(python3 "$DOMAINRULES" normalize "$new" "${keep_red[*]:-}" "$new_also" 2>&1) \
+    || die "with $new as the domain: $(domain_refusal "$new_red")"
+  if [[ $nocheck -eq 0 ]]; then dns_points_here "$old" "$new" wildcard || exit 1; fi
+  if [[ $nobackup -eq 0 ]] && ! recent_backup; then
+    die "no backup of the last 24 hours was found (in ~/belfry-backups or a BACKUP_TARGET folder). Make one first (infra/scripts/backup.sh run), or pass --no-backup-check when the backup is somewhere this command cannot see"
+  fi
+  local acme mail_from new_from push_note=""
+  acme=$(env_get ACME_EMAIL); [[ -n "$acme" ]] || die "ACME_EMAIL is not set in $ENV_FILE"
+  mail_from=$(env_get MAIL_FROM); new_from=$mail_from
+  if [[ "${mail_from,,}" == *"@$old" ]]; then new_from="${mail_from%@*}@$new"; fi
+  local hosts_new; hosts_new=$(python3 "$DOMAINRULES" hosts "$new" | wc -l)
+  say "Moving this belfry from $old to $new."
+  say ""
+  say "What changes:"
+  say "  - $new is the domain in links, in members' addresses (name@$new) and in new sign-ins."
+  say "  - Every service gets its host under $new ($hosts_new hosts: belfry domains hosts $new). The proxy asks for one certificate for each at its next start."
+  say "  - Browsers sign in again: the chat and the console open on chat.$new and belfry.$new, where no browser has a session yet. Pages of $old redirect there."
+  if [[ "$new_from" != "$mail_from" ]]; then
+    say "  - The belfry's own mails are sent from $new_from (was $mail_from). The mail provider must have $new verified as a sending domain BEFORE this, or sign-in codes will not arrive."
+  else
+    say "  - The belfry's own mails keep their sender, ${mail_from:-not set} (it is not an address at $old)."
+  fi
+  say "  - Mail for name@$new needs an MX record: $new MX 10 $new."
+  say "  - Passkeys were made for $old: they do not work on $new. People who signed in with one use the e-mail code and add a passkey again."
+  say "  - Wallet passes (EUDI) issued under $old name it as their issuer: they are not accepted at $new's door check."
+  say ""
+  say "What does not change:"
+  say "  - $old keeps answering for what apps, agents and other servers call: the API, the relays, the signer's relay, files, the phone apps' links, NIP-05 (name@$old still verifies), mail to name@$old."
+  say "  - Phone apps stay signed in: they keep talking to $old."
+  say "  - Nobody's key, membership, messages or files."
+  if push_gateway; then
+    push_note=$(env_get PUSH_PUBLIC_URL); push_note=${push_note:-https://push.$old}
+    say "  - The push gateway keeps its address, $push_note: every belfry and every phone app knows it by that one."
+  fi
+  say "  - The way back: belfry domains primary $old"
+  if [[ -f infra/.nginx ]]; then
+    say ""
+    say "This belfry sits behind the host's nginx: /etc/nginx/stream.d/belfry.conf and sites-available/belfry were written for $old by install.sh (as root). TLS for $new reaches the proxy through the map's default; plain http://$new is answered by nginx only when Belfry's server is the default one. Add $new there by hand when another site shares this server."
+  fi
+  say ""
+  if [[ $yes -eq 0 ]]; then
+    local typed=""
+    read -r -p "Type $new to move the belfry: " typed || true
+    [[ "$typed" == "$new" ]] || die "not moved (the name typed was not $new)"
+  fi
+  # every setting that carries the domain, as install.sh writes them
+  MAIL_FROM="$new_from" ODOO_HOST_PREFIX="$(env_get ODOO_HOST_PREFIX)" infra/scripts/prod-env.sh "$new" "$acme" >/dev/null \
+    || die "the settings could not be written for $new (infra/scripts/prod-env.sh)"
+  local -a pairs=(ALSO_DOMAINS "$new_also" REDIRECT_DOMAINS "$new_red")
+  # the gateway of the phone apps is known everywhere by the address it had: it keeps it
+  if push_gateway && [[ -z "$(env_get PUSH_PUBLIC_URL)" ]]; then pairs+=(PUSH_PUBLIC_URL "https://push.$old"); fi
+  env_set "${pairs[@]}"
+  also_env
+  mkdir -p "$SETUP_DIR"
+  python3 - "$SETUP_DIR/domains-switch.json" "$old" "$new" "${BELFRY_BY:-${SUDO_USER:-$(id -un)}}" <<'PY' || true
+import json, os, sys, time
+path, old, new, by = sys.argv[1:5]
+try:
+    data = json.load(open(path))
+    history = data.get("history") if isinstance(data, dict) else None
+except (OSError, ValueError):
+    history = None
+row = {"from": old, "to": new, "at": int(time.time()), "by": by}
+history = [h for h in (history or []) if isinstance(h, dict)][-19:] + [row]
+tmp = path + ".tmp"
+with open(tmp, "w") as f:
+    json.dump({**row, "history": history}, f)
+os.chmod(tmp, 0o644)
+os.replace(tmp, path)
+PY
+  record "The belfry moved from $old to $new ($old keeps answering)"
+  setup_status
+  say "Settings written for $new; $old is an older name that also answers."
+  [[ "$new_from" == "$mail_from" ]] || say "  MAIL_FROM=$new_from"
+  local left
+  left=$(grep -E "^[A-Z0-9_]+=.*(^|[^a-z0-9.-])${old//./\\.}([^a-z0-9.-]|$)" "$ENV_FILE" | cut -d= -f1 | grep -vxE 'ALSO_DOMAINS|PUSH_PUBLIC_URL|SIGNER_ALSO_[A-Z_]+' | tr '\n' ' ' || true)
+  [[ -z "$left" ]] || say "  note: these settings still name $old and were left as they are: $left"
+  if [[ "${BELFRY_NO_APPLY:-}" == 1 ]]; then
+    say "Not applied (BELFRY_NO_APPLY=1): belfry apply starts everything under the new name."
+  else
+    cmd_apply
+  fi
+  say ""
+  say "Check:"
+  say "  https://$new/                             the website"
+  say "  https://$new/.well-known/belfry.json      \"domain\": \"$new\", domains.also has $old"
+  say "  https://chat.$new/                        the chat (sign in with the e-mail code)"
+  say "  https://belfry.$new/domains               the console's Domains page"
+  say "  https://$old/                             redirects to https://$new/"
+  say "  https://$old/.well-known/belfry.json      the same document, with \"moved\""
+  say "  https://belfry.$old/api/v1/charter        answers (the API under the old name)"
+  say "  https://$old/.well-known/nostr.json?name=<a username>   still answers"
+  say "  belfry mailcheck                          after $new has its MX record"
+  say "Then, when you choose: belfry compose --profile app exec -T onboarding python -m belfry_onboarding nip05-move --dry-run"
+}
 cmd_domains() {
   [[ -f "$ENV_FILE" ]] || die "$ENV_FILE missing: run install.sh first"
-  local primary now d name="" nocheck=0 a
-  primary=$(env_get BELFRY_DOMAIN); now=$(env_get REDIRECT_DOMAINS)
+  local usage="usage: belfry domains [add NAME [--also] [--no-check] | role NAME also|redirect | remove NAME | hosts [NAME] | primary NAME [--yes] [--no-check] [--no-backup-check]]"
+  local primary now also d name="" nocheck=0 a as_also=0 yes=0 nobackup=0 role=""
+  primary=$(env_get BELFRY_DOMAIN); now=$(env_get REDIRECT_DOMAINS); also=$(env_get ALSO_DOMAINS)
   local action=${1:-list}; shift || true
   for a in "$@"; do
-    if [[ "$a" == --no-check ]]; then nocheck=1; elif [[ -z "$name" ]]; then name=${a,,}; name=${name%.}
-    else die "usage: belfry domains [add NAME [--no-check] | remove NAME]"; fi
+    if [[ "$a" == --no-check ]]; then nocheck=1
+    elif [[ "$a" == --also ]]; then as_also=1
+    elif [[ "$a" == --yes ]]; then yes=1
+    elif [[ "$a" == --no-backup-check ]]; then nobackup=1
+    elif [[ "$a" == --* ]]; then die "$usage"
+    elif [[ -z "$name" ]]; then name=${a,,}; name=${name%.}
+    elif [[ "$action" == role && -z "$role" ]]; then role=$a
+    else die "$usage"; fi
   done
+  local push=""; push_gateway && push=push
   case "$action" in
     list)
       say "$primary  primary"
+      for d in $also; do say "$d  also answers (an older name of $primary)"; done
       for d in $now; do say "$d  redirects to $primary"; done
       ;;
     add)
-      [[ -n "$name" ]] || die "usage: belfry domains add NAME [--no-check]"
-      local new out rc=0
-      new=$(python3 "$DOMAINRULES" normalize "$primary" "$now $name" 2>&1) || die "$(domain_refusal "$new")"
-      if [[ $nocheck -eq 0 ]]; then
-        out=$(python3 "$DOMAINRULES" check "$primary" "$name") || rc=$?
-        case $rc in
-          0) if grep -qx wildcard_missing <<<"$out"; then say "  note: chat.$name does not point here yet (the * record): chat.$name and belfry.$name answer once it does"; fi ;;
-          3) say "$name does not point at this belfry yet. Set these records at its DNS provider (@ is the domain itself, * every name under it), then run this again:"
-             tail -n +2 <<<"$out" | sed 's/^/  /'
-             exit 1 ;;
-          *) die "the DNS of $name could not be read; try again (or --no-check when you know it points here)" ;;
-        esac
+      [[ -n "$name" ]] || die "$usage"
+      local new
+      if [[ $as_also -eq 1 ]]; then
+        new=$(python3 "$DOMAINRULES" normalize-also "$primary" "$also $name" "$now" 2>&1) || die "$(domain_refusal "$new")"
+        if [[ $nocheck -eq 0 ]]; then dns_points_here "$primary" "$name" wildcard || exit 1; fi
+        BELFRY_ALSO_DOMAINS="$new" cmd_config
+      else
+        new=$(python3 "$DOMAINRULES" normalize "$primary" "$now $name" "$also" 2>&1) || die "$(domain_refusal "$new")"
+        if [[ $nocheck -eq 0 ]]; then dns_points_here "$primary" "$name" || exit 1; fi
+        BELFRY_REDIRECT_DOMAINS="$new" cmd_config
       fi
-      BELFRY_REDIRECT_DOMAINS="$new" cmd_config
+      ;;
+    role)
+      [[ -n "$name" && "$role" =~ ^(also|redirect)$ ]] || die "$usage"
+      [[ "$name" != "$primary" ]] || die "$name is this belfry's own domain (belfry domains primary moves the belfry)"
+      [[ " $now $also " == *" $name "* ]] || die "$name is not one of this belfry's other domains (belfry domains)"
+      local -a ka=() kr=()
+      for d in $also; do [[ "$d" == "$name" ]] || ka+=("$d"); done
+      for d in $now; do [[ "$d" == "$name" ]] || kr+=("$d"); done
+      if [[ "$role" == also ]]; then ka+=("$name"); else kr+=("$name"); fi
+      local na nr
+      na=$(python3 "$DOMAINRULES" normalize-also "$primary" "${ka[*]:-}" "${kr[*]:-}" 2>&1) || die "$(domain_refusal "$na")"
+      nr=$(python3 "$DOMAINRULES" normalize "$primary" "${kr[*]:-}" "$na" 2>&1) || die "$(domain_refusal "$nr")"
+      if [[ "$role" == also && $nocheck -eq 0 ]]; then dns_points_here "$primary" "$name" wildcard || exit 1; fi
+      if [[ "$role" == redirect ]]; then
+        say "note: as a redirect, only the pages of $name, www., chat. and belfry.$name answer: apps, relays, the API and mail on $name stop working."
+      fi
+      BELFRY_ALSO_DOMAINS="$na" BELFRY_REDIRECT_DOMAINS="$nr" cmd_config
       ;;
     remove)
-      [[ -n "$name" ]] || die "usage: belfry domains remove NAME"
+      [[ -n "$name" ]] || die "$usage"
       [[ "$name" != "$primary" ]] || die "$name is this belfry's own domain"
-      [[ " $now " == *" $name "* ]] || die "$name is not one of this belfry's other domains (belfry domains)"
       local keep=()
-      for d in $now; do [[ "$d" == "$name" ]] || keep+=("$d"); done
-      BELFRY_REDIRECT_DOMAINS="${keep[*]:-}" cmd_config
+      if [[ " $also " == *" $name "* ]]; then
+        for d in $also; do [[ "$d" == "$name" ]] || keep+=("$d"); done
+        say "note: $name was a name of this belfry: apps, relays, the API and mail on it stop working."
+        BELFRY_ALSO_DOMAINS="${keep[*]:-}" cmd_config
+      else
+        [[ " $now " == *" $name "* ]] || die "$name is not one of this belfry's other domains (belfry domains)"
+        for d in $now; do [[ "$d" == "$name" ]] || keep+=("$d"); done
+        BELFRY_REDIRECT_DOMAINS="${keep[*]:-}" cmd_config
+      fi
       ;;
-    *) die "usage: belfry domains [add NAME [--no-check] | remove NAME]" ;;
+    hosts)
+      # with NAME: as the hosts would be after `belfry domains primary NAME`
+      local p=$primary al=$also
+      if [[ -n "$name" && "$name" != "$primary" ]]; then
+        p=$name; al=$primary
+        for d in $also; do [[ "$d" == "$name" ]] || al+=" $d"; done
+      fi
+      python3 "$DOMAINRULES" hosts "$p" "$al" "$push" "$(env_get ODOO_HOST_PREFIX)" || die "$(domain_refusal "format: $p")"
+      ;;
+    primary) domains_primary "$name" "$yes" "$nocheck" "$nobackup" ;;
+    *) die "$usage" ;;
   esac
 }
 

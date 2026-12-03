@@ -165,6 +165,47 @@ def _device(data: Any) -> dict[str, Any]:
     }
 
 
+def for_device(svc: Services, device: dict[str, Any], plain: dict[str, Any]) -> dict[str, Any]:
+    """PLAIN as this device's app expects it. An app that signed in when the belfry had an older
+    name (docs/domains.md) knows its belfry by that name: ``domain`` and the host of ``url`` are
+    that name's (the app opens nothing for a belfry it does not know; chat.<old> still leads to
+    the same place). Any other device: PLAIN unchanged."""
+    from . import domains
+
+    try:
+        known = svc.odoo.push_domain(device["token"], device["pubkey"])
+    except Exception:  # noqa: BLE001 — a register without the table, or not readable: as before
+        return plain
+    now = str(plain.get("domain") or "")
+    if not known or known == now or known not in domains.also(svc.settings):
+        return plain
+    out = dict(plain, domain=known)
+    url = str(plain.get("url") or "")
+    if now and url.startswith(f"https://chat.{now}/"):
+        out["url"] = f"https://chat.{known}/" + url[len(f"https://chat.{now}/") :]
+    return out
+
+
+def stamp_domains(svc: Services) -> None:
+    """At start: devices registered before the belfry kept their names get the name it had then
+    (its oldest older name once it has moved, else its domain). Never raises."""
+    from . import domains
+
+    stamp = getattr(svc.odoo, "push_domains_stamp", None)
+    if stamp is None:
+        return
+    older = domains.also(svc.settings)
+    name = older[0] if older else domains.primary(svc.settings)
+    if not name:
+        return
+    try:
+        n = stamp(name)
+        if n:
+            log.info("push: %d devices are known under %s", n, name)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("push: device names not stamped: %s", type(exc).__name__)
+
+
 def devices(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]:
     from .holder_invites import ApiError
 
@@ -172,7 +213,15 @@ def devices(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]:
     reg = svc.odoo
     if "add" in data:
         dev = _device(data["add"]) | {"pubkey": caller, "partner_id": partner}
-        return {"id": reg.push_add(dev, int(time.time()))}
+        made = reg.push_add(dev, int(time.time()))
+        # the name of the belfry this app registered under (an older name, when the call came
+        # in through one): its notifications name that one (docs/domains.md)
+        from . import domains
+
+        known = domains.ARRIVED.get() or domains.primary(svc.settings)
+        if known:
+            reg.push_domain_set(dev["token"], caller, known)
+        return {"id": made}
     if "remove" in data:
         token = data["remove"]
         if not isinstance(token, str) or not token:
@@ -756,6 +805,7 @@ class Watcher:
     def _deliver(self, device: dict[str, Any], plain: dict[str, Any], collapse: str, urgent: bool):
         if self.gateway is None:
             return False
+        plain = for_device(self.svc, device, plain)
         result = self.gateway.send(device, encrypt(device["key"], fit(plain)), collapse, urgent)
         if result == "gone":
             self.svc.odoo.push_remove(device["token"])
@@ -964,6 +1014,7 @@ async def running(app: FastAPI):
     svc = app.state.services
     tasks: list[asyncio.Task[None]] = []
     if enabled(svc):
+        stamp_domains(svc)  # the name each phone knows this belfry by (docs/domains.md)
         try:
             _watcher = Watcher(svc, Gateway(svc))
             runner = Runner(svc, _watcher)

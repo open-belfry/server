@@ -215,6 +215,11 @@ def authorize(
     """The pubkey allowed to write, or raises BlossomAuthError (401 bad token, 403 no pass,
     411 / 413 for a guest's allowance). ``length``: the upload's Content-Length."""
     hosts = [h.strip().lower() for h in svc.settings.blossom_hosts.split(",") if h.strip()]
+    # the file server under an older name of the belfry (docs/domains.md): apps that still
+    # know it name it in their authorization
+    from . import domains
+
+    hosts += [f"blossom.{d}" for d in domains.also(svc.settings)]
     event = parse_authorization(authorization)
     pubkey = check_event(event, method, hosts)
     # the homepage key publishes the community's nsite (homepage.py); it holds no pass

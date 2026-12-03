@@ -166,7 +166,12 @@ def clean_checkout_url(svc: Services, raw: Any) -> str:
         raise ValueError("not a template")
     if not re.fullmatch(r"[a-z0-9.-]+", host) or ".." in host or u.netloc.lower() != host:
         raise ValueError("not a template")
-    if not (host == domain or host.endswith("." + domain)):
+    from . import domains as _names
+
+    # the belfry's domain or an older name of it (docs/domains.md: an address kept from before
+    # a move still leads here)
+    mine = [domain, *_names.also(svc.settings)]
+    if not any(host == d or host.endswith("." + d) for d in mine):
         raise ValueError("not on this domain")
     # the placeholders stand in the path or the query, never in the host
     if "{" in urlparse(url).netloc:

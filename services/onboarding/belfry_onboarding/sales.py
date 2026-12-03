@@ -1543,7 +1543,12 @@ def _own_url(svc: Services, url: Any) -> str | None:
         return None
     if u.params or not re.fullmatch(r"[a-z0-9.-]+", host):
         return None
-    if not (host == domain or host.endswith("." + domain)) or ".." in host:
+    from . import domains as _names
+
+    # the belfry's domain or an older name of it (docs/domains.md: an address kept from before
+    # a move still leads here)
+    mine = [domain, *_names.also(svc.settings)]
+    if not any(host == d or host.endswith("." + d) for d in mine) or ".." in host:
         return None
     path = quote(u.path or "/", safe="/-._~!$&'()*+,;=:@%")
     if not URL_PATH.match(path) or path.startswith("//"):

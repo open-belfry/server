@@ -268,7 +268,10 @@ def _own_page(svc: Services, channel: str, raw: Any) -> str:
 
     url = sales._own_url(svc, raw)
     domain = (svc.settings.nip05_domain or "").lower().strip(".")
-    if url is None or urlsplit(url).netloc != domain:
+    from . import domains as _names
+
+    # the website's own host, also under an older name of the belfry (its pages redirect)
+    if url is None or urlsplit(url).netloc not in (domain, *_names.also(svc.settings)):
         mark = (channel, hashlib.sha256(repr(raw).encode()).hexdigest()[:12])
         if mark not in _bad_pages:
             _bad_pages.add(mark)

@@ -119,6 +119,9 @@ def register(app: FastAPI) -> None:
             for u in (services.settings.public_url, services.settings.site_url)
             if u
         ]
+        from . import domains
+
+        urls = [each for u in urls for each in domains.same(services.settings, u)]
         try:
             event = parse_authorization(request.headers.get("authorization"))
             pubkey = check_nip98(event, "GET", urls)

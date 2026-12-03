@@ -130,6 +130,10 @@ class Settings(BaseSettings):
     # The belfry's other domains that redirect to this one (docs/domains.md, domains.py): names,
     # space- or comma-separated. The proxy's file is written from the same setting by the host.
     redirect_domains: str = Field(default="", alias="REDIRECT_DOMAINS")
+    # Domains that also answer: older names of this belfry (docs/domains.md, "The primary
+    # switch"). Apps, relays, mail and the API keep working on them; their pages redirect.
+    # Names, space- or comma-separated; written by `belfry domains primary` on the host.
+    also_domains: str = Field(default="", alias="ALSO_DOMAINS")
     # the pass pages' sign-in: belfry (own e-mail + code page, passlogin.py) or authentik
     pass_signin: str = Field(default="belfry", alias="PASS_SIGNIN")
     # /changelog (community.py): written by infra/scripts/changelog.sh on the host, mounted here

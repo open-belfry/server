@@ -328,6 +328,13 @@ def chat_names(svc: Services) -> set[str]:
     # (chat.<domain>, earlier apps.<domain>/chat): only the chat itself lives there
     domain = getattr(svc.settings, "nip05_domain", "") or ""
     legacy = {address(chat), f"apps.{domain}/chat"} if chat and domain else set()
+    if legacy:
+        # …and by its address under an older name of the belfry (docs/domains.md): those
+        # sessions are still the chat's
+        from . import domains
+
+        for old in domains.also(svc.settings):
+            legacy |= {f"chat.{old}", f"apps.{old}/chat"}
     return names | legacy | ({display_name(svc, chat), own_title(svc, chat)} - {""})
 
 

@@ -111,7 +111,9 @@ def route(svc: Services, wanted: str) -> str:
         if a["email"] == wanted:
             return a["email"]
     name, _, domain = wanted.partition("@")
-    if domain == (svc.settings.nip05_domain or "").lower() and name:
+    from . import domains
+
+    if domains.home(svc.settings, domain) == (svc.settings.nip05_domain or "").lower() and name:
         try:
             pubkey = svc.keycast.pubkey_for_name(name)
         except Exception:  # noqa: BLE001 — the signer not answering: tell every admin

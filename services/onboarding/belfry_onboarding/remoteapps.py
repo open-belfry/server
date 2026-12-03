@@ -230,6 +230,13 @@ class Own:
     api: frozenset[str] = field(default_factory=frozenset)
     relays: frozenset[str] = field(default_factory=frozenset)
     blossom: frozenset[str] = field(default_factory=frozenset)
+    # the belfry's other domains (ALSO_DOMAINS and REDIRECT_DOMAINS, docs/domains.md): as much
+    # its own as the domain
+    also: tuple[str, ...] = ()
+
+    def under(self, host: str) -> bool:
+        """HOST is the belfry's domain, an older name of it, or a host under one of them."""
+        return any(d and (host == d or host.endswith("." + d)) for d in (self.domain, *self.also))
 
 
 def _host(value: Any) -> str:
@@ -269,11 +276,20 @@ def own_hosts(settings: Any) -> Own:
         g("session_relay_url"),
     )
     blossom = hosts(g("blossom_public_url"), g("blossom_hosts"), g("homepage_upload_url"))
-    if domain:
-        api |= {domain} | {f"{n}.{domain}" for n in ("belfry", "pass", "apps", "chat")}
-        relays |= {f"{n}.{domain}" for n in ("relay", "groups-relay", "bunker")}
-        blossom |= {f"blossom.{domain}"}
-    return Own(domain, frozenset(api), frozenset(relays), frozenset(blossom))
+    from . import domainrules
+
+    # the belfry's other domains (docs/domains.md): its older names, whose every host is its
+    # own, and the ones that only redirect
+    also, redirects = (
+        domainrules.plan(domain, g("also_domains"), g("redirect_domains")) if domain else ([], [])
+    )
+    for d in [domain, *also] if domain else []:
+        api |= {d} | {f"{n}.{d}" for n in ("belfry", "pass", "apps", "chat")}
+        relays |= {f"{n}.{d}" for n in ("relay", "groups-relay", "bunker")}
+        blossom |= {f"blossom.{d}"}
+    return Own(
+        domain, frozenset(api), frozenset(relays), frozenset(blossom), (*also, *redirects)
+    )
 
 
 def covered(perms: list[str] | None, method: str, kind: int | None = None) -> bool:
@@ -309,7 +325,7 @@ def _forbidden(event: dict[str, Any], perms: list[str] | None, own: Own) -> bool
         for h in hosts:
             if not h or h in own.api:
                 return True
-            if own.domain and (h == own.domain or h.endswith("." + own.domain)):
+            if own.under(h):
                 return True
         return False
     if kind == 22242:  # NIP-42: never for the belfry's own relays (members only)
@@ -319,7 +335,7 @@ def _forbidden(event: dict[str, Any], perms: list[str] | None, own: Own) -> bool
         return not hosts or any(
             not h
             or h in own.relays
-            or (own.domain and (h == own.domain or h.endswith("." + own.domain)))
+            or own.under(h)
             for h in hosts
         )
     if kind == KIND:

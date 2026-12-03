@@ -19,6 +19,7 @@ pending.env, for an hour at most: an apply that failed is not "pending" for ever
 API (belfry.<domain>/api/v1/…, NIP-98, the belfry's admins only):
 
 - ``GET /domains`` → ``{"primary": "<domain>", "domains": [{"name", "role": "primary" |
+  "also" (an older name that also answers; set on the server: ``belfry domains``) |
   "redirect", "dns": "points_here" | "not_yet" | "unknown", "wildcard": bool, "records": [{"type":
   "A" | "AAAA", "name": "@" | "*", "value"}] (only when not_yet), "ready": bool, "pending"?}]}``.
   ``ready``: the name is in the applied setting and https://<name>/ answers a redirect to the
@@ -46,9 +47,11 @@ kept in ``domains-added.json``.
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import json
 import logging
 import os
+import re
 import secrets
 import threading
 import time
@@ -78,9 +81,158 @@ def primary(settings: Any) -> str:
     return domainrules.normal(pages.site_domain(settings) or settings.nip05_domain or "")
 
 
+def _plan(settings: Any) -> tuple[list[str], list[str]]:
+    return domainrules.plan(
+        primary(settings),
+        getattr(settings, "also_domains", "") or "",
+        getattr(settings, "redirect_domains", "") or "",
+    )
+
+
 def redirects(settings: Any) -> list[str]:
     """The redirect domains of the applied setting (what the proxy answers for)."""
-    return domainrules.accepted(getattr(settings, "redirect_domains", "") or "", primary(settings))
+    return _plan(settings)[1]
+
+
+# ── domains that also answer (older names of this belfry) ───────────────────────────────────
+def also(settings: Any) -> list[str]:
+    """The domains that also answer (ALSO_DOMAINS, checked): everything an app, an agent or a
+    mail server knew under such a name still works there."""
+    return _plan(settings)[0]
+
+
+def names(settings: Any) -> list[str]:
+    """The primary, then the domains that also answer: the names this belfry is reached at."""
+    p = primary(settings)
+    return [*([p] if p else []), *also(settings)]
+
+
+def home(settings: Any, domain: str) -> str:
+    """DOMAIN as the belfry's own: the primary for a domain that also answers (and for the
+    primary itself, any case), else DOMAIN unchanged (lower case)."""
+    domain = domainrules.normal(domain)
+    p = primary(settings)
+    nip05 = domainrules.normal(getattr(settings, "nip05_domain", "") or "")
+    if domain in also(settings):
+        return nip05 or p
+    return domain
+
+
+def same(settings: Any, url: str) -> list[str]:
+    """URL (one of the belfry's own, on the primary) and the same address on each domain that
+    also answers: ``https://belfry.<primary>/x`` → that, then ``https://belfry.<also>/x``.
+    A URL that is not under the primary comes back alone."""
+    out = [url]
+    p = primary(settings)
+    m = re.match(r"^([a-z][a-z0-9+.-]*://)([^/:?#]+)(.*)$", url or "", re.I | re.S)
+    if not (p and m):
+        return out
+    host = m.group(2).lower()
+    if not domainrules.under(host, p):
+        return out
+    prefix = host[: len(host) - len(p)]  # "" or "belfry."
+    out += [f"{m.group(1)}{prefix}{o}{m.group(3)}" for o in also(settings)]
+    return out
+
+
+def own_name(settings: Any, host: str) -> str:
+    """Which of the belfry's names HOST (a host, maybe with a port) is or sits under: the
+    primary, an also-domain, or "" for anything else. The only use an ``X-Forwarded-Host``
+    header is ever put to: picking among the belfry's own configured names."""
+    host = (host or "").strip().lower().rstrip(".")
+    if host.startswith("["):
+        return ""
+    host = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+    for n in names(settings):
+        if domainrules.under(host, n):
+            return n
+    return ""
+
+
+def arrived(settings: Any, headers: Any) -> str:
+    """The domain that also answers through which a request came in (the proxy's shim passes the
+    host that was asked as ``X-Forwarded-Host``), else "". Never the primary, never a name that
+    is not configured here."""
+    try:
+        asked = headers.get("x-forwarded-host") or ""
+    except AttributeError:
+        return ""
+    name = own_name(settings, asked.split(",")[0])
+    return name if name and name != primary(settings) else ""
+
+
+# ── who still uses an older name ────────────────────────────────────────────────────────────
+# The domain that also answers a request came in through, for the length of that request (set
+# by ArrivedMiddleware from X-Forwarded-Host, read where a signed call is accepted).
+ARRIVED: contextvars.ContextVar[str] = contextvars.ContextVar("belfry_arrived_domain", default="")
+USE_DAYS = 30
+_noted: dict[tuple[str, str], int] = {}
+_noted_lock = threading.Lock()
+
+
+class ArrivedMiddleware:
+    """Plain ASGI (the same task as the endpoint, so the context variable reaches it and the
+    threads it starts)."""
+
+    def __init__(self, app: Any):
+        self.app = app
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        asked = ""
+        for k, v in scope.get("headers") or []:
+            if k == b"x-forwarded-host":
+                asked = v.decode("latin1")
+                break
+        services = getattr(getattr(scope.get("app"), "state", None), "services", None)
+        settings = getattr(services, "settings", None)
+        name = arrived(settings, {"x-forwarded-host": asked}) if asked and settings else ""
+        token = ARRIVED.set(name)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            ARRIVED.reset(token)
+
+
+def _today() -> int:
+    return int(time.time() // 86400)
+
+
+def note_use(svc: Any, key: str) -> None:
+    """A signed call by KEY was accepted; when it came in through a domain that also answers,
+    remember that (one row per key and domain, written at most once a day). Never raises."""
+    domain = ARRIVED.get()
+    if not domain or not key:
+        return
+    day = _today()
+    with _noted_lock:
+        if _noted.get((key, domain)) == day:
+            return
+        if len(_noted) > 20000:
+            _noted.clear()
+        _noted[(key, domain)] = day
+    note = getattr(svc.odoo, "domain_seen_note", None)
+    if note is None:  # the Odoo register keeps no such table
+        return
+    try:
+        note(key, domain, day)
+    except Exception as exc:  # noqa: BLE001 — a count, never an error for the caller
+        log.info("domains: use of %s not noted: %s", domain, type(exc).__name__)
+
+
+def still_using(svc: Any, domain: str) -> int | None:
+    """How many signing keys called the API through DOMAIN in the last USE_DAYS days; None when
+    this belfry keeps no count (the Odoo register)."""
+    count = getattr(svc.odoo, "domain_seen_count", None)
+    if count is None:
+        return None
+    try:
+        return int(count(domain, _today() - USE_DAYS))
+    except Exception as exc:  # noqa: BLE001
+        log.info("domains: no count for %s: %s", domain, type(exc).__name__)
+        return None
 
 
 # ── DNS ─────────────────────────────────────────────────────────────────────────────────────
@@ -284,9 +436,13 @@ def listing(settings: Any) -> dict[str, Any]:
     ]
     jobs = [(n, True, "" if n in want else "remove") for n in applied]
     jobs += [(n, False, "add") for n in want if n not in applied]
-    if jobs:  # each row asks DNS and the name itself: together, not one after the other
-        with ThreadPoolExecutor(max_workers=len(jobs), thread_name_prefix="domains") as pool:
-            rows += list(pool.map(lambda j: _row(settings, *j), jobs))
+    older = also(settings)  # the names that also answer come first, as the boards list them
+    if jobs or older:  # each row asks DNS and the name itself: together, not one after the other
+        workers = len(jobs) + len(older)
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="domains") as pool:
+            first = pool.map(lambda n: {**_row(settings, n, True), "role": "also"}, older)
+            rest = pool.map(lambda j: _row(settings, *j), jobs)
+            rows += [*first, *rest]
     return {"primary": p, "domains": rows}
 
 
@@ -309,6 +465,11 @@ def add(settings: Any, name: str, role: str = "redirect", by: str = "") -> dict[
     name = domainrules.normal(name)
     want = wanted(settings)
     try:
+        older = also(settings)
+        if name in older:
+            raise domainrules.Refused("duplicate", name)
+        if any(domainrules.under(name, o) or domainrules.under(o, name) for o in older):
+            raise domainrules.Refused("overlap", name)
         domainrules.validate(name, primary(settings), want)
     except domainrules.Refused as exc:
         if exc.reason == "duplicate":
@@ -337,6 +498,10 @@ def remove(settings: Any, name: str, by: str = "") -> dict[str, Any]:
     name = domainrules.normal(name) if isinstance(name, str) else ""
     if name and name == primary(settings):
         raise Refusal(409, "primary", "The belfry's own domain can't be removed.")
+    if name and name in also(settings):
+        raise Refusal(
+            409, "also", "An older name of the belfry is changed on the server (belfry domains)."
+        )
     want = wanted(settings)
     if name not in want:
         raise Refusal(404, "not_found", "This domain is not on the list.")

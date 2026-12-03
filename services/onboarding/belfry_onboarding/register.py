@@ -182,6 +182,12 @@ class Register(OdooApi):
             CREATE INDEX IF NOT EXISTS card_claims_token ON card_claims (token_hash);
             CREATE TABLE IF NOT EXISTS session_names (
                 client TEXT PRIMARY KEY, device TEXT NOT NULL, at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS push_domains (
+                token TEXT NOT NULL, pubkey TEXT NOT NULL, domain TEXT NOT NULL,
+                PRIMARY KEY (token, pubkey));
+            CREATE TABLE IF NOT EXISTS domain_seen (
+                key TEXT NOT NULL, domain TEXT NOT NULL, day INTEGER NOT NULL,
+                PRIMARY KEY (key, domain));
             CREATE TABLE IF NOT EXISTS mail_opens (
                 hash TEXT PRIMARY KEY, sender TEXT NOT NULL, email_id TEXT NOT NULL,
                 recipient TEXT NOT NULL, lb TEXT NOT NULL, created INTEGER NOT NULL,
@@ -266,6 +272,24 @@ class Register(OdooApi):
     def session_name_forget(self, client: str) -> None:
         with self._lock:
             self._db.execute("DELETE FROM session_names WHERE client = ?", (client,))
+
+    # who still calls the API through an older name of the belfry (domains.py, docs/domains.md):
+    # one row per signing key and domain, with the last day (days since 1970) it was seen
+    def domain_seen_note(self, key: str, domain: str, day: int) -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO domain_seen (key, domain, day) VALUES (?, ?, ?) "
+                "ON CONFLICT (key, domain) DO UPDATE SET day = excluded.day",
+                (key, domain, int(day)),
+            )
+
+    def domain_seen_count(self, domain: str, since_day: int) -> int:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT COUNT(*) FROM domain_seen WHERE domain = ? AND day >= ?",
+                (domain, int(since_day)),
+            ).fetchone()
+        return int(row[0]) if row else 0
 
     # the picture in a member's outgoing e-mail (mailopened.py, docs/receipts.md §4): one row per
     # copy, by the sha256 of its token (the token itself is never kept)
@@ -2878,6 +2902,39 @@ class Register(OdooApi):
                 CREATE INDEX IF NOT EXISTS push_devices_pubkey ON push_devices (pubkey);
                 """
             )
+
+    # The name of the belfry a phone knows it by (docs/domains.md): after a move, an app that
+    # has not followed yet is told about "its" belfry under the name it signed in at. One row per
+    # device and identity, next to push_devices.
+    def push_domain_set(self, token: str, pubkey: str, domain: str) -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO push_domains (token, pubkey, domain) VALUES (?, ?, ?) "
+                "ON CONFLICT (token, pubkey) DO UPDATE SET domain = excluded.domain",
+                (token, pubkey, domain),
+            )
+
+    def push_domain(self, token: str, pubkey: str) -> str:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT domain FROM push_domains WHERE token = ? AND pubkey = ?", (token, pubkey)
+            ).fetchone()
+        return str(row[0]) if row else ""
+
+    def push_domains_stamp(self, domain: str) -> int:
+        """Every device that has no name yet gets DOMAIN (the name the belfry had when the
+        device registered); rows of devices that are gone are dropped. How many were stamped."""
+        with self._lock:
+            self._db.execute(
+                "DELETE FROM push_domains WHERE NOT EXISTS (SELECT 1 FROM push_devices d "
+                "WHERE d.token = push_domains.token AND d.pubkey = push_domains.pubkey)"
+            )
+            cur = self._db.execute(
+                "INSERT OR IGNORE INTO push_domains (token, pubkey, domain) "
+                "SELECT token, pubkey, ? FROM push_devices",
+                (domain,),
+            )
+            return cur.rowcount or 0
 
     def push_add(self, device: dict[str, Any], seen: int) -> str:
         """Register a device for one identity; the same token and key again replaces that row

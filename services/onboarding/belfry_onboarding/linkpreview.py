@@ -120,8 +120,7 @@ def check_url(svc: Services, raw: Any) -> tuple[str, str]:
     if not _public_host(host):
         raise Refused("not a public name")
     own = own_hosts(svc.settings)
-    domain = own.domain
-    if (domain and (host == domain or host.endswith("." + domain))) or host in own.api:
+    if own.under(host) or host in own.api:
         raise Refused("the belfry's own")
     if host in own.relays or host in own.blossom:
         raise Refused("the belfry's own")
