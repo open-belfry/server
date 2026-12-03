@@ -22,9 +22,10 @@ entered the Odoo connection, the bank details and the Stripe key in the console.
 | Products, prices, codes, orders | Belfry's register | nothing |
 | Invoices, VAT, payments, credit notes | the community's Odoo (JSON-2) | Odoo connection (optional: §11) |
 | Card payments | Stripe Checkout, the community's own account | Stripe key + webhook secret |
+| Online payments by Mollie (card, Bancontact, iDEAL…), instead of Stripe | Mollie's hosted page, the community's own account | Mollie API key (§12) |
 | Bank transfers | `/pay` page + Odoo's bank reconciliation (without Odoo: an admin's "Mark paid") | bank details |
 
-A product with a price can be sold when there is a way to pay it (Stripe, or the bank details)
+A product with a price can be sold when there is a way to pay it (Stripe, Mollie, or the bank details)
 and, **when an Odoo is connected**, its picks are complete (a product and both taxes: invoice
 numbers and VAT live there). Free products and codes worth 100% work with nothing set.
 
@@ -500,7 +501,7 @@ The export-and-erase run behind `erase_after_event` (the flag is recorded on the
 contact; nothing exports or erases anything yet).
 
 Sponsor checkout (N passes in one order), partial payments, automatic refunds, other currencies
-than the one in settings, Mollie, selling on a belfry that keeps its register in Odoo (it sells
+than the one in settings, selling on a belfry that keeps its register in Odoo (it sells
 through Odoo as before), the phone apps (they open the website).
 
 ## 8. Not tested against the real services
@@ -514,6 +515,9 @@ Everything above runs against fakes in the tests. Unproven until tried live:
   Belgian for `+++…+++`), the company scoping of the pick-lists, `price_include` on taxes.
 - Stripe: the session form fields, `Idempotency-Key`, expiring a session, the restricted key's
   permissions, the events' exact shape.
+- Mollie (§12): creating a payment with `Idempotency-Key`, `expiresAt` and
+  `_links.checkout.href` in the answer, cancelling with `DELETE` (only some methods), the hook's
+  form body `id=tr_…`, `mode` on a payment read with a test key.
 - VIES's REST answer for a number and when a member state is down.
 - Odoo's refusal of a non-conforming `vat` (base_vat) coming back as a 4xx over JSON-2 (the
   fallback to `company_registry` / the note relies on it), `company_registry` existing on
@@ -893,3 +897,37 @@ booking payments in a journal, noticing a refund by its credit note.
 **Changed for belfries without Odoo**: a product with a price that was `cannot_sell` before is
 now sold as soon as a Stripe key or the bank details are set (`GET /products` → `can_sell:
 true`). Nothing changes for an environment with an Odoo connected.
+
+## 12. Mollie (2026-12-03)
+
+Mollie is the other way to take online payments: the buyer picks card, Bancontact, iDEAL or any
+other method the community switched on in its Mollie account. Code: `salesmollie.py`; tests
+`tests/test_sales_mollie.py` (fakes only: §8 applies).
+
+- **Setting it up**: console → Plugins → Mollie, an API key per environment (`live_…` for
+  Production, `test_…` for Test; each section refuses the other kind, as for Stripe). Nothing to
+  set at Mollie but the payment methods: each payment carries its own `webhookUrl`
+  (`https://belfry.<domain>/hooks/mollie`, `…/hooks/mollie/test`). The key is a secret
+  (`mollie_key` / `test_mollie_key` in `sales-secrets.json`), write-only like the others.
+- **Mollie or Stripe**: when an environment has a Mollie key, its new online payments go through
+  Mollie (`sales.card_module`); clear the key to go back to Stripe. An open session of the other
+  provider is cancelled when a new one is made (`card_module_of`, by the session's `provider`).
+  `card_ready` (Stripe or Mollie) is what `can_sell`, a ticket's `can_pay` and
+  `pay: "card"` ask for. The API is unchanged: `pay: "card"`, `card_url`.
+- **The payment**: `POST /v2/payments` with the order's gross amount (`"200.00"`, the sales
+  currency), the product (and invoice number) as description, `metadata.belfry_order` (and
+  `invoice`), `redirectUrl` / `cancelUrl` back to the order, `Idempotency-Key`
+  `belfry-<order>-<attempt>`. Kept in the order's `stripe` field (the name stays for stored
+  orders) with `provider: "mollie"`, its checkout URL and `expiresAt`; an expired one is made
+  anew when the buyer looks at the order, as with Stripe. Mollie refusing (4xx): flag
+  `card_failed`, the order waits for a transfer.
+- **The hook**: Mollie posts only `id=tr_…` and signs nothing, so the hook reads the payment
+  back with the environment's own key: an id that isn't this account's answers 404 there and
+  changes nothing. A `paid` payment must be the hook's environment (`mode`: the test hook only
+  test payments; production live ones, or test ones while its key is a test key), the order's
+  environment, and its amount and currency; then `sales.settle_card`, the same rules as
+  Stripe's (`paid_twice`, `paid_old_amount`; a mismatch is flagged `mollie_mismatch`). Other
+  statuses (`open`, `expired`, `failed`, `canceled`) change nothing. Mollie calling again
+  changes nothing either.
+- **Not read**: refunds and chargebacks. Refund at Mollie, then "Mark refunded" in the console
+  (§11), as with Stripe.

@@ -55,6 +55,7 @@ FLAGS = {
     "odoo_total": "Odoo's invoice total differs from Belfry's (or from what was paid)",
     "card_failed": "no card session",
     "stripe_mismatch": "a Stripe payment that doesn't match",
+    "mollie_mismatch": "a Mollie payment that doesn't match",
     "payment_not_booked": "payment not booked in Odoo",
     "paid_late": "paid after it ended",
     "oversold": "no place was left",
@@ -64,7 +65,7 @@ FLAGS = {
     "stuck": "a step gave up: look at it, then Try again",
     "slow": "its pass is slow to open: still trying every hour",
     "pass_closed": "its pass was closed",
-    "paid_twice": "Paid twice: refund one in Stripe",
+    "paid_twice": "Paid twice: refund one (in Stripe or Mollie)",
     "paid_old_amount": "paid through an older card session, for its own amount",
     "tester_gone": "its tester is no tester any more: nothing opened",
     "refunded_admitted": "refunded after they were admitted to the event: "
@@ -270,8 +271,9 @@ def page_html(svc: Services, who: dict[str, Any], msg: str, err: str) -> str:
         + chip(s["odoo"], "Odoo")
         + chip(s["bank"], "Bank")
         + chip(s["stripe"], "Stripe")
+        + chip(s["mollie"], "Mollie")
         + "</div>"
-        + '<p class="hint">The Odoo and Stripe connections, for production and for testing, are on '
+        + '<p class="hint">The Odoo, Stripe and Mollie connections, for production and for testing, are on '
         '<a href="/plugins">Plugins</a>.</p>'
         + (
             ""

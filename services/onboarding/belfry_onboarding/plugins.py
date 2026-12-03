@@ -4,6 +4,9 @@ and §9). Three plugins, each with its own page:
 - **Stripe** (``/plugins/stripe``): Production and Test, each with its own restricted key and
   webhook signing secret, and its own webhook URL (``/hooks/stripe`` and ``/hooks/stripe/test``).
   Production refuses a test key (``sk_test_`` / ``rk_test_``), Test refuses a live one.
+- **Mollie** (``/plugins/mollie``): Production and Test, each its own API key (``live_`` /
+  ``test_``). No webhook to set: each payment names its hook (salesmollie.py). When Mollie is
+  set, new online payments go through it instead of Stripe (``sales.card_module``).
 - **Odoo** (``/plugins/odoo``): Production and Test, each a complete connection (URL, database,
   API key, "Check") and its own picks read from that database (company, products, taxes,
   journals): a test database has other ids, so nothing Odoo-specific is shared.
@@ -31,7 +34,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import console, flash, sales, salesconsole, salesodoo, testers
+from . import console, flash, sales, salesconsole, salesmollie, salesodoo, testers
 from .clients.odoo import OdooError
 from .core import Services
 
@@ -41,6 +44,7 @@ PATH = "/plugins"
 ENV_TITLE = {"live": "Production", "test": "Test"}
 STRIPE_KEY = re.compile(r"^(rk|sk)_(test|live)_[A-Za-z0-9]{8,200}$")
 WEBHOOK = re.compile(r"^whsec_[A-Za-z0-9]{8,200}$")
+MOLLIE_KEY = re.compile(r"^(test|live)_[A-Za-z0-9]{20,200}$")
 
 MSG = {
     "odoo_ok": "Odoo answers. Now pick the company, products, taxes and journals below.",
@@ -58,6 +62,12 @@ MSG = {
     "stripe_test_in_live": "That is a test key (…_test_…). Production takes a live key; put "
     "test keys in the Test section.",
     "stripe_live_in_test": "That is a live key (…_live_…). The Test section takes only a test "
+    "key, so no real money can move there.",
+    "mollie": "Mollie saved.",
+    "mollie_bad": "A Mollie API key starts with live_ or test_.",
+    "mollie_test_in_live": "That is a test key (test_…). Production takes a live key; put "
+    "test keys in the Test section.",
+    "mollie_live_in_test": "That is a live key (live_…). The Test section takes only a test "
     "key, so no real money can move there.",
     "cleared": "Cleared.",
     "expired": "The form expired; try again.",
@@ -92,6 +102,18 @@ def stripe_missing(svc: Services, env: str) -> list[str]:
     if not sales.secret(svc, "stripe_webhook_secret", env):
         out.append("the webhook signing secret")
     return out
+
+
+def mollie_status(svc: Services) -> tuple[str, str]:
+    """(text, kind) for the Mollie card: kind ok | warn | ""."""
+    live, test = sales.mollie_ready(svc, "live"), sales.mollie_ready(svc, "test")
+    if live and sales.secret(svc, "mollie_key").startswith("test_"):
+        return "Needs attention: production has a test key", "warn"
+    if live and test:
+        return "Live, with a test environment", "ok"
+    if live:
+        return "Live", "ok"
+    return ("Test only", "warn") if test else ("Not set up", "")
 
 
 def odoo_missing(svc: Services, env: str) -> list[str]:
@@ -157,7 +179,8 @@ def tester_note(svc: Services) -> str:
     no_odoo = not sales.odoo_ready(svc, "test")
     miss = [] if no_odoo else [f"Odoo test: {m}" for m in odoo_missing(svc, "test")]
     if stripe_missing(svc, "test") and (
-        sales.stripe_ready(svc, "test") or not sales.bank_ready(svc)
+        sales.stripe_ready(svc, "test")
+        or not (sales.mollie_ready(svc, "test") or sales.bank_ready(svc))
     ):
         # no way to pay at all, or a key without its webhook secret (payments nobody hears of)
         miss += [f"Stripe test: {m}" for m in stripe_missing(svc, "test")]
@@ -222,6 +245,7 @@ def overview_html(svc: Services, who: dict[str, Any], msg: str, err: str) -> str
     cards = ""
     for path, name, about, (text, kind) in (
         ("stripe", "Stripe", "Card payments", stripe_status(svc)),
+        ("mollie", "Mollie", "Card, Bancontact, iDEAL… (instead of Stripe)", mollie_status(svc)),
         ("odoo", "Odoo", "Invoices, VAT and payments (optional)", odoo_status(svc)),
         ("email", "E-mail", "The belfry's mail provider", email_status(svc)),
     ):
@@ -230,7 +254,7 @@ def overview_html(svc: Services, who: dict[str, Any], msg: str, err: str) -> str
             f'<span class="hint">{E(about)}</span><span class="st {kind}">{E(text)}</span></a>'
         )
     body = f"""{salesconsole.STYLE}{STYLE}<div class="sales plugins"><h1>Plugins</h1>
-<p class="muted">The services this belfry plugs into. Stripe and Odoo each have a production and a test environment.</p>
+<p class="muted">The services this belfry plugs into. Stripe, Mollie and Odoo each have a production and a test environment.</p>
 {_note(msg, err)}<div class="cards">{cards}</div>
 <h2>Testers</h2>{tester_note(svc)}</div>"""
     return console.frame("Plugins", PATH, who, body)
@@ -269,6 +293,43 @@ The restricted key needs Checkout Sessions: write.</p>
     body = f"""{salesconsole.STYLE}{STYLE}<div class="sales plugins"><p><a href="{PATH}">‹ Plugins</a></p><h1>Stripe</h1>
 <p class="muted">Card payments through your own Stripe account.</p>{_note(msg, err)}{parts}</div>"""
     return console.frame("Stripe", PATH, who, body)
+
+
+def mollie_html(svc: Services, who: dict[str, Any], msg: str, err: str) -> str:
+    csrf = E(who["csrf"])
+    parts = ""
+    for env in sales.ENVS:
+        about = (
+            "Real payments. Takes only a live key."
+            if env == "live"
+            else "Mollie's test mode, for testers only: no real money. Takes only a test key."
+        )
+        warn = (
+            '<p class="st warn">This is a test key: production takes real payments only with a live key.</p>'
+            if env == "live" and sales.secret(svc, "mollie_key").startswith("test_")
+            else ""
+        )
+        parts += f"""<section class="env {env}" id="m-{env}">{_env_head(env)}<p class="hint">{E(about)}</p>{warn}
+<form method="post" action="{PATH}/mollie/{env}" class="f">
+<input type="hidden" name="csrf" value="{csrf}">
+<label>API key <input type="password" name="key" autocomplete="off" placeholder="{"live_…" if env == "live" else "test_…"}"></label>
+<div class="actions">{_secret_line(svc, "mollie_key", env)}</div>
+<p class="hint">At Mollie: Developers → API keys. Nothing else to set there: each payment tells
+Mollie where to report (<code>{E(salesmollie.hook_url(svc, env) or "/hooks/mollie")}</code>). Switch on the
+methods you want (cards, Bancontact, iDEAL…) under Settings → Payment methods.</p>
+<div class="actions"><button class="btn" type="submit">Save</button></div></form>
+<div class="actions" style="margin-top:8px">{_clears(svc, csrf, ("mollie_key",), env, "mollie")}</div></section>"""
+    both = sales.stripe_ready(svc) and sales.mollie_ready(svc)
+    note = (
+        '<p class="st warn">Stripe is set too: new payments go through Mollie. Clear Mollie '
+        "to go back to Stripe.</p>"
+        if both
+        else ""
+    )
+    body = f"""{salesconsole.STYLE}{STYLE}<div class="sales plugins"><p><a href="{PATH}">‹ Plugins</a></p><h1>Mollie</h1>
+<p class="muted">Online payments through your own Mollie account: the buyer picks card, Bancontact,
+iDEAL or another method you switched on. When Mollie is set, it is used instead of Stripe.</p>{note}{_note(msg, err)}{parts}</div>"""
+    return console.frame("Mollie", PATH, who, body)
 
 
 def _picks_form(svc: Services, csrf: str, env: str) -> str:
@@ -407,6 +468,17 @@ def stripe_refusal(key: str, hook: str, env: str) -> str:
     return ""
 
 
+def mollie_refusal(key: str, env: str) -> str:
+    """The MSG key refusing this Mollie key for ENV, or ""."""
+    if key and not MOLLIE_KEY.match(key):
+        return "mollie_bad"
+    if key and env == "live" and key.startswith("test_"):
+        return "mollie_test_in_live"
+    if key and env == "test" and key.startswith("live_"):
+        return "mollie_live_in_test"
+    return ""
+
+
 def register(app: FastAPI) -> None:
     def svc(request: Request) -> Services:
         return request.app.state.services
@@ -438,6 +510,10 @@ def register(app: FastAPI) -> None:
     @app.get("/console/plugins/stripe", response_class=HTMLResponse)
     async def stripe_page(request: Request):
         return await page(request, "Stripe", stripe_html)
+
+    @app.get("/console/plugins/mollie", response_class=HTMLResponse)
+    async def mollie_page(request: Request):
+        return await page(request, "Mollie", mollie_html)
 
     @app.get("/console/plugins/odoo", response_class=HTMLResponse)
     async def odoo_page(request: Request):
@@ -475,6 +551,21 @@ def register(app: FastAPI) -> None:
             await run_in_threadpool(sales.set_secret, s, "stripe_webhook_secret", hook, env)
         log.info("plugins: %s saved Stripe (%s)", me["name"] or "an admin", env)
         return back(request, to, msg="stripe")
+
+    @app.post("/console/plugins/mollie/{env}")
+    async def mollie_save(request: Request, env: str):
+        to = f"{PATH}/mollie"
+        me, form = await admin_form(request)
+        if me is None or env not in sales.ENVS:
+            return back(request, to, err="expired")
+        key = str(form.get("key") or "").strip()
+        why = mollie_refusal(key, env)
+        if why:
+            return back(request, to, err=why)
+        if key:
+            await run_in_threadpool(sales.set_secret, svc(request), "mollie_key", key, env)
+        log.info("plugins: %s saved Mollie (%s)", me["name"] or "an admin", env)
+        return back(request, to, msg="mollie")
 
     async def ticket_product(s: Services, env: str, ok: str) -> str:
         """With no product picked for event tickets, Belfry finds or makes one in ENV's Odoo
@@ -555,7 +646,7 @@ def register(app: FastAPI) -> None:
     @app.post("/console/plugins/clear")
     async def clear(request: Request):
         me, form = await admin_form(request)
-        to = {"stripe": f"{PATH}/stripe", "odoo": f"{PATH}/odoo"}.get(
+        to = {"stripe": f"{PATH}/stripe", "mollie": f"{PATH}/mollie", "odoo": f"{PATH}/odoo"}.get(
             str(form.get("back") or ""), PATH
         )
         name, env = str(form.get("secret") or ""), str(form.get("env") or "")
@@ -565,4 +656,4 @@ def register(app: FastAPI) -> None:
         return back(request, to, msg="cleared")
 
 
-__all__ = ["register", "stripe_refusal", "overview_html"]
+__all__ = ["register", "stripe_refusal", "mollie_refusal", "overview_html"]

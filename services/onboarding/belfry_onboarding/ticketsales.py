@@ -83,7 +83,7 @@ def can_sell(svc: Services, env: str = "live", vat: bool = True, kind: str | Non
     (sales.booked). The Odoo product is never what is missing: with none picked Belfry finds or
     makes one ("Event ticket") at the first sale (``prepare``), unless Odoo refused that. VAT,
     KIND: see ``tax_ok``."""
-    if not (sales.stripe_ready(svc, env) or sales.bank_ready(svc)):
+    if not (sales.card_ready(svc, env) or sales.bank_ready(svc)):
         return False
     if not sales.odoo_ready(svc, env):
         return True
@@ -112,8 +112,11 @@ def missing(svc: Services, env: str = "live", vat: bool = True, kind: str | None
                 else "VAT for people (price includes it)"
             )
             parts.append(f"pick the tax “{which}” (Plugins → Odoo → {where})")
-    if not (sales.stripe_ready(svc, env) or sales.bank_ready(svc)):
-        parts.append(f"connect Stripe (Plugins → Stripe → {where}) or set the bank account (Sales)")
+    if not (sales.card_ready(svc, env) or sales.bank_ready(svc)):
+        parts.append(
+            f"connect Stripe or Mollie (Plugins → Stripe or Mollie → {where}) "
+            "or set the bank account (Sales)"
+        )
     if not parts:
         return ""
     return "Still to do in the console: " + "; ".join(parts) + "."
