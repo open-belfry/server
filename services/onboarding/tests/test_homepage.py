@@ -158,6 +158,9 @@ def test_nsite_homepage(apex, client, router):
     assert r.status_code == 404 and r.text == "gone"
     r = client.get("/", headers={**APEX, "If-None-Match": f'"{paths["/index.html"]}"'})
     assert r.status_code == 304
+    # a 304 updates the cached page's headers: it keeps the site's policy (else the proxy's
+    # strict default blocks the page's API calls)
+    assert r.headers["content-security-policy"] == homepage.NSITE_CSP
     assert client.post("/", headers=APEX).status_code in (404, 405)
 
 

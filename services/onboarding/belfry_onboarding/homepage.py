@@ -387,8 +387,18 @@ class Homepage:
             if path not in site.paths:
                 return Response("Not found", status_code=404, media_type="text/plain")
         sha = site.paths[path]
+        cache = "public, max-age=60" if path.endswith(".html") else "public, max-age=300"
         if status == 200 and request.headers.get("if-none-match") == f'"{sha}"':
-            return Response(status_code=304, headers={"ETag": f'"{sha}"'})
+            # the 304's headers replace the cached page's: without its own policy the proxy's
+            # strict default (connect-src 'self') lands on the page and blocks its API calls
+            return Response(
+                status_code=304,
+                headers={
+                    "ETag": f'"{sha}"',
+                    "Cache-Control": cache,
+                    "Content-Security-Policy": NSITE_CSP,
+                },
+            )
         try:
             body, served_type = await self.blob(sha, site.servers)
         except HomepageError as exc:
@@ -410,9 +420,7 @@ class Homepage:
             ctype += "; charset=utf-8" if "charset" not in ctype else ""
         headers = {
             "ETag": f'"{sha}"',
-            "Cache-Control": "public, max-age=60"
-            if path.endswith(".html")
-            else "public, max-age=300",
+            "Cache-Control": cache,
             "Content-Security-Policy": NSITE_CSP,
             "X-Content-Type-Options": "nosniff",
         }
