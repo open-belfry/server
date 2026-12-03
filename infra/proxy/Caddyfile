@@ -79,6 +79,23 @@
 			Access-Control-Expose-Headers "X-Belfry-Replayed, Retry-After"
 			Vary Origin
 		}
+		# a community's own error page (infra/data/apps/_errors/error.html), when it is there
+		@own_page {
+			header Accept *text/html*
+			file {
+				root /srv/apps/_errors
+				try_files /error.html
+			}
+		}
+		handle @own_page {
+			root * /srv/apps/_errors
+			rewrite * /error.html
+			header Cache-Control no-store
+			templates
+			file_server {
+				status {err.status_code}
+			}
+		}
 		@page header Accept *text/html*
 		handle @page {
 			root * /etc/caddy/errors
