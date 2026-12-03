@@ -198,7 +198,7 @@ def test_a_domain_that_does_not_point_here_waits_with_its_records(town):
     for shown, value in (("belfry.com", V4), ("*.belfry.com", V4), ("belfry.com", V6)):
         assert f"<span>{shown}</span>" in page and f'data-copy="{value}"' in page
     assert page.count('class="cp" hidden') == 4 and "203.0.113.24" not in page
-    assert "Last checked just now. We also check by ourselves every 10 minutes" in page
+    assert "Last checked just now. This page checks again every 10 minutes" in page
     assert ">Check again</button>" in page and ">Remove it</button>" in page
     assert "Doesn&#x27;t point here yet</span>" in c.get("/domains").text
     # Check again: still not

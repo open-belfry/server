@@ -406,7 +406,7 @@ def check_html(svc: Services, who: dict[str, Any], row: dict[str, Any], err: str
     if s == "checking":
         body = (
             f'<div class="box b-mut"><div class="tt"><span class="spin"></span>Checking {name}…</div>'
-            f"<p>Asking the internet where this name points. A few seconds.</p></div>{wait}"
+            f"<p>Setting it up on the server. This takes a few minutes.</p></div>{wait}"
         )
     elif s == "notyet":
         records = row.get("records") or []
@@ -421,8 +421,7 @@ def check_html(svc: Services, who: dict[str, Any], row: dict[str, Any], err: str
             f'<input type="hidden" name="csrf" value="{csrf}"><button class="bt pri">Check again</button></form>'
             f'<form method="post" action="{PATH}/{name}/remove"><input type="hidden" name="csrf" value="{csrf}">'
             '<button class="bt">Remove it</button></form></div>'
-            f'<p class="lead small">{last}We also check by ourselves every 10 minutes and tell '
-            "you when it's ready.</p>"
+            f'<p class="lead small">{last}This page checks again every 10 minutes while it is open.</p>'
         )
     elif s == "cert":
         here = (
