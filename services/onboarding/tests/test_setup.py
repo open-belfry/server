@@ -494,3 +494,30 @@ def test_check_lettermint_signs_in_to_its_smtp_server(monkeypatch):
         setup.check_lettermint("lm_other_token_12345678", "enspiral.eu")
     with pytest.raises(ValueError, match="does not look like"):
         setup.check_lettermint("short", "enspiral.eu")
+
+
+def test_first_run_can_use_the_servers_own_mail(fresh, folder, odoo, authentik, keycast):
+    s = fresh.app.state.services.settings
+    _, csrf = first_session(fresh, folder)
+    session = PrivateKey().public_key_xonly.format().hex()
+    # no mail server on this box: only Resend and Lettermint, and "server" is refused
+    s.smtp_host = ""
+    assert make_first_admin(fresh, folder, csrf, session).status_code == 200
+    page = fresh.get("/setup").text
+    assert 'value="server"' not in page and 'value="resend" checked' in page
+    no = fresh.post("/setup/mail", json={"csrf": csrf, "provider": "server"})
+    assert no.status_code == 422 and "no mail server" in no.json()["message"]
+    # SMTP set at install: offered first, chosen without a key, the code goes out through it
+    s.smtp_host, s.mail_from = "ssl0.example.net", "belfry@example.net"
+    page = fresh.get("/setup").text
+    assert 'value="server" checked' in page and "SMTP at ssl0.example.net" in page
+    ok = fresh.post("/setup/mail", json={"csrf": csrf, "provider": "server"})
+    assert ok.status_code == 200 and ok.json()["sender"] == "belfry@example.net"
+    assert json.loads((folder / "first-admin.json").read_text())["server_mail"] is True
+    # the community name chosen in the first step still goes to the host to apply
+    assert "BELFRY_NAME='Village Commons'" in (folder / "pending.env").read_text()
+    (folder / "pending.env").unlink()
+    s.smtp_host = ""  # the tests' mailer, not a real SMTP connection: the code goes out once
+    p = fresh.get("/setup/progress").json()
+    assert p["state"] == "code" and p["email"] == "xavier@example.org"
+    assert "xavier@example.org" in odoo.mailed_codes

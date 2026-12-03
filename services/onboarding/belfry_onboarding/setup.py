@@ -729,6 +729,13 @@ LETTERMINT_SMTP = ("smtp.lettermint.co", 587)
 MAIL_KEYS = ("BELFRY_RESEND_API_KEY", "BELFRY_LETTERMINT_API_KEY")
 
 
+def server_mail(settings: Any) -> str:
+    """The mail server this belfry already has (SMTP set at install, e.g. BELFRY_SMTP_HOST), or
+    "": the first run may use it instead of Resend or Lettermint. Mailpit (local tests) is none."""
+    host = (getattr(settings, "smtp_host", "") or "").strip()
+    return "" if host.lower() in ("", "mailpit") else host
+
+
 def check_lettermint(key: str, domain: str) -> str:
     """Try KEY (a Lettermint project's API token) by signing in to Lettermint's SMTP server, which
     sends nothing; the sender is belfry@DOMAIN, a domain verified in that Lettermint project.
@@ -782,7 +789,7 @@ def progress(svc: Services) -> dict[str, Any]:
             "state": "mail_error",
             "message": "The belfry could not switch mail on. Check the key and try again.",
         }
-    if not any(st["set"].get(k) for k in MAIL_KEYS):
+    if not any(st["set"].get(k) for k in MAIL_KEYS) and not fa.get("server_mail"):
         return {**out, "state": "sender"}
     if not fa.get("code_sent_at"):
         try:
@@ -968,7 +975,19 @@ WIZARD_JS = """<script src="/static/nostr-tools-2.25.2.js"></script>
     i.placeholder = P.ph; i.setAttribute('aria-label', P.label);
     sec('wait').querySelector('h1').textContent = 'Connecting ' + P.name;
   }
-  step('sender', async (f) => { useProvider((f.elements.provider || {}).value); show('resend'); });
+  step('sender', async (f, b) => {
+    const p = (f.elements.provider || {}).value;
+    if (p === 'server') {
+      // the mail server set on this server: no key to give, the code goes out through it
+      b.textContent = 'Sending your code…';
+      provider = 'server';
+      sec('wait').querySelector('h1').textContent = 'Sending your code';
+      await post('/setup/mail', { provider: 'server' });
+      show('wait');
+      return;
+    }
+    useProvider(p); show('resend');
+  });
   step('resend', async (f, b) => {
     b.textContent = 'Checking the key…';
     await post('/setup/mail', { provider, api_key: f.elements.key.value.trim() });
@@ -989,7 +1008,10 @@ WIZARD_JS = """<script src="/static/nostr-tools-2.25.2.js"></script>
       polling = false;
       if (d.state === 'code') { data.email = d.email || data.email; show('code'); }
       else if (d.state === 'done') { show('done'); }
-      else { show('resend'); err('resend', d.message || 'That took too long. Try again.'); }
+      else {
+        const back = provider === 'server' ? 'sender' : 'resend';
+        show(back); err(back, d.message || 'That took too long. Try again.');
+      }
       return;
     }
   }
@@ -1049,6 +1071,18 @@ def wizard(start: str, csrf: str, settings: Any, info: dict[str, Any]) -> str:
     """The first run, one question at a time: name, e-mail, username, mail provider, API key,
     the code. START is where to resume (name, sender, wait, code)."""
     domain = settings.nip05_domain
+    server_host = server_mail(settings)
+    server_option = (
+        '<label class="option"><input type="radio" name="provider" value="server" checked>'
+        "<span><strong>This server's mail settings</strong><small>"
+        + E(
+            f"SMTP at {server_host}, sending as {settings.mail_from or 'belfry@' + domain}: set when the belfry was installed."
+        )
+        + "</small></span></label>"
+        if server_host
+        else ""
+    )
+    resend_checked = "" if server_host else " checked"
     name = info.get("name") or settings.community_name or ""
     if name == "Open Source Village":
         name = ""
@@ -1093,7 +1127,7 @@ def wizard(start: str, csrf: str, settings: Any, info: dict[str, Any]) -> str:
 <section data-step="sender" hidden>
 <h1>How will your belfry send e-mail?</h1>
 <p class="muted">Members sign in with a code sent by e-mail, so this comes first.</p>
-<form novalidate><label class="option"><input type="radio" name="provider" value="resend" checked>
+<form novalidate>{server_option}<label class="option"><input type="radio" name="provider" value="resend"{resend_checked}>
 <span><strong>Resend</strong><small>An e-mail service with a free plan, at resend.com.</small></span></label>
 <label class="option"><input type="radio" name="provider" value="lettermint">
 <span><strong>Lettermint</strong><small>A European e-mail service (Netherlands), at lettermint.co.</small></span></label>
@@ -1701,6 +1735,27 @@ def register(app: FastAPI) -> None:
         if not fa:
             return JSONResponse({"message": "Create the admin account first."}, status_code=409)
         provider = body.get("provider", "resend")
+        if provider == "server":
+            # the mail server set on the host (SMTP at install): nothing to check or apply here,
+            # the admin's code goes out through it
+            if not server_mail(services.settings):
+                return JSONResponse(
+                    {"message": "This server has no mail server set. Choose Resend or Lettermint."},
+                    status_code=422,
+                )
+            sender = services.settings.mail_from or f"belfry@{services.settings.nip05_domain}"
+            name = str(fa.get("community_name") or "")
+            if name and name != services.settings.community_name:
+                await run_in_threadpool(
+                    write_pending,
+                    services.settings,
+                    {"BELFRY_NAME": name},
+                    ok[1] or fa.get("username", ""),
+                )
+            fa.update(server_mail=True, code_sent_at=0, send_tries=0)
+            save_first_admin(services.settings, fa)
+            log.info("setup: mail through this server's own settings (sender %s)", sender)
+            return JSONResponse({"sender": sender})
         if provider not in ("resend", "lettermint"):
             return JSONResponse({"message": "Choose Resend or Lettermint."}, status_code=422)
         key = str(body.get("api_key", "")).strip()
