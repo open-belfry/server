@@ -143,3 +143,16 @@ docs/website-accounts.md, docs/setup.md, docs/agents.md. Canvas: onboarding, inv
 - **ONB-80** [all] On the community's own website everyone logs in as a website session (code
   asked up front, no confirmation links); the website never gets a signer session (no
   `bunker_url`). (owner via the osv agent, 2026-11-20) → docs/website-accounts.md
+
+## Accounts on a device
+
+- **ONB-81** [all] The address shown for me is my username @ the belfry's primary domain
+  (belfry.json `domains.primary`), never the domain I typed at sign-in. (owner, 2026-12-03)
+  → docs/domains.md
+- **ONB-82** [all] An account is one key on one belfry: two domains are the same belfry when its
+  belfry.json lists both. Adding an account the device already has opens it ("You're already
+  signed in as <name>") and makes no second session; duplicates already stored are merged and
+  the extra session revoked. (owner, 2026-12-03)
+- **ONB-83** [all] Messages that arrive through a share of earlier messages, or that are dated
+  before this device signed in to the account, are never unread and never notify.
+  (owner, 2026-12-03) → docs/encrypted.md
