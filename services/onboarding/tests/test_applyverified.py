@@ -14,6 +14,7 @@ from belfry_onboarding import applyverified, mailer
 from belfry_onboarding.app import create_app
 from belfry_onboarding.places import member_key
 
+from .conftest import odoo_only
 from .test_guestapply import agreement, groups  # noqa: F401 — fixtures
 from .test_guests import _code, published, rsvc  # noqa: F401 — fixtures
 from .test_roles import call, person, pk, world  # noqa: F401 — fixtures
@@ -538,6 +539,7 @@ def test_login_with_the_address_here_mails_the_members_own_address(belfry, monke
         assert len(bound) == 1
 
 
+@odoo_only
 def test_without_the_own_register_the_endpoints_say_so(services, monkeypatch):
     services.settings.public_url = "https://pass.belfry.test"
     services.settings.console_url = "https://belfry.belfry.test"

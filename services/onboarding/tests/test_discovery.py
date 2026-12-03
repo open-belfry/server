@@ -73,7 +73,7 @@ def test_me_for_a_member(services, odoo, client, keycast):
     assert me["pubkey"] == pubkey and me["npub"] == hex_to_npub(pubkey)
     assert me["member"] is True and me["steward"] is False
     assert me["nip05"] in ("ana@belfry.test", "osv-0042@belfry.test")
-    assert [(p["state"], p["tier"]) for p in me["passes"]] == [("active", "week")]
+    assert [(p["state"], p["tier"]) for p in me["passes"]] == [("active", "member")]
     assert me["passes"][0]["tokens"] == 350
 
 

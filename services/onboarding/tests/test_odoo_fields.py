@@ -10,13 +10,17 @@ import pytest
 from belfry_onboarding import core, guests, migration, roles, usernames
 from belfry_onboarding.holder_invites import ApiError
 
+from .conftest import odoo_only
+
 KEY = "ab" * 32
 
 
+@odoo_only
 def test_pass_fields_leave_the_registers_own_fields_out_with_odoo(services):
     assert core.pass_fields(services, "tier", "guest_agent", "agent_owner") == ["tier"]
 
 
+@odoo_only
 def test_nothing_asks_odoo_for_a_field_only_the_register_has(services, odoo):
     pid = odoo.add("res.partner", name="A", email="a@example.org")
     odoo.add("belfry.pass", partner_id=pid, tier="full", state="active", keycast_pubkey=KEY)
@@ -32,6 +36,7 @@ def test_nothing_asks_odoo_for_a_field_only_the_register_has(services, odoo):
     )
 
 
+@odoo_only
 def test_a_cohosts_kind_is_read_without_register_only_fields(services, odoo):
     from belfry_onboarding import cohost
 

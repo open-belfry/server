@@ -14,6 +14,7 @@ from belfry_onboarding import apps, device, discovery, sessionnames
 from belfry_onboarding.app import create_app
 from belfry_onboarding.register import Register
 
+from .conftest import odoo_only
 from .test_devices import chain_of, lists, m, member, pub  # noqa: F401 — fixtures
 from .test_holder_invites import BASE, post
 
@@ -388,6 +389,7 @@ def test_a_signer_that_does_not_answer_and_a_bad_signature(names, odoo, keycast,
     assert web.post(PATH, json={"device": "Pixel 8"}).status_code == 401
 
 
+@odoo_only
 def test_without_the_own_register_it_says_so(m, odoo, keycast):
     acct, _, token = member(m, odoo, keycast)
     phone, _ = session(m, token, "Belfry for Android")

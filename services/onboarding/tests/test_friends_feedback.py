@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 
+from belfry_onboarding import mailer
+
 from .test_mypass import login, passing, web  # noqa: F401 - fixtures are used by name
 from .test_steward import login as steward_login
 from .test_steward import stewarding  # noqa: F401
@@ -20,7 +22,8 @@ def test_participant_invites_friends_up_to_the_limit(web, passing, odoo):  # noq
     page = web.get("/me?msg=created").text
     assert "Invite link created" in page and "for Carla" in page and "2 invites left" in page
     invite = next(iter(odoo.tables["belfry.invite"].values()))
-    assert invite["inviter_partner_id"] == passing["partner"] and invite["url"] in page
+    url = odoo.read_one("belfry.invite", invite["id"], ["url"])["url"]
+    assert invite["inviter_partner_id"] == passing["partner"] and url in page
     web.post("/me/invites", data={})
     web.post("/me/invites", data={})
     assert "no invites left" in web.get("/me").text
@@ -69,7 +72,8 @@ def test_feedback_without_signing_in(web, odoo, authentik):  # noqa: F811
     fb = next(iter(odoo.tables["belfry.feedback"].values()))
     assert fb["happened"] == "Upload hangs" and fb["email"] == "t@example.org"
     assert fb["page_url"] == "https://photos.belfry.test/#/new"
-    assert base64.b64decode(fb["screenshot"]) == PNG and fb["mailed_to"] == ["sam@belfry.test"]
+    mailed = [m["To"] for m in mailer.SENT if "feedback from" in m["Subject"]]
+    assert base64.b64decode(fb["screenshot"]) == PNG and mailed == ["sam@belfry.test"]
     assert "partner_id" not in fb or not fb["partner_id"]
 
 

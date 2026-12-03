@@ -7,6 +7,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
+from belfry_onboarding import mailer
 from belfry_onboarding.app import create_app
 
 from .test_steward import login, stewarding  # noqa: F401 - the fixture is used by name
@@ -62,7 +63,8 @@ def test_report_is_stored_and_mailed_to_the_stewards(web, odoo):
     assert r.status_code == 200, r.text
     report = odoo.get("belfry.report", r.json()["id"])
     assert report["target_ref"] == PHOTO and report["reason"] == "spam"
-    assert report["mailed_to"] == ["kim@belfry.test", "sam@belfry.test"]
+    mailed = [m["To"] for m in mailer.SENT if m["Subject"].endswith("new report")]
+    assert mailed == ["kim@belfry.test, sam@belfry.test"]
     assert report["target_pass_id"] and report["reporter_pass_id"]
 
 

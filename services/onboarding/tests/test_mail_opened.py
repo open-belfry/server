@@ -19,6 +19,7 @@ from belfry_onboarding.app import create_app
 from belfry_onboarding.nip46check import conversation_key, nip44_decrypt
 from belfry_onboarding.register import Register
 
+from .conftest import odoo_only
 from .test_mail import ANA, ANA_PUB, BELFRY_PUB, dsn_of, inbox, m  # noqa: F401 — fixtures
 from .test_mail_enc import DEV_PUB, device_list, m3  # noqa: F401
 from .test_mail_enc import outgoing as encrypted_wrap
@@ -209,6 +210,7 @@ def test_receipts_off_leaves_as_one_untouched(mo):
     assert len(mo.sent) == 2 and len(rows(mo)) == 1
 
 
+@odoo_only
 def test_without_the_own_register_or_the_own_host_nothing_is_added(m, monkeypatch):
     sent = []
     monkeypatch.setattr(

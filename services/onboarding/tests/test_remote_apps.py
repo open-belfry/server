@@ -27,6 +27,7 @@ from belfry_onboarding.nip46check import (
 from belfry_onboarding.remoteapps import Hub, Own, UriError, allowed, parse_uri
 from belfry_onboarding.settings import Settings
 
+from .conftest import odoo_only
 from .fakes import nip04_decrypt, nip04_encrypt
 from .test_guests import published, rsvc  # noqa: F401 — fixtures
 from .test_roles import call, person, pk, world  # noqa: F401 — fixtures
@@ -516,6 +517,7 @@ def test_who_may_connect_an_app(apps):
     assert w.svc.odoo.remote_list() == []
 
 
+@odoo_only
 def test_without_the_own_register_there_are_no_remote_apps(client, services):
     services.settings.console_url = "https://belfry.belfry.test"
     r = call(client, PrivateKey(), "/remote-apps", method="GET")

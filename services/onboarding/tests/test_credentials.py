@@ -14,17 +14,13 @@ import pytest
 
 from belfry_onboarding import core, credentials
 
-from .conftest import BRIDGE_SECRET, HOOK_TOKEN, seed_paid_invoice
-
-
-def pass_for(odoo, invoice_id):
-    return next(p for p in odoo.tables["belfry.pass"].values() if p.get("invoice_id") == invoice_id)
+from .conftest import BRIDGE_SECRET, HOOK_TOKEN, seed_member
 
 
 def activate(services, odoo, **kw):
-    ids = seed_paid_invoice(odoo, **kw)
-    assert core.activate_pass(services, ids["invoice"]) == "activated"
-    return ids, pass_for(odoo, ids["invoice"])
+    ids = seed_member(odoo, **kw)
+    assert core.activate_free_pass(services, ids["pass"]) == "activated"
+    return ids, odoo.get("belfry.pass", ids["pass"])
 
 
 # -- status list encoding (IETF draft, 1-bit example) ---------------------------------------------
@@ -57,16 +53,16 @@ def test_activation_sets_claim_token_and_status_index(services, odoo):
 
 
 def test_claim_offer_carries_the_pass_claims(client, services, odoo, issuer):
-    _ids, p = activate(services, odoo, tier="week")
+    _ids, p = activate(services, odoo)
     r = client.get(f"/claim/{p['claim_token']}/offer")
     assert r.status_code == 200
     body = r.json()
     assert body["credential_offer"].startswith("openid-credential-offer://")
-    assert body["tier"] == "week" and body["date_start"] == "2027-01-25"
+    assert body["tier"] == "member" and body["date_start"] == core.today().isoformat()
     assert len(issuer.offers) == 1
     overrides = issuer.offers[0]["runtimeOverrides"]
     data = overrides["credentialData"]
-    assert data["pass_tier"] == "week"
+    assert data["pass_tier"] == "member"
     assert data["member_number"] == "0001"
     assert data["display_name"] == "Alice Example"
     assert data["npub"] == p["npub"]
@@ -86,10 +82,10 @@ def test_claim_offer_carries_the_pass_claims(client, services, odoo, issuer):
 
 def test_sign_in_offer_for_wallets_that_sign_in(client, services, odoo, issuer):
     """DIDroom: an authorization-code offer with issuer_state and the same pass data."""
-    _ids, p = activate(services, odoo, tier="day")
+    _ids, p = activate(services, odoo)
     body = client.get(f"/claim/{p['claim_token']}/offer?signin=1").json()
     assert issuer.offers[0]["authMethod"] == "AUTHORIZED"
-    assert issuer.offers[0]["runtimeOverrides"]["credentialData"]["pass_tier"] == "day"
+    assert issuer.offers[0]["runtimeOverrides"]["credentialData"]["pass_tier"] == "member"
     assert issuer.offers[0]["runtimeOverrides"]["credentialStatus"]["status_list"]["idx"] == p["id"]
     assert "issuer_state" in urllib.parse.unquote(body["credential_offer"])
     page = client.get(f"/claim/{p['claim_token']}?signin=1")
@@ -141,7 +137,7 @@ def test_claim_refuses_unknown_and_closed_passes(client, services, odoo):
 def test_status_list_flips_the_bit_on_revocation(client, services, odoo, issuer_jwk):
     _ids, p = activate(services, odoo)
     other = odoo.add("res.partner", name="Bob", email="bob@example.com")
-    _ids2, p2 = activate(services, odoo, partner_id=other, provider_reference="pi_2")
+    _ids2, p2 = activate(services, odoo, partner_id=other)
 
     def fetch():
         r = client.get("/status/1")
@@ -392,7 +388,7 @@ def test_admin_revoke_endpoint(client, services, odoo):
     _ids, p = activate(services, odoo)
     r = client.post(f"/admin/passes/{p['id']}/revoke?token={HOOK_TOKEN}")
     assert r.json() == {"result": "revoked", "pass_id": p["id"]}
-    assert pass_for(odoo, _ids["invoice"])["state"] == "revoked"
+    assert odoo.get("belfry.pass", _ids["pass"])["state"] == "revoked"
     assert client.post(f"/admin/passes/{p['id']}/revoke?token=bad").status_code == 401
 
 

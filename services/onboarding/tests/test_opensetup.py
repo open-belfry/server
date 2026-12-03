@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from belfry_onboarding import agentrequests, apps, console, core, mailer, setup
 from belfry_onboarding.app import create_app
 
+from .conftest import odoo_only
 from .test_guests import admin_with_key, rsvc  # noqa: F401 — fixtures
 from .test_holder_invites import BASE, post
 from .test_setup import folder, fresh, make_first_admin  # noqa: F401 — fixtures
@@ -211,7 +212,10 @@ def test_an_agent_asks_and_an_admin_lets_it_in(world):
         md = c.get("/console/agents.md").text
         assert "POST https://belfry.belfry.test/api/v1/agent-requests" in md
         assert "kind 9007" in md and "/agents" in md
-        assert "Refresh the skills once a day" in md and "https://belfry.belfry.test/skills/homepage.md" in md
+        assert (
+            "Refresh the skills once a day" in md
+            and "https://belfry.belfry.test/skills/homepage.md" in md
+        )
         assert "screenshots of what changed" in md and "imeta" in md
         doc = c.get("/.well-known/belfry.json").json()
         assert doc["agents_join"] == {
@@ -322,6 +326,7 @@ def test_the_console_page_lets_an_admin_answer(world):
         assert "evil" not in c.get("/agents?msg=evil&err=evil").text
 
 
+@odoo_only
 def test_agent_requests_need_the_own_register(services, odoo):
     services.settings.public_url = BASE
     with TestClient(create_app(services)) as c:

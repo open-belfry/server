@@ -8,7 +8,7 @@ import pytest
 from belfry_onboarding import core
 from belfry_onboarding.stripe_sig import StripeSignatureError, sign_header, verify_signature
 
-from .conftest import STRIPE_SECRET, seed_paid_invoice
+from .conftest import STRIPE_SECRET, odoo_only, seed_paid_invoice
 
 
 def stripe_event(event_id: str, event_type: str, obj: dict) -> bytes:
@@ -32,6 +32,7 @@ def active_pass(odoo, invoice_id):
 
 # (7) dispute event delivered twice -> one revoke, second call returns duplicate;
 #     bad signature -> 400
+@odoo_only
 def test_dispute_created_twice_revokes_once(client, services, odoo, keycast):
     ids = seed_paid_invoice(odoo)
     assert core.activate_pass(services, ids["invoice"]) == "activated"
@@ -66,6 +67,7 @@ def test_dispute_created_twice_revokes_once(client, services, odoo, keycast):
     )
 
 
+@odoo_only
 def test_invalid_signature_is_rejected(client, odoo):
     payload = stripe_event("evt_bad", "charge.dispute.created", {"payment_intent": "pi_123"})
     assert post_event(client, payload, secret="whsec_other").status_code == 400
@@ -87,6 +89,7 @@ def test_verify_signature_accepts_multiple_v1_values():
         verify_signature(payload, good, "")
 
 
+@odoo_only
 def test_dispute_won_reactivates_and_other_events_are_recorded(
     client, services, odoo, keycast, monkeypatch
 ):

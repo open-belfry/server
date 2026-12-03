@@ -23,6 +23,7 @@ from .fakes import (
     FakeRelay,
     FakeSigner,
     FakeVerifier,
+    TestRegister,
 )
 
 AUTHENTIK_URL = "http://authentik.test"
@@ -66,8 +67,6 @@ def settings(tmp_path) -> Settings:
         # REGISTER_PATH, and the default (/data/register) is shared by every test and every run
         # on the machine, two suites at once included
         REGISTER_PATH=str(tmp_path / "register.sqlite"),
-        ODOO_URL="http://odoo.test",
-        ODOO_API_KEY="odoo-key",
         AUTHENTIK_URL=AUTHENTIK_URL,
         AUTHENTIK_TOKEN="ak-token",
         AUTHENTIK_PUBLIC_URL="https://login.belfry.test",
@@ -147,9 +146,23 @@ def router():
         yield mock
 
 
+# Tests of the Odoo-only paths (invoices, payments, Odoo's webhooks): their ``odoo`` is the fake
+# Odoo, not the register. They go together with that code.
+odoo_only = pytest.mark.odoo_only
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "odoo_only: runs on FakeOdoo (the Odoo register's paths)")
+
+
 @pytest.fixture
-def odoo() -> FakeOdoo:
-    return FakeOdoo()
+def odoo(request, tmp_path, settings):
+    from belfry_onboarding import mailer
+
+    if request.node.get_closest_marker("odoo_only"):
+        return FakeOdoo()
+    mailer.SENT.clear()
+    return TestRegister(tmp_path / "register.sqlite", settings)
 
 
 @pytest.fixture
@@ -243,6 +256,15 @@ def services(
 def client(services):
     with TestClient(create_app(services)) as c:
         yield c
+
+
+def seed_member(odoo: TestRegister, partner_id: int | None = None, **vals) -> dict[str, int]:
+    """A person and their pending pass in the register; core.activate_free_pass opens it. VALS:
+    more pass fields (``sold_end``: the last day, as a sold pass has one)."""
+    if partner_id is None:
+        partner_id = odoo.add("res.partner", name="Alice Example", email="alice@example.com")
+    pass_id = odoo.add("belfry.pass", partner_id=partner_id, state="pending", **vals)
+    return {"partner": partner_id, "pass": pass_id}
 
 
 def seed_products(odoo: FakeOdoo) -> dict[str, int]:

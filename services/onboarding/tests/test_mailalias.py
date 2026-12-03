@@ -14,6 +14,7 @@ from belfry_onboarding.app import create_app
 from belfry_onboarding.holder_invites import ApiError
 from belfry_onboarding.register import Register
 
+from .conftest import odoo_only
 from .test_holder_invites import nip98
 from .test_mailforward import message
 
@@ -279,6 +280,7 @@ def test_a_half_written_record_names_nobody(al):
     assert mail.channel_id(al, "old") is None
 
 
+@odoo_only
 def test_with_odoo_as_the_register_it_is_not_there(services, monkeypatch):
     assert code_of(lambda: mailalias.api(services, ROOT, {"channel": CONTACT})) == (
         409,

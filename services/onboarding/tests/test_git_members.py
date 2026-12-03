@@ -9,7 +9,7 @@ import pytest
 from belfry_onboarding import core
 from belfry_onboarding.git_members import GitMembers
 
-from .test_relay_whitelist import seed_paid_invoice
+from .conftest import seed_member
 
 A, B, C = "a" * 64, "b" * 64, "c" * 64
 
@@ -39,8 +39,8 @@ def test_relay_whitelist_sync_also_writes_the_git_members(services, tmp_path, mo
 
 def test_git_members_follow_activation_and_revocation(services, odoo, tmp_path):
     services.git = GitMembers(str(tmp_path / "members.txt"))
-    ids = seed_paid_invoice(odoo)
-    assert core.activate_pass(services, ids["invoice"]) == "activated"
+    ids = seed_member(odoo)
+    assert core.activate_free_pass(services, ids["pass"]) == "activated"
     pass_ = next(iter(odoo.tables["belfry.pass"].values()))
     assert len(lines(tmp_path / "members.txt")) == 1
     assert core.revoke_pass(services, pass_["id"], "steward") == "revoked"

@@ -10,7 +10,7 @@ from coincurve import PrivateKey
 
 from belfry_onboarding import blossom, core
 
-from .conftest import seed_paid_invoice
+from .conftest import seed_member
 
 NOW = 1_800_000_000
 
@@ -79,11 +79,9 @@ def test_gate_endpoint_requires_an_active_pass(client, services, odoo, keycast, 
     r = client.get("/blossom/auth", headers={"Authorization": header(signed_event(key)), **put})
     assert r.status_code == 403 and "no active pass" in r.json()["error"]
 
-    ids = seed_paid_invoice(odoo)
-    core.activate_pass(services, ids["invoice"])
-    p = next(
-        p for p in odoo.tables["belfry.pass"].values() if p.get("invoice_id") == ids["invoice"]
-    )
+    ids = seed_member(odoo)
+    core.activate_free_pass(services, ids["pass"])
+    p = odoo.get("belfry.pass", ids["pass"])
     p["keycast_pubkey"] = pubkey  # the fake Keycast key becomes this test key
     keycast.status[pubkey] = "active"  # so the later revoke can suspend it
     r = client.get(

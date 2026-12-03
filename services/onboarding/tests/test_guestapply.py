@@ -14,6 +14,7 @@ from belfry_onboarding import apps, charter, core, followers, mailer, membership
 from belfry_onboarding.app import create_app
 from belfry_onboarding.places import member_key
 
+from .conftest import odoo_only
 from .fakes import FakeRelay
 from .test_guests import published, rsvc  # noqa: F401 — fixtures
 from .test_roles import call, person, pk, world  # noqa: F401 — fixtures
@@ -239,6 +240,7 @@ def test_the_web_form_asks_for_every_agreement_and_signs_them_after_the_invite(w
     assert guestapply.after_invite(rsvc, inv_id) == []  # once
 
 
+@odoo_only
 def test_odoo_belfries_answer_unsupported(services, odoo):
     from belfry_onboarding.holder_invites import ApiError
 

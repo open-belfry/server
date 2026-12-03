@@ -8,6 +8,7 @@ import datetime as dt
 from belfry_onboarding import core
 from belfry_onboarding import stewards as admins_home
 
+from .conftest import odoo_only
 from .fakes import flash_of
 from .test_steward import login as steward_login
 from .test_steward import stewarding, web  # noqa: F401 - fixtures are used by name
@@ -41,6 +42,7 @@ def _volunteer(odoo):
     return partner, pass_id
 
 
+@odoo_only
 def test_third_shift_activates_the_volunteer_pass(web, odoo, services):  # noqa: F811
     shifts = _shifts(odoo)
     partner, pass_id = _volunteer(odoo)
@@ -63,6 +65,7 @@ def test_third_shift_activates_the_volunteer_pass(web, odoo, services):  # noqa:
     assert web.get("/shifts/unknown-token-unknown-token-xx").status_code == 404
 
 
+@odoo_only
 def test_full_shift_is_refused_on_the_page(web, odoo):  # noqa: F811
     (shift,) = _shifts(odoo, 1)
     odoo.tables["belfry.shift"][shift]["signups"] = [901, 902]
@@ -71,6 +74,7 @@ def test_full_shift_is_refused_on_the_page(web, odoo):  # noqa: F811
     assert "This shift is full" in flash_of(r)
 
 
+@odoo_only
 def test_shifts_api_roles(web, odoo, services, monkeypatch):  # noqa: F811
     services.settings.pass_info_token = "info-token"
     stewards: list[str] = []
@@ -95,6 +99,7 @@ def test_shifts_api_roles(web, odoo, services, monkeypatch):  # noqa: F811
     assert refused["result"] == "refused"
 
 
+@odoo_only
 def test_stewards_add_shifts_and_volunteers(web, odoo, stewarding):  # noqa: F811
     csrf = steward_login(web)
     r = web.post(

@@ -20,6 +20,7 @@ from belfry_onboarding import console, core, mailer, sales, salesmail, salesodoo
 from belfry_onboarding.app import create_app
 from belfry_onboarding.stripe_sig import sign_header
 
+from .conftest import odoo_only
 from .fakes import FakeOdoo
 from .test_guests import published, rsvc  # noqa: F401 — fixtures
 from .test_holder_invites import nip98
@@ -462,6 +463,7 @@ def test_the_tick_reads_one_by_one_when_the_batch_fails(seller, keycast):
 
 
 # ── 10. Odoo belfries never touch the new field ─────────────────────────────────────────────
+@odoo_only
 def test_odoo_belfries_never_read_the_pending_address(services):
     assert isinstance(services.odoo, FakeOdoo)
 

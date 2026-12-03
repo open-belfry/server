@@ -13,6 +13,7 @@ import respx
 from coincurve import PrivateKey
 
 from belfry_onboarding.clients.odoo import OdooApi, OdooError
+from belfry_onboarding.register import Register
 
 # Many2one fields per model: ``read``/``search_read`` return them as ``[id, name]`` like Odoo.
 M2O: dict[str, set[str]] = {
@@ -1975,3 +1976,85 @@ class RegisterStewards:
 
     def members(self, name: str = "belfry-stewards") -> set[int]:
         return set(self.groups[name]["members"]) if name in self.groups else set()
+
+
+class _Row(dict):
+    """A register record as a dict that stays live: reading it reads the register, changing it
+    changes the register (a test sets up a state the service's own calls would take longer to
+    reach)."""
+
+    def __init__(self, reg: Any, model: str, rec: dict[str, Any]):
+        super().__init__(rec)
+        self._reg, self._model = reg, model
+
+    def _save(self) -> None:
+        with self._reg._lock:
+            self._reg._put(self._model, dict(self))
+
+    def _fresh(self) -> None:
+        with self._reg._lock:
+            rec = self._reg._get(self._model, dict.__getitem__(self, "id"))
+        super().update(rec or {})
+
+    def __getitem__(self, key: str) -> Any:
+        self._fresh()
+        return super().__getitem__(key)
+
+    def get(self, key: str, default: Any = None) -> Any:
+        self._fresh()
+        return super().get(key, default)
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        self._fresh()
+        super().__setitem__(key, value)
+        self._save()
+
+    def update(self, *args: Any, **kwargs: Any) -> None:
+        self._fresh()
+        super().update(*args, **kwargs)
+        self._save()
+
+    def setdefault(self, key: str, default: Any = None) -> Any:
+        if key not in self or self[key] is None:
+            self[key] = default
+        return self[key]
+
+
+class _Tables:
+    """``reg.tables[model]``: ``{id: record}`` of the register, read when asked."""
+
+    def __init__(self, reg: Any):
+        self._reg = reg
+
+    def __getitem__(self, model: str) -> dict[int, _Row]:
+        with self._reg._lock:
+            return {r["id"]: _Row(self._reg, model, r) for r in self._reg._all(model)}
+
+
+class TestRegister(Register):
+    """The belfry's own register (register.py) with a few handles for tests: ``add`` a record
+    as it is, read or change records through ``tables`` / ``get``, the codes it mailed."""
+
+    __test__ = False
+
+    def add(self, model: str, **vals: Any) -> int:
+        with self._lock:
+            return self._create(model, vals)
+
+    @property
+    def tables(self) -> _Tables:
+        return _Tables(self)
+
+    def get(self, model: str, rec_id: int) -> _Row:
+        return self.tables[model][rec_id]
+
+    @property
+    def mailed_codes(self) -> dict[str, str]:
+        """The last code mailed to each address (the code itself is kept only as a hash)."""
+        from belfry_onboarding import mailer
+
+        out = {}
+        for msg in mailer.SENT:
+            if m := re.match(r"(\d{6}) is your", msg["Subject"] or ""):
+                out[msg["To"]] = m.group(1)
+        return out

@@ -6,6 +6,8 @@ import time
 
 from coincurve import PrivateKey
 
+from belfry_onboarding.nostr import hex_to_npub
+
 from .test_holder_invites import BASE, get, nip98, post
 
 
@@ -20,7 +22,7 @@ def test_code_by_mail_then_bound(services, odoo, client):
     assert r.status_code == 202, r.text
     assert r.json()["state"] == "sent"
     sent = next(iter(odoo.tables["belfry.key.code"].values()))
-    assert (sent["pubkey"], sent["app"]) == (key_hex(key), "Village demo")
+    assert (sent["pubkey"], sent["app_name"]) == (key_hex(key), "Village demo")
 
     r = post(client, key, "/api/email-code/verify", {"email": "dana@example.org", "code": "000000"})
     assert r.status_code == 422
@@ -48,17 +50,25 @@ def test_code_by_mail_then_bound(services, odoo, client):
 def test_other_key_and_taken_key(services, odoo, client):
     services.settings.public_url = BASE
     key = PrivateKey()
-    odoo.key_code_answer = {"state": "other_key", "email": "a@example.org", "npub": "npub1other"}
-    r = post(client, key, "/api/email-code/verify", {"email": "a@example.org", "code": "123456"})
+    # the address belongs to someone with another key
+    odoo.add("res.partner", name="A", email="a@example.org", belfry_npub="npub1other")
+    assert post(client, key, "/api/email-code", {"email": "a@example.org"}).status_code == 202
+    code = odoo.mailed_codes["a@example.org"]
+    r = post(client, key, "/api/email-code/verify", {"email": "a@example.org", "code": code})
     assert r.status_code == 409
     assert (r.json()["error"], r.json()["npub"]) == ("other_key", "npub1other")
-    odoo.key_code_answer = {"state": "key_taken"}
+    # the key belongs to someone else
+    odoo.add("res.partner", name="C", email="c@example.org", belfry_npub=hex_to_npub(key_hex(key)))
+    now = int(time.time())
+    r = post(client, key, "/api/email-code", {"email": "b@example.org"}, created_at=now - 1)
+    assert r.status_code == 202
+    code = odoo.mailed_codes["b@example.org"]
     r = post(
         client,
         key,
         "/api/email-code/verify",
-        {"email": "a@example.org", "code": "123456"},
-        created_at=int(time.time()) - 1,
+        {"email": "b@example.org", "code": code},
+        created_at=now - 2,
     )
     assert r.status_code == 409 and r.json()["error"] == "key_taken"
 
