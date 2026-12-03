@@ -21,9 +21,6 @@ A vouch is kept on the application (``vouched_by``: member keys); only the keys 
 now count (not guests, not agents), so a vouch from someone who left stops counting.
 
 Stored in the register param ``belfry.membership`` (JSON ``{"invite", "accept", "vouches"}``).
-Needs the belfry's own register (REGISTER=belfry); with Odoo the read answers the defaults and
-every change or request call answers 409 ``unsupported`` (OSV answers applications on its
-steward pages).
 
 API (belfry.<domain>/api/v1/…, NIP-98):
 
@@ -49,8 +46,8 @@ API (belfry.<domain>/api/v1/…, NIP-98):
     accepting one makes the guest a member at once (state ``accepted``, no invite mail).
 
 Errors (``{"error", "message"}``; clients show fixed words per code): 403 ``not_admin``, 403
-``not_here``, 403 ``not_vouching``, 404 ``not_found``, 409 ``decided``, 422 ``invalid``, 409
-``unsupported``; for ``apply``: 403 ``not_guest``, 409 ``guest_not_saved``, 409 ``pending``; on
+``not_here``, 403 ``not_vouching``, 404 ``not_found``, 409 ``decided``, 422 ``invalid``; for
+``apply``: 403 ``not_guest``, 409 ``guest_not_saved``, 409 ``pending``; on
 accepting a guest's request: 409 ``gone``.
 """
 
@@ -81,17 +78,9 @@ NO_STORE = {"Cache-Control": "no-store"}
 _lock = threading.RLock()
 
 
-def own(svc: Services) -> bool:
-    from . import invite
-
-    return invite.own(svc)
-
-
 # ── the settings ────────────────────────────────────────────────────────────────────────────
 def settings(svc: Services) -> dict[str, Any]:
     out = dict(DEFAULTS)
-    if not own(svc):
-        return out
     try:
         data = json.loads(svc.odoo.param(PARAM, "{}") or "{}")
     except ValueError:
@@ -110,8 +99,6 @@ def settings(svc: Services) -> dict[str, Any]:
 def change(svc: Services, data: dict[str, Any]) -> dict[str, Any]:
     from .holder_invites import ApiError
 
-    if not own(svc):
-        raise ApiError(409, "unsupported", "Membership settings need the belfry's own register.")
     with _lock:
         cur = settings(svc)
         if "invite" in data:
@@ -273,7 +260,7 @@ def accept(svc: Services, aid: int, by_email: str, by_name: str = "") -> None:
                 raise ApiError(409, "decided", "This request was answered already.")
             guestapply.accept(svc, row, by_email)
             return
-        if applyverified.direct(row) and own(svc):
+        if applyverified.direct(row):
             # a proven address and a browser key: a member at once, no invite
             if row.get("state") != "new":
                 raise ApiError(409, "decided", "This request was answered already.")
@@ -306,8 +293,6 @@ def settle(svc: Services) -> list[int]:
     """While vouching is on: accept every waiting request with enough vouches. Idempotent (an
     accepted one is no longer ``new``); called after a vouch, a settings change and by the
     service's round (followers.tick)."""
-    if not own(svc):
-        return []
     s = settings(svc)
     if s["accept"] != "vouches":
         return []
@@ -334,8 +319,6 @@ def applications(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, 
         from . import guestapply
 
         return guestapply.apply(svc, caller, data["apply"])
-    if not own(svc):
-        raise ApiError(409, "unsupported", "Requests need the belfry's own register.")
     admin = is_admin(svc, caller)
     member = admin or is_member(svc, caller)
     if not member:

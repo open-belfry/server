@@ -176,7 +176,6 @@ def register(app: FastAPI) -> None:
 
     @app.post("/api/places")
     async def add_place(request: Request) -> JSONResponse:
-        from . import invite
 
         s = request.app.state.services
         body = await request.body()
@@ -190,8 +189,6 @@ def register(app: FastAPI) -> None:
         )
         if not await run_in_threadpool(member_key, s, pubkey):
             raise ApiError(403, "not_member", "Only members add places.")
-        if not invite.own(s):
-            raise ApiError(409, "unsupported", "Adding places needs the belfry's own register.")
         try:
             data = json.loads(body or b"{}")
         except ValueError:

@@ -14,7 +14,7 @@ identity to someone else."
         told they can sign in with it (the sign-in proves the address). → ``{"transferred": true}``
 
 Errors are ``{"error", "message"}``: 422 invalid, 403 not_host / guest, 404 no_channel,
-409 not_yours / has_email / taken / unsupported, 503 signer.
+409 not_yours / has_email / taken, 503 signer.
 """
 
 from __future__ import annotations
@@ -118,10 +118,8 @@ def register(app: FastAPI) -> None:
             data = None
         if not isinstance(data, dict):
             raise ApiError(400, "invalid_json", "Send a JSON object.")
-        from . import guests, invite
+        from . import guests
 
-        if not invite.own(s) or not hasattr(s.odoo, "held_guest"):
-            raise ApiError(409, "unsupported", "This needs the belfry's own register.")
         rows = await run_in_threadpool(
             s.odoo.search_read,
             "belfry.pass",

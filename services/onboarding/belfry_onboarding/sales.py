@@ -582,12 +582,6 @@ def store(svc: Services) -> Store:
 
 
 # ── settings and secrets ────────────────────────────────────────────────────────────────────
-def own(svc: Services) -> bool:
-    from . import invite
-
-    return invite.own(svc)
-
-
 def _param(svc: Services, key: str) -> Any:
     try:
         return json.loads(svc.odoo.param(key, "") or "null")
@@ -830,7 +824,7 @@ def reference_of(oid: str) -> str:
 def summary(svc: Services) -> dict[str, bool]:
     """For the Status page and ``belfry status``: what is set, never a value."""
     return {
-        "can_sell": own(svc) and can_sell(svc),
+        "can_sell": can_sell(svc),
         "odoo": odoo_ready(svc),
         "bank": bank_ready(svc),
         "stripe": stripe_ready(svc),
@@ -1265,8 +1259,6 @@ def account_of(svc: Services, pubkey: str) -> dict[str, Any] | None:
 def is_unverified(svc: Services, partner_id: int) -> bool:
     """A buyer's contact whose address is not proven yet (section 3). Always False on a belfry
     that keeps its register in Odoo (the field doesn't exist there)."""
-    if not own(svc):
-        return False
     row = svc.odoo.read_one("res.partner", int(partner_id), ["email", "belfry_pending_email"])
     return bool(row) and bool(row.get("belfry_pending_email")) and not row.get("email")
 
@@ -1274,7 +1266,7 @@ def is_unverified(svc: Services, partner_id: int) -> bool:
 def unverified_key(svc: Services, pubkey: str) -> bool:
     """Whether PUBKEY's account is a buyer's with an unproven address: no invites, no admin,
     no mailbox, no username of its choice."""
-    if not own(svc) or not pubkey:
+    if not pubkey:
         return False
     try:
         rows = svc.odoo.search_read(
@@ -1292,7 +1284,7 @@ def pending_member(svc: Services, email: str) -> dict[str, Any] | None:
     """For the e-mail code sign-in (connect.py): an unverified buyer with this address and an
     active pass. Only the sign-in asks this; every other lookup by e-mail never sees them."""
     email = (email or "").strip().lower()
-    if not own(svc) or "@" not in email:
+    if "@" not in email:
         return None
     for p in svc.odoo.search_read(
         "res.partner", [["belfry_pending_email", "=ilike", email]], ["name", "email"], limit=20
@@ -1771,7 +1763,7 @@ def checkout(
             out.pop("bunker_url", None)
         return out, status
     except ApiError as exc:
-        if exc.status != 429 and exc.error not in ("unsupported", "cannot_sell", "accounting"):
+        if exc.status != 429 and exc.error not in ("cannot_sell", "accounting"):
             st.hit(fails, 10**9, 3600)  # recorded, never refused here
         raise
 
@@ -1821,8 +1813,6 @@ def _checkout(
 ) -> tuple[dict[str, Any], int]:
     from .holder_invites import ApiError
 
-    if not own(svc):
-        raise ApiError(409, "unsupported", "Selling needs the belfry's own register.")
     wanted = None  # an event ticket instead of a product (ticketsales.py)
     if data.get("ticket") is not None:
         from . import ticketsales
@@ -2726,8 +2716,6 @@ _last_tick = {"at": 0.0}
 def tick(svc: Services, force: bool = False) -> None:
     """Every 15 minutes (followers' loop runs every 5): holds, retries, the open invoices read
     from Odoo (paid by transfer → active; fully credited → the pass closes), the mails due."""
-    if not own(svc):
-        return
     if not force and time.monotonic() - _last_tick["at"] < TICK_SECONDS - 5:
         return
     _last_tick["at"] = time.monotonic()
@@ -3006,8 +2994,6 @@ def make_offer(
     from . import webthreads
     from .holder_invites import ApiError
 
-    if not own(svc):
-        raise ApiError(409, "unsupported", "Selling needs the belfry's own register.")
     if site is not None:
         data = site_form(site, data)
     found = requests_site(svc)
@@ -3411,7 +3397,7 @@ def closable(svc: Services, message: dict[str, Any]) -> str:
     """The requests channel when MESSAGE is a plain request's opening message there (one that
     asks for no pass: an enquiry, sponsoring, a talk, a workshop, a meetup, or a thread started
     in the chat), else ""."""
-    found = requests_site(svc) if own(svc) else None
+    found = requests_site(svc)
     if found is None or message.get("kind") != 9:
         return ""
     channel = found[1]["channel"]
@@ -3494,8 +3480,6 @@ def register(app: FastAPI) -> None:
     @app.get(API + "/products")
     async def api_products(request: Request) -> JSONResponse:
         s = request.app.state.services
-        if not own(s):
-            raise ApiError(409, "unsupported", "Selling needs the belfry's own register.")
         out = await run_in_threadpool(listing, s)
         return JSONResponse(out, headers={"Cache-Control": "public, max-age=30"})
 

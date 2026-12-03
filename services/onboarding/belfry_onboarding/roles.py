@@ -14,11 +14,10 @@ the invite sheet starts on it and a new membership gets it (core._finish_activat
 without a stored role is a ``member``, whatever the default says: changing the default never
 relabels the people who are here already.
 
-Storage (the belfry's own register only, REGISTER=belfry): the list in the register param
+Storage: the list in the register param
 ``belfry.roles`` (JSON ``{"roles": [{"id", "label", "description"}], "default": "<id>"}``, built-ins
 included once they were edited), a member's role on their contact (``res.partner.belfry_role``),
-so it survives a new pass. With Odoo the API answers the two built-ins and refuses changes (409
-``unsupported``).
+so it survives a new pass.
 
 The API (belfry.<domain>/api/v1/…, NIP-98):
 
@@ -40,7 +39,7 @@ The API (belfry.<domain>/api/v1/…, NIP-98):
 Errors (``{"error", "message"}``): 403 ``not_admin``, 404 ``unknown_role``, 422 ``invalid``
 (label 1–40 characters, description up to 200), 409 ``taken`` (a role with that label exists),
 400 ``builtin`` (deleting member/admin), 422 ``admin_default``, 400 ``not_member``, 400
-``last_admin``, 409 ``too_many`` (50 roles), 409 ``unsupported``.
+``last_admin``, 409 ``too_many`` (50 roles).
 """
 
 from __future__ import annotations
@@ -77,16 +76,8 @@ MEMBERSHIP_DAYS = {"month": 30, "year": 365, "permanent": 0}
 _lock = threading.RLock()
 
 
-def own(svc: Services) -> bool:
-    from . import invite
-
-    return invite.own(svc)
-
-
 # ── the list ────────────────────────────────────────────────────────────────────────────────
 def _stored(svc: Services) -> dict[str, Any]:
-    if not own(svc):
-        return {}
     try:
         data = json.loads(svc.odoo.param(PARAM, "{}") or "{}")
     except ValueError:
@@ -278,7 +269,7 @@ def _member_rows(svc: Services) -> list[dict[str, Any]]:
 
 
 def _stored_roles(svc: Services, partners: list[int]) -> dict[int, str]:
-    if not own(svc) or not partners:
+    if not partners:
         return {}
     rows = svc.odoo.read("res.partner", sorted(set(partners)), ["belfry_role"])
     return {r["id"]: str(r.get("belfry_role") or "") for r in rows}
@@ -313,8 +304,6 @@ def holders(svc: Services, rid: str) -> list[str]:
 
 def give_default(svc: Services, partner_id: int) -> None:
     """A new membership (core._finish_activation): the default role, unless they have one."""
-    if not own(svc):
-        return
     default = default_role(svc)
     if default == MEMBER:
         return
@@ -334,8 +323,6 @@ def _partner_of(svc: Services, pubkey: str) -> int | None:
 
 def after_admin_change(svc: Services, pubkey: str, admin: bool) -> None:
     """admins.change gave or took the admin role: the stored role follows."""
-    if not own(svc):
-        return
     pid = _partner_of(svc, pubkey)
     if pid is None:
         return
@@ -388,7 +375,7 @@ def make_member(
                 "tier": "member",
                 "membership_days": int(days) or False,
                 "manual_paid_by": "member invite",
-                **({"welcome_hold": True} if hold_welcome and own(svc) else {}),
+                **({"welcome_hold": True} if hold_welcome else {}),
             },
         )
         core.activate_free_pass(svc, pass_id)
@@ -417,8 +404,6 @@ def set_member(svc: Services, caller: str, pubkey: str, role: str) -> dict[str, 
     testers.refuse_admin(svc, pubkey=pubkey)  # 409 tester: a tester's role never changes
     if not exists(svc, role):
         raise ApiError(404, "unknown_role", "No such role.")
-    if not own(svc) and role not in BUILTIN:
-        raise ApiError(409, "unsupported", "Roles need the belfry's own register.")
     is_member = member_key(svc, pubkey) is not None
     agent = svc.odoo.search_read(
         "belfry.pass",
@@ -438,7 +423,7 @@ def set_member(svc: Services, caller: str, pubkey: str, role: str) -> dict[str, 
         if pubkey in apps.admin_pubkeys(svc):
             admins.change(svc, caller, pubkey, False)  # last_admin stays refused
         pid = _partner_of(svc, pubkey)
-        if pid is not None and own(svc):
+        if pid is not None:
             svc.odoo.write("res.partner", [pid], {"belfry_role": role})
     apps.forget()
     return {
@@ -472,8 +457,6 @@ def register(app: FastAPI) -> None:
 
         if caller not in apps.admin_pubkeys(svc):
             raise ApiError(403, "not_admin", "Only the belfry's admins change roles.")
-        if not own(svc):
-            raise ApiError(409, "unsupported", "Roles need the belfry's own register.")
 
     def read(svc: Services, caller: str) -> dict[str, Any]:
         from . import apps, whois

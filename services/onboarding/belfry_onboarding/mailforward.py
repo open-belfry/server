@@ -6,7 +6,7 @@ its id address; a member's mail posted as a message or a thread reply, a shared-
 still posted, and a copy goes to that address.
 
 - The setting is the belfry's, never in a Nostr event (every member could read the address): a
-  register param ``belfry.mail_forward.<channel>`` (JSON). REGISTER=belfry only.
+  register param ``belfry.mail_forward.<channel>`` (JSON).
 - ``POST /api/mail-forward`` (belfry.<domain>/api/v1/mail-forward, NIP-98) by someone who may edit
   the channel (the /group-meta rule: its admins, admins by role, the belfry's admins; members only,
   never guests or agents).
@@ -86,12 +86,6 @@ _lock = threading.Lock()
 _hits: dict[str, list[float]] = {}
 
 
-def own(svc: Services) -> bool:
-    from .register import Register
-
-    return isinstance(svc.odoo, Register)
-
-
 def _domain(svc: Services) -> str:
     return (svc.settings.nip05_domain or "").lower()
 
@@ -102,8 +96,6 @@ def _hash(token: str) -> str:
 
 # ── the stored record ───────────────────────────────────────────────────────────────────────
 def load(svc: Services, channel: str) -> dict[str, Any] | None:
-    if not own(svc):
-        return None
     raw = svc.odoo.param(PARAM + channel, "")
     if not raw:
         return None
@@ -207,8 +199,6 @@ def api(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]:
     from . import checkin, mail
     from .holder_invites import ApiError
 
-    if not own(svc):
-        raise ApiError(409, "unsupported", "Forwarding needs the belfry's own register.")
     channel = str(data.get("channel") or "").strip()
     if not GROUP_RE.match(channel):
         raise ApiError(422, "invalid", 'Send {"channel"}.')
@@ -328,7 +318,7 @@ def _send_confirmation(svc: Services, channel: str, rec: dict[str, Any]) -> None
 
 
 def _by_token(svc: Services, token: str) -> tuple[str, dict[str, Any]] | None:
-    if not own(svc) or not token or len(token) > 100:
+    if not token or len(token) > 100:
         return None
     h = _hash(token)
     channel = svc.odoo.param(TOKEN_PARAM + h, "")

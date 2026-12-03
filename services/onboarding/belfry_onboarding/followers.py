@@ -789,13 +789,11 @@ _expired_at = float("-inf")  # the first tick after a start runs (monotonic time
 
 
 def expire_passes(svc: Services) -> dict[str, Any] | None:
-    """Close the passes whose last day has passed (a guest's 30 days), about once an hour. Only
-    with the belfry's own register: nothing else does it there (with Odoo, the host's cron runs
-    ``python -m belfry_onboarding expire``, docs/runbook.md)."""
+    """Close the passes whose last day has passed (a guest's 30 days), about once an hour."""
     global _expired_at
-    from . import core, invite
+    from . import core
 
-    if not invite.own(svc) or time.monotonic() - _expired_at < EXPIRE_SECONDS:
+    if time.monotonic() - _expired_at < EXPIRE_SECONDS:
         return None
     _expired_at = time.monotonic()
     result = core.expire(svc)

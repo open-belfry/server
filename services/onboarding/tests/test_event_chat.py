@@ -159,13 +159,6 @@ def test_only_the_people_of_the_event_read_it(room, monkeypatch):
         assert get(c, hana, CHAT).status_code == 200
 
 
-def test_without_the_own_register_it_is_unsupported(room, monkeypatch):
-    monkeypatch.setattr(sitesessions, "own", lambda svc: False)
-    with TestClient(create_app(room.rsvc)) as c:
-        r = get(c, room.ada, CHAT)
-        assert r.status_code == 409 and r.json()["error"] == "unsupported"
-
-
 # ── what a message looks like ───────────────────────────────────────────────────────────────
 def test_the_messages_as_text_and_pictures(room):
     rsvc, w, ada = room.rsvc, room.w, room.ada

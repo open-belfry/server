@@ -8,7 +8,7 @@ and sign in with one on the belfry's sign-in page; e-mail stays as it is.
   to ask for an assertion and pass it on).
 - **Stored** in the register (``belfry.passkey``: partner, credential id, COSE public key, sign
   count, label, created, last used, active); at most ``MAX_PER_ACCOUNT``. Removing one marks it
-  inactive. With Odoo: 409 ``unsupported``.
+  inactive.
 - **Challenges** are single use, five minutes, kept in memory (at most ``MAX_PENDING``).
   ``userVerification`` is required; credentials are discoverable (nothing to type first). A sign
   count goes up or stays 0: synced passkeys (iCloud, Google) always say 0, so a regression is
@@ -60,12 +60,6 @@ class PasskeyError(Exception):
     def __init__(self, status: int, code: str, message: str):
         super().__init__(message)
         self.status, self.code, self.message = status, code, message
-
-
-def own(svc: Services) -> bool:
-    from . import invite
-
-    return invite.own(svc)
 
 
 def rp_id(svc: Services) -> str:
@@ -342,8 +336,6 @@ def register(app: FastAPI) -> None:
         return partner, p.get("name") or ""
 
     def run(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]:
-        if not own(svc):
-            raise ApiError(409, "unsupported", "Passkeys need the belfry's own register.")
         partner, name = caller_partner(svc, caller)
         try:
             if data.get("options") == "add":

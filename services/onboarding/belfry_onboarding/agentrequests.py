@@ -8,8 +8,7 @@ gets an e-mail (and a push notification on their phones when push is on) and ans
 a pass of tier ``agent`` with ``agent_owner`` = the admin's contact, on the relay whitelist, listed
 in belfry.json ``agents``. Admins may have as many agents as they wish.
 
-**API** (belfry.<domain>/api/v1/…, every call signed with NIP-98; needs the belfry's own register,
-REGISTER=belfry: with Odoo every call answers 409 ``unsupported``):
+**API** (belfry.<domain>/api/v1/…, every call signed with NIP-98):
 
 - ``POST /api/agent-requests`` by the agent, body ``{"name", "about"?, "for"?}``: ``name`` (1 to
   80 characters), ``about`` (up to 300), ``for`` = an admin's e-mail address or name@domain to
@@ -63,12 +62,6 @@ PER_HOUR = 10  # new requests per hour, belfry-wide
 PER_KEY_DAY = 3  # new requests per key per day
 LIMITS = {"pending": PENDING_MAX, "per_hour": PER_HOUR, "per_key_day": PER_KEY_DAY}
 STATUS = {"too_many": 429, "busy": 429, "in_already": 409, "not_found": 404, "decided": 409}
-
-
-def own(svc: Services) -> bool:
-    from .register import Register
-
-    return isinstance(svc.odoo, Register)
 
 
 def text(value: Any, n: int) -> str:
@@ -288,8 +281,6 @@ _notify_lock = threading.Lock()
 def notify_waiting(svc: Services) -> int:
     """Tell the admins about requests nobody was told about yet (they came before the first
     admin, or the mail provider was missing)."""
-    if not own(svc):
-        return 0
     n = 0
     with _notify_lock:
         for r in svc.odoo.agent_requests(state="pending"):
@@ -555,8 +546,6 @@ def register(app: FastAPI) -> None:
         caller = authenticate(
             s, request.app.state.api_seen, request.headers.get("authorization"), "POST", PATH, body
         )
-        if not own(s):
-            raise ApiError(409, "unsupported", "Agents' requests need the belfry's own register.")
         data = body_json(body)
         if "list" in data or "decide" in data:
             out = await run_in_threadpool(admin_api, s, caller, data)
@@ -582,8 +571,6 @@ def register(app: FastAPI) -> None:
             PATH_ME,
             body,
         )
-        if not own(s):
-            raise ApiError(409, "unsupported", "Agents' requests need the belfry's own register.")
         body_json(body)
         out = await run_in_threadpool(status, s, caller)
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
@@ -612,12 +599,6 @@ def register(app: FastAPI) -> None:
         if not who["admin"]:
             body = "<h1>Agents</h1><p>Only the belfry's admins answer agents' requests.</p>"
             return HTMLResponse(console.frame("Agents", "/agents", who, body), status_code=403)
-        if not own(s):
-            body = (
-                "<h1>Agents</h1><p>Agents' requests need the belfry's own register "
-                "(REGISTER=belfry).</p>"
-            )
-            return HTMLResponse(console.frame("Agents", "/agents", who, body))
         msg, err = flash.peek(request, s)
         waiting = await run_in_threadpool(s.odoo.agent_requests, "pending")
         mine = await run_in_threadpool(s.odoo.agents_of, who["partner"])
@@ -655,8 +636,6 @@ def register(app: FastAPI) -> None:
             or not secrets.compare_digest(csrf, who["csrf"])
         ):
             return flash.redirect(s, "/agents", err="Only admins answer requests; try again.")
-        if not own(s):
-            return flash.redirect(s, "/agents")
         try:
             await run_in_threadpool(decide, s, who["partner"], rid, approve)
         except ApiError as exc:

@@ -2194,12 +2194,6 @@ async def _signed(request: Request, method: str, path: str) -> tuple[Services, s
 def register(app: FastAPI) -> None:
     from .holder_invites import ApiError
 
-    def own(s: Services) -> None:
-        from . import invite
-
-        if not invite.own(s):
-            raise ApiError(409, "unsupported", "Event guests need the belfry's own register.")
-
     # -- public pages on the apex -------------------------------------------------------------
     @app.get("/events", response_class=HTMLResponse, include_in_schema=False)
     async def events_list(request: Request) -> Response:
@@ -2389,7 +2383,6 @@ def register(app: FastAPI) -> None:
 
         # the device that asks: a new guest's session is named by it (apps.session_name)
         device_mod.heard(request.headers.get("user-agent"), data.get("device"))
-        own(s)
         _limit(request, d)
         # a website session: its account takes the ticket (never a new guest, never a session)
         caller, _site = await _acting(s, caller)
@@ -2415,7 +2408,6 @@ def register(app: FastAPI) -> None:
 
         # the device that asks: a new guest's session is named by it (apps.session_name)
         device_mod.heard(request.headers.get("user-agent"), data.get("device"))
-        own(s)
         _limit(request, d)
         if (await _acting(s, caller))[1]:
             # an application is the person's own signed request (a 9021): a website session

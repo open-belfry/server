@@ -56,18 +56,14 @@ DEFAULTS = {"replies": "asap", "requests": "off", "events": "asap"}
 CHOICES = {"replies": REPLIES, "requests": REQUESTS, "events": EVENTS}
 
 
-def own(svc: Services) -> bool:
-    return hasattr(svc.odoo, "params_under")
-
-
 def _key(partner: int, name: str) -> str:
     return f"{PREFIX}{int(partner)}.{name}"
 
 
 def pref(svc: Services, partner: int | None, name: str) -> str:
     """The choice of a contact for ``replies``, ``requests`` or ``events`` (its default when
-    they never chose, when there is no contact, or without the belfry's own register)."""
-    if not partner or not own(svc):
+    they never chose, or when there is no contact)."""
+    if not partner:
         return DEFAULTS[name]
     v = svc.odoo.param(_key(partner, name), "")
     return v if v in CHOICES[name] else DEFAULTS[name]
@@ -81,8 +77,6 @@ def _stamp(svc: Services, partner: int, name: str) -> int:
 def _chosen(svc: Services, name: str) -> dict[int, str]:
     """contact → their stored value of NAME (only those who have one)."""
     out: dict[int, str] = {}
-    if not own(svc):
-        return out
     for k, v in svc.odoo.params_under(PREFIX).items():
         pid, _, what = k[len(PREFIX) :].partition(".")
         if what == name and pid.isdigit() and v:
@@ -126,7 +120,7 @@ def items(svc: Services, acct: dict[str, Any]) -> list[dict[str, Any]]:
     to it. Without a proven address: nothing."""
     from . import mentions, sitesessions, webthreads
 
-    if not own(svc) or not acct.get("email"):
+    if not acct.get("email"):
         return []
     partner = acct["partner"]
     out: list[dict[str, Any]] = []
@@ -140,8 +134,7 @@ def items(svc: Services, acct: dict[str, Any]) -> list[dict[str, Any]]:
         pages = False
     if pages:  # some channel takes threads from the web: their answers are mailed
         add("replies", pref(svc, partner, "replies"), DEFAULTS["replies"], REPLIES)
-    if mentions.own(svc):
-        add("mentions", mentions.prefs(svc, partner)["f"], "daily", mentions.CHOICES)
+    add("mentions", mentions.prefs(svc, partner)["f"], "daily", mentions.CHOICES)
     channel = sitesessions.requests_channel(svc)
     try:
         has = bool(channel) and sitesessions.has_channel(svc, acct, channel)
@@ -307,8 +300,6 @@ def _mail_requests(svc: Services, partners: dict[int, int], until: int, often: s
 
 def hourly(svc: Services, since: int, until: int) -> int:
     """With webthreads.notify's round: new requests, to those who chose "asap"."""
-    if not own(svc):
-        return 0
     asap = {p: since for p, v in _chosen(svc, "requests").items() if v == "asap"}
     n = _mail_requests(svc, asap, until, "gathered, at most once an hour")
     if n:
@@ -322,8 +313,6 @@ def daily(svc: Services, now: dt.datetime) -> dict[str, int]:
     Mondays), and the new requests of those who chose daily."""
     from . import webthreads
 
-    if not own(svc):
-        return {"replies": 0, "requests": 0}
     ts = int(now.timestamp())
     due: dict[int, tuple[int, str]] = {}  # contact → (since, daily | weekly)
     for p, v in _chosen(svc, "replies").items():
@@ -392,8 +381,6 @@ def register(app: FastAPI) -> None:
         key = authenticate(
             s, request.app.state.api_seen, request.headers.get("authorization"), method, API, raw
         )
-        if not sitesessions.own(s):
-            raise ApiError(409, "unsupported", "Website accounts need the belfry's own register.")
         try:
             body = json.loads(raw or b"{}")
         except ValueError:
@@ -432,7 +419,7 @@ def register(app: FastAPI) -> None:
         )
 
     def account_of(s: Services, tok: str) -> dict[str, Any] | None:
-        partner = partner_of(s, tok) if own(s) else None
+        partner = partner_of(s, tok)
         return sitesessions.account(s, partner) if partner else None
 
     gone = "<h1>E-mails</h1><p>This link does not work any more.</p>"

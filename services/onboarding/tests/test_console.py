@@ -160,12 +160,9 @@ def test_every_console_page_has_the_side_menu(web, belfry, odoo, authentik, path
 
 
 def test_the_menu_counts_agents_waiting(web, belfry, odoo, authentik, monkeypatch):
-    from belfry_onboarding import agentrequests
-
     alice = member(odoo, "Alice")
     sign_in(web, belfry, alice)
     make_admin(authentik, "alice@example.org")
-    monkeypatch.setattr(agentrequests, "own", lambda svc: True)
     monkeypatch.setattr(
         type(odoo), "agent_requests", lambda self, state=None: [{"id": 1}, {"id": 2}], raising=False
     )

@@ -48,20 +48,6 @@ CHAT_ONLY = re.compile(r"^/api/events/[^/]+/cohost-invites(?:/answer|/withdraw)?
 _lock = threading.Lock()
 
 
-def _own(svc: Services) -> None:
-    from . import invite
-    from .holder_invites import ApiError
-
-    if not invite.own(svc):
-        raise ApiError(409, "unsupported", "Co-host invitations need the belfry's own register.")
-
-
-def own(svc: Services) -> bool:
-    from . import invite
-
-    return invite.own(svc)
-
-
 def is_host(svc: Services, ev: events.Event, pubkey: str) -> bool:
     """Who may invite and withdraw: the event's hosts, its creator and its co-hosts by role
     (events.hosts_of). The belfry's admins only when they host it (Xavier, 2026-11-26)."""
@@ -158,7 +144,6 @@ def _already_host(svc: Services, ev: events.Event, pubkey: str) -> bool:
 def invite(svc: Services, ev: events.Event, caller: str, data: dict[str, Any]) -> dict[str, Any]:
     from .holder_invites import ApiError
 
-    _own(svc)
     target = str(data.get("pubkey") or "").strip().lower()
     if not HEX.match(target):
         raise ApiError(422, "invalid", 'Send {"pubkey"}.')
@@ -193,7 +178,6 @@ def answer(svc: Services, ev: events.Event, caller: str, data: dict[str, Any]) -
     from . import guests
     from .holder_invites import ApiError
 
-    _own(svc)
     accept = data.get("accept")
     if not isinstance(accept, bool):
         raise ApiError(422, "invalid", 'Send {"accept": true | false}.')
@@ -218,7 +202,6 @@ def answer(svc: Services, ev: events.Event, caller: str, data: dict[str, Any]) -
 def withdraw(svc: Services, ev: events.Event, caller: str, data: dict[str, Any]) -> dict[str, Any]:
     from .holder_invites import ApiError
 
-    _own(svc)
     target = str(data.get("pubkey") or "").strip().lower()
     if not HEX.match(target):
         raise ApiError(422, "invalid", 'Send {"pubkey"}.')
@@ -234,8 +217,8 @@ def withdraw(svc: Services, ev: events.Event, caller: str, data: dict[str, Any])
 def viewer_fields(svc: Services, ev: events.Event, viewer: str) -> dict[str, Any]:
     """``me.cohost_invite`` (the viewer's pending invitation, else null) and, for hosts,
     ``me.cohost_invites`` (everyone invited: pending, declined or accepted; lapsed ones are left
-    out). Nothing with Odoo."""
-    if not viewer or not own(svc):
+    out)."""
+    if not viewer:
         return {}
     out: dict[str, Any] = {"cohost_invite": None}
     mine = pending(svc, ev, viewer)
@@ -317,7 +300,6 @@ def register(app: FastAPI) -> None:
     async def run(request: Request, d: str, suffix: str, fn: Any) -> JSONResponse:
         path = f"{events.API}/{d}/cohost-invites{suffix}"
         s, caller, data = await events._signed(request, "POST", path)
-        _own(s)
         ev = await event_of(s, d)
         out = await run_in_threadpool(fn, s, ev, caller, data)
         return JSONResponse(out, headers={"Cache-Control": "no-store"})

@@ -290,7 +290,7 @@ def thread_number(svc: Services, site: dict[str, Any], root_id: str) -> int | No
 
     try:
         channel = site["channel"]
-        if not sales.own(svc) or sales.settings(svc).get("requests_channel") != channel:
+        if sales.settings(svc).get("requests_channel") != channel:
             return None
         roots, _ = _events(svc, channel)
         ids = [e["id"] for e in sorted(roots, key=lambda e: (e["created_at"], e["id"]))]
@@ -920,7 +920,10 @@ def submit(
         return list_page(svc, slug, site, "Fill in every field.", values)
     if not EMAIL.match(email):
         return list_page(svc, slug, site, "That e-mail address does not look right.", values)
-    if start_thread(svc, slug, site, values["title"], values["text"], values["name"], email, ip) is None:
+    if (
+        start_thread(svc, slug, site, values["title"], values["text"], values["name"], email, ip)
+        is None
+    ):
         return list_page(
             svc, slug, site, "Too many threads in a short time: try again in an hour.", values
         )
@@ -1104,7 +1107,9 @@ def confirm(svc: Services, slug: str, token: str, site: dict[str, Any] | None = 
         from . import sales
 
         try:
-            sales.offer_posted(svc, hook["id"], event, thread_url(svc, slug, site, event["id"]), url)
+            sales.offer_posted(
+                svc, hook["id"], event, thread_url(svc, slug, site, event["id"]), url
+            )
         except Exception:  # noqa: BLE001 — the thread is posted; the console shows the offer
             log.exception("webthreads: offer %s not marked posted", hook.get("id"))
     _mailer(svc).send(
@@ -1372,11 +1377,11 @@ def reply_news(svc: Services, since: int, until: int) -> dict[str, dict[str, Any
 
     def holder(email: str) -> int | None:
         """The contact whose account has this address now (their settings count), if any."""
-        from . import apps, sitenotify
+        from . import apps
 
         if email not in held:
             try:
-                found = apps.member_by_email(svc, email) if sitenotify.own(svc) else None
+                found = apps.member_by_email(svc, email)
             except Exception:  # noqa: BLE001 — mailed as before there were settings
                 found = None
             held[email] = int(found["partner"]) if found else None
@@ -1477,12 +1482,11 @@ def send_replies(
     if rec["partner"]:  # an account: its own page to change or stop these
         from . import sitenotify
 
-        if sitenotify.own(svc):
-            page = sitenotify.settings_url(svc, rec["partner"])
-            more = {
-                "headers": {"List-Unsubscribe": f"<{page}>"},
-                "after": [[("Change or stop these e-mails", page)]],
-            }
+        page = sitenotify.settings_url(svc, rec["partner"])
+        more = {
+            "headers": {"List-Unsubscribe": f"<{page}>"},
+            "after": [[("Change or stop these e-mails", page)]],
+        }
     _mailer(svc).send(
         email,
         subject,

@@ -278,8 +278,6 @@ def fields(
     """Per ticket d, for ``GET /events/<link>`` and the public page: ``left`` (places, counting
     the orders that hold one), ``can_pay`` (this viewer could buy it through the checkout now)
     and ``checkout_url`` (the console's template filled, when can_pay and one is set)."""
-    if not sales.own(svc):
-        return {}
     st = sales.settings(svc)
     tester: bool | None = None
 
@@ -363,8 +361,6 @@ def find(svc: Services, d: str, offer: bool = False) -> Wanted:
     OFFER: the ticket ``POST /offers`` names (it need not be on sale now)."""
     from .holder_invites import ApiError
 
-    if not sales.own(svc):
-        raise ApiError(409, "unsupported", "Selling needs the belfry's own register.")
     try:
         w = _load(svc, d.strip())
     except Exception as exc:  # noqa: BLE001 — the relay

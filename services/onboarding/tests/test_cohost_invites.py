@@ -312,20 +312,6 @@ def test_a_push_failure_never_fails_the_invitation(rsvc, cw, phones, monkeypatch
         assert post(c, ada, "", {"pubkey": pk(bea)}).status_code == 200
 
 
-def test_with_odoo_it_is_unsupported(rsvc, cw, monkeypatch):
-    from belfry_onboarding import invite
-
-    ada = member(rsvc, "ada@belfry.test", "Ada")
-    bea = member(rsvc, "bea@belfry.test", "Bea")
-    make_event(cw, ada)
-    with TestClient(create_app(rsvc)) as c:
-        monkeypatch.setattr(invite, "own", lambda svc: False)
-        r = post(c, ada, "", {"pubkey": pk(bea)})
-        assert r.status_code == 409 and r.json()["error"] == "unsupported"
-        me = call(c, ada, "GET", f"/{D}").json()["me"]
-        assert "cohost_invite" not in me and "cohost_invites" not in me
-
-
 def test_cors_chat_host_only(rsvc, cw):
     with TestClient(create_app(rsvc)) as c:
         path = f"/api/events/{D}/cohost-invites"

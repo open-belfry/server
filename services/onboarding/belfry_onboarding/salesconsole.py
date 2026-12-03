@@ -526,12 +526,6 @@ def register(app: FastAPI) -> None:
         if not me["admin"]:
             body = "<h1>Sales</h1><p>Only the belfry's admins see this page.</p>"
             return HTMLResponse(console.frame("Sales", PATH, me, body), status_code=403)
-        if not sales.own(s):
-            body = (
-                "<h1>Sales</h1><p>This belfry keeps its register in Odoo: it sells through "
-                "Odoo, not here.</p>"
-            )
-            return HTMLResponse(console.frame("Sales", PATH, me, body))
         msg, err = flash.peek(request, s)
         html_ = await run_in_threadpool(page_html, s, me, msg, err)
         return flash.clear(HTMLResponse(html_, headers={"Cache-Control": "no-store"}), request)
@@ -681,7 +675,7 @@ def register(app: FastAPI) -> None:
             return back(request, err="request_unknown", at="offers")
 
         def run() -> bool:
-            acct = sitesessions.account(s, me["partner"]) if sitesessions.own(s) else None
+            acct = sitesessions.account(s, me["partner"])
             by = acct["pubkey"] if acct else ""
             return sales.close_request(s, f["channel"], f["card"], do == "close", by)
 

@@ -101,7 +101,7 @@ def _unix(stamp: Any) -> int | None:
 def _site(svc: Services) -> tuple[str, dict[str, Any]]:
     from .holder_invites import ApiError
 
-    found = sales.requests_site(svc) if sales.own(svc) else None
+    found = sales.requests_site(svc)
     if found is None:
         raise ApiError(404, "none", "This belfry has no public requests.")
     return found
@@ -836,7 +836,7 @@ def _reactor(
     from .holder_invites import ApiError
 
     acct = None
-    if signer and sitesessions.own(svc):
+    if signer:
         pid = webthreads._partner_of_key(svc, signer)
         acct = sitesessions.account(svc, pid) if pid else None
         if acct is not None and acct["pubkey"] != signer:
@@ -990,26 +990,25 @@ def _read_activity(svc: Services, ev: events.Event) -> dict[str, Any]:
     items: list[dict[str, Any]] = []
     stats = {"villagers": 0, "open_requests": 0, "in_kind_passes": 0, "sponsored_passes": 0}
     ds = {e.d for e in family}
-    if sales.own(svc):
-        orders = _ticket_rows(svc, ev, family)
-        stats["villagers"] = len(
-            {o.get("ticket_pubkey") or o.get("partner_id") or o["email"].lower() for o in orders}
+    orders = _ticket_rows(svc, ev, family)
+    stats["villagers"] = len(
+        {o.get("ticket_pubkey") or o.get("partner_id") or o["email"].lower() for o in orders}
+    )
+    for o in orders:
+        if o.get("erase_after_event") and over:
+            continue  # they asked to be erased once the event is over
+        at = _unix((o.get("paid") or {}).get("at")) or _unix(o.get("activated"))
+        items.append(
+            {
+                "type": "ticket",
+                "at": at or _unix(o.get("created")) or 0,
+                # the buyer's name only when they agreed to it (``public_name``)
+                "who": {"name": _name(o.get("name")) if o.get("public_name") else None},
+                "ticket": {"title": str(o.get("ticket_title") or "Ticket")[:200]},
+            }
         )
-        for o in orders:
-            if o.get("erase_after_event") and over:
-                continue  # they asked to be erased once the event is over
-            at = _unix((o.get("paid") or {}).get("at")) or _unix(o.get("activated"))
-            items.append(
-                {
-                    "type": "ticket",
-                    "at": at or _unix(o.get("created")) or 0,
-                    # the buyer's name only when they agreed to it (``public_name``)
-                    "who": {"name": _name(o.get("name")) if o.get("public_name") else None},
-                    "ticket": {"title": str(o.get("ticket_title") or "Ticket")[:200]},
-                }
-            )
     snap = None
-    if sales.own(svc) and sales.requests_site(svc) is not None:
+    if sales.requests_site(svc) is not None:
         snap = snapshot(svc)
     for t in snap["threads"] if snap else []:
         if not t["public"]:

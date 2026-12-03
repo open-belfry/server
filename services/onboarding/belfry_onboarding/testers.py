@@ -2,8 +2,8 @@
 and Odoo integrations. Everything a tester buys goes through the TEST environment of the Plugins
 page (Stripe's test mode and a test Odoo database), never the real ones.
 
-- A flag on the person, ``res.partner.belfry_tester``, in the belfry's own register only (the
-  register keeps any field; an Odoo register never has testers). Not one of the editable roles.
+- A flag on the person, ``res.partner.belfry_tester``, in the register. Not one of the editable
+  roles.
 - Given only when the person is created: the console's "Add people" modal, by e-mail (refused
   when the address already has an account: ``email_taken``) or with a tester invite link (the
   flag is set when a NEW person joins with it; someone who had an account already gets nothing
@@ -32,14 +32,8 @@ EXPLAIN = (
 )
 
 
-def own(svc: Services) -> bool:
-    from . import invite
-
-    return invite.own(svc)
-
-
 def is_tester(svc: Services, partner_id: int | None) -> bool:
-    if not partner_id or not own(svc):
+    if not partner_id:
         return False
     row = svc.odoo.read_one("res.partner", int(partner_id), [FIELD]) or {}
     return bool(row.get(FIELD))
@@ -55,7 +49,7 @@ def _partners_of_key(svc: Services, pubkey: str) -> set[int]:
 
 
 def is_tester_key(svc: Services, pubkey: str) -> bool:
-    if not pubkey or not own(svc):
+    if not pubkey:
         return False
     return any(is_tester(svc, p) for p in _partners_of_key(svc, pubkey))
 
@@ -64,7 +58,7 @@ def tester_by_email(svc: Services, email: str) -> int | None:
     """The tester whose PROVEN address (``email``, never a pending one) is EMAIL and who holds
     an active pass, or None. This alone decides whether an order is a test order."""
     email = (email or "").strip().lower()
-    if "@" not in email or not own(svc):
+    if "@" not in email:
         return None
     rows = svc.odoo.search_read(
         "res.partner", [["email", "=ilike", email]], ["email", FIELD], limit=20
@@ -80,8 +74,6 @@ def tester_by_email(svc: Services, email: str) -> int | None:
 
 
 def tester_partners(svc: Services) -> set[int]:
-    if not own(svc):
-        return set()
     return {r["id"] for r in svc.odoo.search_read("res.partner", [[FIELD, "=", True]], ["id"])}
 
 
@@ -119,8 +111,6 @@ def add_tester(svc: Services, email: str, name: str) -> str:
     email = (email or "").strip().lower()
     if "@" not in email or "." not in email.split("@")[-1]:
         raise ValueError("That is not an e-mail address.")
-    if not own(svc):
-        raise ValueError("Testers need the belfry's own register.")
     if email_taken(svc, email):
         raise ValueError(
             "This address has an account already. A tester must be a new person: use another "
@@ -153,7 +143,7 @@ def refuse_admin(svc: Services, pubkey: str = "", email: str = "") -> None:
     from .holder_invites import ApiError
 
     hit = is_tester_key(svc, pubkey) if pubkey else False
-    if not hit and email and own(svc):
+    if not hit and email:
         rows = svc.odoo.search_read(
             "res.partner", [["email", "=ilike", email.strip()]], [FIELD], limit=5
         )

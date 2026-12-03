@@ -8,7 +8,7 @@ like the feedback form.
 
 When the belfry has a charter (charter.py), the form lists its agreements with a checkbox each
 and takes the request only with every one ticked; the ticked ids are kept on the application
-(``agreed``, the belfry's own register only) and signed for the person once they are a member
+(``agreed``) and signed for the person once they are a member
 (guestapply.after_invite).
 """
 
@@ -155,7 +155,6 @@ def register(app: FastAPI) -> None:
 
     @app.post("/apply", response_class=HTMLResponse)
     async def apply_submit(request: Request):
-        from . import invite
 
         form = await request.form()
         text = {k: str(form.get(k) or "") for k in ("name", "email", "motivation", "website")}
@@ -177,7 +176,7 @@ def register(app: FastAPI) -> None:
         if {r["id"] for r in rules} - set(ticked):
             return HTMLResponse(form_page(UNTICKED, vals, **ctx), status_code=400)
         sent: dict[str, Any] = dict(vals)
-        if rules and invite.own(s):  # Odoo's add-on keeps no ticks
+        if rules:
             known = {r["id"] for r in rules}
             sent["agreed"] = [t for t in ticked if t in known]
         try:
@@ -190,7 +189,6 @@ def register(app: FastAPI) -> None:
     async def apply_api(request: Request) -> JSONResponse:
         """The chat's own form (chat.<domain>/apply; Xavier, 2026-11-18): e-mail, why, the
         charter's ticks. The name is optional: the part of the address before the @ otherwise."""
-        from . import invite
 
         def no(error: str, message: str, status: int = 400) -> JSONResponse:
             return JSONResponse(
@@ -226,7 +224,7 @@ def register(app: FastAPI) -> None:
         if {r["id"] for r in rules} - set(ticked):
             return no("unticked", UNTICKED)
         sent: dict[str, Any] = dict(vals)
-        if rules and invite.own(s):
+        if rules:
             known = {r["id"] for r in rules}
             sent["agreed"] = [t for t in ticked if t in known]
         try:

@@ -28,8 +28,6 @@ Contacts that existed when the three levels came were made ``private`` once (wha
 
 - ``GET /api/villagers/<slug>`` (NIP-98 optional; a site session reads as its account).
 - ``GET /api/villagers``: the public and listed profiles (a listed one with its public part).
-
-Needs the belfry's own register (409 ``unsupported`` otherwise).
 """
 
 from __future__ import annotations
@@ -107,7 +105,7 @@ def guest_holder(svc: Services, name: str) -> str:
     slug) and is taken off."""
     from . import sitesessions
 
-    if not name or not sitesessions.own(svc):
+    if not name:
         return ""
     for r in svc.odoo.search_read("res.partner", [["belfry_slug", "=", name]], ["id"]):
         pid = int(r["id"])
@@ -570,17 +568,10 @@ def listing(svc: Services) -> list[dict[str, Any]]:
 
 # ── the API ─────────────────────────────────────────────────────────────────────────────────
 def register(app: FastAPI) -> None:
-    from . import sitesessions
     from .sales import client_ip
-
-    services = getattr(app.state, "services", None)
-    if services is not None and not sitesessions.own(services):
-        log.info("villagers: profile visibility not migrated (Odoo is the register: no pages)")
 
     def ready(request: Request) -> Services:
         s: Services = request.app.state.services
-        if not sitesessions.own(s):
-            raise ApiError(409, "unsupported", "Profiles need the belfry's own register.")
         if not READS.allow("ip:" + client_ip(request)):
             raise ApiError(429, "too_many", "Too many requests for now. Try again in a minute.")
         return s

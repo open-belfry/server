@@ -228,11 +228,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "sales-status":
         from . import sales
 
-        print(
-            sales.status_line(services)
-            if sales.own(services)
-            else "Selling passes: off (Odoo register)."
-        )
+        print(sales.status_line(services))
         return 0
     if args.command == "pay-link":
         from . import sales, salespay

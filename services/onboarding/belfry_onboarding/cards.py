@@ -27,8 +27,7 @@ channel as the chat's "New channel" makes one. The person who claimed is put in 
 role (one 9000, the shape /group-roles and co-host links write), a guest too: a guest may be the
 steward of the group they started from a card, of that group only.
 
-Needs the belfry's own register (REGISTER=belfry): 409 ``unsupported`` otherwise. The locks are
-in memory: one process serves the API (as everywhere here).
+The locks are in memory: one process serves the API (as everywhere here).
 """
 
 from __future__ import annotations
@@ -75,17 +74,6 @@ HASHTAGS = Limiter(30, 60)  # GET /cards/hashtag/<name>, per client address
 _locks: dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 _ids_lock = threading.Lock()  # one group id chosen and made at a time: two topics, one hashtag
-
-
-def own(svc: Services) -> bool:
-    from . import invite
-
-    return invite.own(svc)
-
-
-def _need_own(svc: Services) -> None:
-    if not own(svc):
-        raise ApiError(409, "unsupported", "Printed cards need the belfry's own register.")
 
 
 def new_id() -> str:
@@ -157,7 +145,6 @@ def live_title(svc: Services, card: dict[str, Any]) -> str:
 def info(svc: Services, card_id: str) -> dict[str, Any]:
     from . import checkin
 
-    _need_own(svc)
     card = _card(svc, card_id)
     out: dict[str, Any] = {"kind": card["kind"], "state": card["state"]}
     if card["state"] == "unclaimed":
@@ -326,7 +313,7 @@ def migrate_card_guests(svc: Services) -> list[str]:
     from . import guests, sales
     from .places import member_key
 
-    if not own(svc) or svc.odoo.param(MIGRATED):
+    if svc.odoo.param(MIGRATED):
         return []
     by_invite: dict[int, dict[str, Any]] = {}
     by_card: dict[str, dict[str, Any]] = {}
@@ -528,7 +515,6 @@ def claim(svc: Services, card_id: str, caller: str, data: dict[str, Any]) -> dic
     """A signed-in account starts the card's group → ``{"group"}``."""
     from . import followers
 
-    _need_own(svc)
     card = _card(svc, card_id)
     form = form_of(card["kind"], data)
     summary = followers.summary_choice(data)
@@ -609,7 +595,6 @@ def claim_start(
     with the code): their mail has the code only."""
     from . import applyverified
 
-    _need_own(svc)
     card = _card(svc, card_id)
     _refuse_taken(card)
     email = _email_of(data)
@@ -793,7 +778,6 @@ def claim_verify(svc: Services, card_id: str, key: str, data: dict[str, Any]) ->
     "npub", "nip05"?, "group"}``. The form comes from claim-start, or from this body (older
     chats: it wins when it is there); it is checked before the code is spent. 410 ``expired``
     when the mail's Confirm button started it already."""
-    _need_own(svc)
     card = _card(svc, card_id)
     claim = svc.odoo.card_claim_get(card["id"], key)
     if _done_claim(claim):
@@ -834,7 +818,6 @@ def claim_confirm(
     it (the page that waits) → ``{"confirmed": true, "group", "same_device"}``, and the
     signed-in body too when CLICKER is that key. 410 ``expired`` (also when used, or when the
     code was quicker), 409 ``claimed``."""
-    _need_own(svc)
     card = _card(svc, card_id)
     token = data.get("token")
     if not isinstance(token, str) or not 20 <= len(token) <= 100:
@@ -872,7 +855,6 @@ def claim_poll(svc: Services, card_id: str, key: str) -> tuple[dict[str, Any], i
     once the mail's button was clicked elsewhere the signed-in body (200), handed out once. 410
     ``expired`` (the claim ran out, or its session was handed out already), 404 (no claim of
     this key)."""
-    _need_own(svc)
     card = _card(svc, card_id)
     if not POLLS.allow("key:" + key):
         raise ApiError(429, "too_many", "Too many requests for now. Try again in a minute.")
@@ -904,7 +886,6 @@ def group_card(svc: Services, caller: str, group: str) -> dict[str, Any]:
     stewards; 403 ``not_allowed``, 404 when the group has no card in use."""
     from . import checkin
 
-    _need_own(svc)
     if not checkin.GROUP_RE.match(group or ""):
         raise ApiError(404, "not_found", "No such group.")
     if not _may_manage(svc, caller, group):
@@ -927,7 +908,6 @@ def group_card(svc: Services, caller: str, group: str) -> dict[str, Any]:
 def retire(svc: Services, card_id: str, caller: str) -> dict[str, Any]:
     """The card stops: it starts nothing and its link brings nobody in. By the stewards of its
     group or a belfry admin (a card nobody claimed: a belfry admin)."""
-    _need_own(svc)
     card = _card(svc, card_id)
     if not _may_manage(svc, caller, card.get("group") or ""):
         raise ApiError(403, "not_allowed", "Only the group's stewards retire its card.")
@@ -971,7 +951,6 @@ def register(app: FastAPI) -> None:
     @app.get(API + "/hashtag/{name}")
     async def card_hashtag(request: Request, name: str) -> JSONResponse:
         limited(request, HASHTAGS)
-        _need_own(svc(request))
         state = await retries.run(hashtag_state, svc(request), name)
         return JSONResponse({"state": state}, headers=NO_STORE)
 

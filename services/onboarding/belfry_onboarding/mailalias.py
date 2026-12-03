@@ -7,7 +7,7 @@ made the channel. So a belfry admin may give a channel an address of their choic
 - The setting is the belfry's, not a Nostr event (an address is routing, and a member's event
   could not be trusted with it): register params ``belfry.mail_alias.<channel>`` (the alias) and
   ``belfry.mail_alias_of.<alias>`` (the channel, so an alias has one owner whatever was written
-  before). REGISTER=belfry only.
+  before).
 - ``POST /api/mail-alias`` (belfry.<domain>/api/v1/mail-alias, NIP-98): reading and checking by
   whoever may edit the channel (``mailforward.may_edit``), setting by the belfry's admins only.
 - One way in and one way out: ``mail.channel_id`` asks ``channel_of`` first (mail in, the From
@@ -53,16 +53,10 @@ def reserved() -> frozenset[str]:
     return frozenset((usernames.RESERVED | OWN_MEANING) - FOR_CHANNELS)
 
 
-def own(svc: Services) -> bool:
-    from .register import Register
-
-    return isinstance(svc.odoo, Register)
-
-
 # ── the stored alias ────────────────────────────────────────────────────────────────────────
 def custom(svc: Services, channel: str) -> str:
-    """The alias an admin chose for CHANNEL, "" for none (or without the own register)."""
-    if not own(svc) or not channel:
+    """The alias an admin chose for CHANNEL, "" for none."""
+    if not channel:
         return ""
     try:
         name = str(svc.odoo.param(PARAM + channel, "") or "")
@@ -75,7 +69,7 @@ def custom(svc: Services, channel: str) -> str:
 def channel_of(svc: Services, local: str) -> str | None:
     """The channel whose chosen alias is LOCAL, None for none. Both params must agree: an
     owner record left behind by a half-done change names nobody."""
-    if not own(svc) or not VALID.fullmatch(local or ""):
+    if not VALID.fullmatch(local or ""):
         return None
     try:
         channel = str(svc.odoo.param(OWNER + local, "") or "")
@@ -169,8 +163,6 @@ def api(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]:
     from . import checkin, mail, mailforward
     from .holder_invites import ApiError
 
-    if not own(svc):
-        raise ApiError(409, "unsupported", "A chosen address needs the belfry's own register.")
     channel = str(data.get("channel") or "").strip()
     if not mailforward.GROUP_RE.match(channel):
         raise ApiError(422, "invalid", 'Send {"channel"}.')

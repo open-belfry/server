@@ -142,10 +142,6 @@ def test_archived_odoo_no_mail_and_rate(fw, monkeypatch):
         429,
         "too_many",
     )
-    real = fw.odoo
-    fw.odoo = object()
-    assert code_of(lambda: mailforward.api(fw, ADA, {"channel": CH}))[1] == "unsupported"
-    fw.odoo = real
 
 
 def test_the_confirmation_mail_and_page(fw):
