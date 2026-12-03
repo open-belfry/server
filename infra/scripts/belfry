@@ -1358,7 +1358,6 @@ dns_points_here() {
 # A belfry the switch can move: its own register and signer, its own sign-in, none of the Open
 # Source Village apps. Says why not, in words, and fails.
 movable() {
-  no_odoo || { say "This belfry keeps its register in Odoo (REGISTER is not belfry): invoices, payment links and Odoo's own settings carry the domain, and the switch does not move them."; return 1; }
   own_signer || { say "This belfry signs with Keycast (SIGNER is not belfry): Keycast and Authentik hold the domain in their own databases (tenant, OIDC issuer, redirect addresses), and the switch does not move them. Move to Belfry's own signer first (docs/own-signer.md)."; return 1; }
   [[ "$(env_get PASS_SIGNIN)" != authentik ]] || { say "This belfry signs people in through Authentik (PASS_SIGNIN=authentik): its addresses are in Authentik's database, and the switch does not move them."; return 1; }
   if osv_apps || [[ -n "$(extra_apps)" ]]; then
@@ -1441,7 +1440,7 @@ domains_primary() {
     [[ "$typed" == "$new" ]] || die "not moved (the name typed was not $new)"
   fi
   # every setting that carries the domain, as install.sh writes them
-  MAIL_FROM="$new_from" ODOO_HOST_PREFIX="$(env_get ODOO_HOST_PREFIX)" infra/scripts/prod-env.sh "$new" "$acme" >/dev/null \
+  MAIL_FROM="$new_from" infra/scripts/prod-env.sh "$new" "$acme" >/dev/null \
     || die "the settings could not be written for $new (infra/scripts/prod-env.sh)"
   local -a pairs=(ALSO_DOMAINS "$new_also" REDIRECT_DOMAINS "$new_red")
   # the gateway of the phone apps is known everywhere by the address it had: it keeps it
@@ -1565,7 +1564,7 @@ cmd_domains() {
         p=$name; al=$primary
         for d in $also; do [[ "$d" == "$name" ]] || al+=" $d"; done
       fi
-      python3 "$DOMAINRULES" hosts "$p" "$al" "$push" "$(env_get ODOO_HOST_PREFIX)" || die "$(domain_refusal "format: $p")"
+      python3 "$DOMAINRULES" hosts "$p" "$al" "$push" || die "$(domain_refusal "format: $p")"
       ;;
     primary) domains_primary "$name" "$yes" "$nocheck" "$nobackup" ;;
     *) die "$usage" ;;

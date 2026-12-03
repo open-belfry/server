@@ -224,7 +224,7 @@ def note_use(svc: Any, key: str) -> None:
 
 def still_using(svc: Any, domain: str) -> int | None:
     """How many signing keys called the API through DOMAIN in the last USE_DAYS days; None when
-    this belfry keeps no count (the Odoo register)."""
+    the count can't be read."""
     count = getattr(svc.odoo, "domain_seen_count", None)
     if count is None:
         return None

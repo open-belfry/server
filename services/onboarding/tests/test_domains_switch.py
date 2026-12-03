@@ -116,21 +116,21 @@ def test_the_hosts_of_an_older_name_and_of_the_primary():
     ]
     assert domainrules.also_hosts("old.test", push=True)[-1] == "push.old.test"
     # every site of the Caddyfile for the primary: the certificates a move asks for
-    primary = domainrules.primary_hosts("new.test", "odoo")
-    assert len(primary) == 26 and len(set(primary)) == 26
-    assert primary[0] == "new.test" and "odoo.new.test" in primary and "push.new.test" in primary
+    primary = domainrules.primary_hosts("new.test")
+    assert len(primary) == 25 and len(set(primary)) == 25
+    assert primary[0] == "new.test" and "push.new.test" in primary
     caddyfile = (ROOT / "infra" / "proxy" / "Caddyfile").read_text()
     sites = set()
     for line in caddyfile.splitlines():
         if line.endswith("{$BELFRY_DOMAIN} {") and not line.startswith(("\t", "#")):
             prefix = line.removesuffix("{$BELFRY_DOMAIN} {").rstrip(".")
-            sites.add("shop" if prefix.startswith("{$ODOO_HOST_PREFIX") else prefix)
+            sites.add(prefix)
     assert sites == set(domainrules.PRIMARY_HOSTS)  # a site added to the Caddyfile is added here
-    out = _script("hosts", "new.test", "old.test", "push", "")
+    out = _script("hosts", "new.test", "old.test", "push")
     assert out.returncode == 0
     listed = out.stdout.split()
-    assert listed[:26] == domainrules.primary_hosts("new.test")
-    assert listed[26:] == domainrules.also_hosts("old.test", push=True)
+    assert listed[:25] == domainrules.primary_hosts("new.test")
+    assert listed[25:] == domainrules.also_hosts("old.test", push=True)
     assert _script("hosts", "not a name").returncode == 2
 
 
@@ -778,8 +778,7 @@ def test_calls_through_an_older_name_are_counted_once_a_key_and_day(moved, monke
     assert domains.still_using(rsvc, "old.test") == 2
 
 
-def test_no_count_where_the_register_keeps_none(services):
-    assert domains.still_using(services, "old.test") is None  # the Odoo register
+def test_noting_a_use_never_fails_the_caller(services):
     domains.ARRIVED.set("old.test")
     try:
         domains.note_use(services, "ab" * 32)  # never an error for the caller
@@ -945,7 +944,6 @@ def test_nip05_move_changes_only_addresses_at_the_older_name(services, monkeypat
 # ── the host command ────────────────────────────────────────────────────────────────────────
 ENV = """BELFRY_DOMAIN=old.test
 ACME_EMAIL=ops@example.org
-REGISTER=belfry
 SIGNER=belfry
 PASS_SIGNIN=belfry
 OSV_APPS=0
@@ -1071,7 +1069,6 @@ def test_the_move_is_refused_until_everything_is_ready(box):
     assert "Moving this belfry from old.test to new.test." in out and "not moved" in out
     # configurations the move does not handle, each with its reason
     for line, why in (
-        ("REGISTER=odoo", "keeps its register in Odoo"),
         ("SIGNER=keycast", "signs with Keycast"),
         ("PASS_SIGNIN=authentik", "through Authentik"),
         ("OSV_APPS=1", "Open Source Village apps"),
@@ -1096,7 +1093,7 @@ def test_the_move_and_the_way_back(box):
         "red.test  redirects to old.test",
     ]
     hosts = run("domains", "hosts", "new.test").stdout.split()
-    assert len(hosts) == 26 + 15 and hosts[0] == "new.test" and hosts[26] == "old.test"
+    assert len(hosts) == 25 + 15 and hosts[0] == "new.test" and hosts[25] == "old.test"
     assert hosts[-1] == "push.old.test"
 
     r = run("domains", "primary", "new.test", "--no-check", stdin="new.test\n")
@@ -1105,7 +1102,7 @@ def test_the_move_and_the_way_back(box):
     for text in (
         "Moving this belfry from old.test to new.test.",
         "name@new.test",
-        "26 hosts",
+        "25 hosts",
         "chat.old.test keeps working as it is; people there are not moved by themselves",
         "keep working on chat.old.test",
         "sent from belfry@new.test (was belfry@old.test)",

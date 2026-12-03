@@ -211,7 +211,7 @@ fails does not hold the others back; no block mixes names of two domains):
 | `relay.O`, `groups-relay.O`, `bunker.O`, `blossom.O`, `git.O`, `mint.O` | | everything |
 | `push.O` | | everything; only with `PUSH_GATEWAY=1` |
 
-Not generated: the hosts of services a belfry in Belfry mode does not run (shop., wallet.,
+Not generated: the hosts of services a belfry in Belfry mode does not run (wallet.,
 calendar., vote., people., market., photos., programme., groups.) and issuer. / verifier. (see
 "Not handled").
 
@@ -273,7 +273,7 @@ belfry domains primary OLD                     the way back (the same code)
 A rename plus an alias. Refused, in words, unless: NEW is a plain name next to the belfry's
 others; its DNS points here for the apex **and** `*` (`--no-check` skips); a backup of the last
 24 hours is in `~/belfry-backups` or a `BACKUP_TARGET` folder (`--no-backup-check` skips); the
-belfry is in Belfry mode: `REGISTER=belfry`, `SIGNER=belfry`, `PASS_SIGNIN` not `authentik`, no
+belfry is in Belfry mode: `SIGNER=belfry`, `PASS_SIGNIN` not `authentik`, no
 `OSV_APPS`, no `EXTRA_APPS`. It prints what changes and what does not, and asks for NEW typed
 back (`--yes` skips). Then it writes the settings, records the move
 (`infra/data/setup/domains-switch.json`: from, to, at, by, history), and runs `belfry apply`

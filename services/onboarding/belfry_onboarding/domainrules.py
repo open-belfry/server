@@ -96,8 +96,7 @@ ALSO_REGEXP = {  # one more matcher for a host: the agents' instructions of an i
     "pass": r"^/invite/[A-Za-z0-9_-]+\.md$",
 }
 PUSH_HOST = "push"  # only on a belfry that runs the push gateway (PUSH_GATEWAY=1)
-# every site of the primary in infra/proxy/Caddyfile (each asks for a certificate); "shop" is
-# ODOO_HOST_PREFIX
+# every site of the primary in infra/proxy/Caddyfile (each asks for a certificate)
 PRIMARY_HOSTS = (
     "",
     "www",
@@ -124,7 +123,6 @@ PRIMARY_HOSTS = (
     "photos",
     "programme",
     "groups",
-    "shop",
 )
 DNS_SECONDS = 5.0
 
@@ -286,13 +284,9 @@ def signer_hosts(
     return api, relays, blossom
 
 
-def primary_hosts(primary: str, odoo_prefix: str = "shop") -> list[str]:
+def primary_hosts(primary: str) -> list[str]:
     """Every host of the primary the proxy has a site for (infra/proxy/Caddyfile)."""
-    out = []
-    for p in PRIMARY_HOSTS:
-        p = (odoo_prefix or "shop") if p == "shop" else p
-        out.append(f"{p}.{primary}" if p else primary)
-    return out
+    return [f"{p}.{primary}" if p else primary for p in PRIMARY_HOSTS]
 
 
 # ── the proxy's file ────────────────────────────────────────────────────────────────────────
@@ -507,7 +501,7 @@ def main(argv: list[str]) -> int:
             return 2
         also, _ = plan(primary, argv[2] if len(argv) > 2 else "", "")
         push = len(argv) > 3 and argv[3] == "push"
-        for h in primary_hosts(primary, argv[4] if len(argv) > 4 else "shop"):
+        for h in primary_hosts(primary):
             print(h)
         for d in also:
             for h in also_hosts(d, push):

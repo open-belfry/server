@@ -373,7 +373,7 @@ def nip05_move(svc: Services, dry_run: bool = False) -> dict[str, list[str]]:
         return out
     seen: set[int] = set()
     for row in svc.odoo.search_read(
-        "belfry.pass", [["state", "=", "active"]], core.pass_fields(svc, "partner_id", "tier")
+        "belfry.pass", [["state", "=", "active"]], ["partner_id", "tier"]
     ):
         partner = core.m2o_id(row.get("partner_id"))
         if not partner or partner in seen:
