@@ -93,6 +93,27 @@ Prefix `SRV`. The belfry server (`open-belfry/server`, branch `main`; until 2026
   that fail the basic dkim and dmarc authentication tests." (owner, 2026-11-29, relayed by the
   osv session after a relayed phishing mail got OSV's sending paused) → docs/mail.md
 
+## Domains
+
+- **SRV-55** [server] A belfry has exactly one primary domain: the name in links, members'
+  addresses, mail From and new sessions. It can hold other domains, each with a role. "Add in
+  the settings of the belfry the ability to add multiples domain name … with the .org becoming
+  the primary and .com redirecting to .org and .sh staying as is in parallel" (owner,
+  2026-12-03) → docs/domains.md
+- **SRV-56** [server] Roles: **primary**; **redirects** (every page goes to the primary, nothing
+  else works there); **still answers** (an older name of the same belfry: pages redirect, apps,
+  relays, signer, files and incoming mail keep working). Only "redirects" is built; "still
+  answers" and switching the primary are LATER. (owner, 2026-12-03)
+- **SRV-57** [server] A domain that redirects answers on four hosts only: the domain and `www.`
+  go to the primary, `chat.` to the primary's chat, `belfry.` to the primary's console, path and
+  query kept, with a TEMPORARY redirect (302): a role may change and browsers keep a permanent
+  one. (lead, 2026-12-03)
+- **SRV-58** [server] A domain is accepted only when its DNS points at the belfry: it has an
+  address and every address it has is one of the primary's. Otherwise the answer names the
+  records to set. At most ten; never a name under the primary. (lead, 2026-12-03)
+- **SRV-59** [server] An old name of a belfry never stops answering by itself: a belfry's primary
+  is not switched before the old name can "still answer". LATER, not built. (owner, 2026-12-03)
+
 ## The signer and sessions
 
 - **SRV-50** [server] A session's client key is bound at creation; one client key = one identity
