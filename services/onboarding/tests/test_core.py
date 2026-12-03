@@ -13,20 +13,13 @@ from .conftest import (
     HOOK_TOKEN,
     TEST_SIGNER,
     authentik_only,
-    odoo_only,
     seed_member,
-    seed_paid_invoice,
 )
-from .fakes import FakeOdoo
 
 # With Authentik every member gets a user there and a place in its participants group; a belfry
 # on its own signer (BELFRY_TEST_SIGNER=belfry) has no Authentik and makes none of it.
 AK = TEST_SIGNER == "keycast"
 USERS = 1 if AK else 0
-
-
-def active_pass(odoo: FakeOdoo, invoice_id: int) -> dict:
-    return next(p for p in odoo.tables["belfry.pass"].values() if p["invoice_id"] == invoice_id)
 
 
 # (1) a membership -> one Authentik user, one source link, one Keycast preload, pass active
@@ -172,41 +165,7 @@ def test_activation_survives_authentik_refusing_the_source_link(services, odoo, 
     assert odoo.get("belfry.pass", ids["pass"])["state"] == "active"
 
 
-@odoo_only
-def test_full_access_ends_at_event_end_and_late_payment_starts_on_payment_day(services, odoo):
-    ids = seed_paid_invoice(odoo, tier="full", paid_on="2027-01-27 09:30:00")
-    assert core.activate_pass(services, ids["invoice"]) == "activated"
-    p = active_pass(odoo, ids["invoice"])
-    assert p["date_start"] == "2027-01-27"
-    assert p["date_end"] == "2027-01-31"
-
-
 # (2) the same webhook replayed three times -> no additional creates, same npub
-@odoo_only
-def test_webhook_replayed_three_times_creates_nothing_new(client, odoo, authentik, keycast):
-    ids = seed_paid_invoice(odoo)
-    results = []
-    for _ in range(3):
-        r = client.post(
-            f"/hooks/odoo/invoice-paid?token={HOOK_TOKEN}",
-            json={
-                "_model": "account.move",
-                "_id": ids["invoice"],
-                "_action": "Belfry: invoice paid",
-            },
-        )
-        assert r.status_code == 200
-        results.append(r.json()["result"])
-    assert results == ["activated", "already_active", "already_active"]
-    assert len(odoo.tables["belfry.pass"]) == 1
-    assert authentik.user_creates == USERS
-    assert authentik.connection_creates == USERS
-    assert keycast.preloads == 1
-    assert len(keycast.users) == 1
-    npub = active_pass(odoo, ids["invoice"])["npub"]
-    assert odoo.get("res.partner", ids["partner"])["belfry_npub"] == npub
-
-
 def test_activation_resumes_after_partial_failure(services, odoo, authentik, keycast):
     """Authentik user created, then Keycast fails: the retry creates no second user or link."""
     ids = seed_member(odoo)
@@ -226,80 +185,8 @@ def test_activation_resumes_after_partial_failure(services, odoo, authentik, key
     assert odoo.get("belfry.pass", ids["pass"])["state"] == "active"
 
 
-@odoo_only
-def test_hook_rejects_bad_token_and_tolerates_errors(client, odoo):
-    r = client.post("/hooks/odoo/invoice-paid?token=wrong", json={"_id": 1})
-    assert r.status_code == 401
-    r = client.post(f"/hooks/odoo/invoice-paid?token={HOOK_TOKEN}", json={"_id": 999})
-    assert r.status_code == 200 and r.json()["result"] == "not_found"
-    r = client.post(f"/hooks/odoo/invoice-paid?token={HOOK_TOKEN}", json={"_model": "account.move"})
-    assert r.status_code == 200 and r.json()["result"] == "ignored"
-
-
 # (3) unpaid or pending transaction -> nothing created
-@odoo_only
-def test_unpaid_invoice_creates_nothing(services, odoo, authentik, keycast):
-    ids = seed_paid_invoice(odoo, payment_state="not_paid", tx_state="pending")
-    assert core.activate_pass(services, ids["invoice"]) == "not_paid"
-    ids2 = seed_paid_invoice(odoo, payment_state="paid", tx_state="pending")
-    assert core.activate_pass(services, ids2["invoice"]) == "not_paid"
-    ids3 = seed_paid_invoice(odoo, payment_state="paid", provider_reference=None)
-    assert core.activate_pass(services, ids3["invoice"]) == "not_paid"
-    ids4 = seed_paid_invoice(odoo, payment_state="in_payment", with_transaction=False)
-    assert core.activate_pass(services, ids4["invoice"]) == "not_paid"
-    assert odoo.tables["belfry.pass"] == {}
-    assert authentik.user_creates == 0
-    assert keycast.preloads == 0
-
-
-@odoo_only
-def test_manual_payment_accepted_only_when_enabled(services, odoo):
-    services.settings.allow_manual_payments = True
-    ids = seed_paid_invoice(odoo, payment_state="paid", with_transaction=False)
-    assert core.activate_pass(services, ids["invoice"]) == "activated"
-    p = active_pass(odoo, ids["invoice"])
-    assert p["state"] == "active"
-    assert p.get("transaction_id", False) is False
-    assert p["date_start"] == "2027-01-25"  # invoice_date 2027-01-19 < event start
-
-
 # (4) refund -> pass revoked, Keycast suspended
-@odoo_only
-def test_refund_revokes_pass_and_suspends_keycast(client, services, odoo, keycast):
-    ids = seed_paid_invoice(odoo)
-    assert core.activate_pass(services, ids["invoice"]) == "activated"
-    refund_id = odoo.add(
-        "payment.transaction",
-        reference="R-INV/2027/00001",
-        state="done",
-        operation="refund",
-        provider_reference="re_1",
-        source_transaction_id=ids["transaction"],
-    )
-    r = client.post(
-        f"/hooks/odoo/refund?token={HOOK_TOKEN}",
-        json={"_model": "payment.transaction", "_id": refund_id},
-    )
-    assert r.status_code == 200 and r.json()["result"] == "revoked"
-    p = active_pass(odoo, ids["invoice"])
-    assert p["state"] == "revoked"
-    assert p["revoke_reason"] == "refund"
-    assert p["revoked_at"]
-    assert keycast.status[p["keycast_pubkey"]] == "suspended"
-    # replay
-    r = client.post(f"/hooks/odoo/refund?token={HOOK_TOKEN}", json={"_id": refund_id})
-    assert r.json()["result"] == "already_revoked"
-    assert p["state"] == "revoked"
-    # a pending refund does nothing
-    pending = odoo.add(
-        "payment.transaction",
-        state="pending",
-        operation="refund",
-        source_transaction_id=ids["transaction"],
-    )
-    assert core.revoke_for_refund(services, pending) == "not_refund"
-
-
 # (5) a second active pass for the same partner keeps Keycast active when the first is revoked
 def test_revoking_keeps_keycast_active_with_second_active_pass(services, odoo, keycast):
     first = seed_member(odoo)
@@ -341,77 +228,13 @@ def test_expire_only_passes_past_date_end(services, odoo, keycast, monkeypatch):
     assert core.expire(services) == {"expired": []}
 
 
-@odoo_only
-def test_reconcile_activates_missed_invoices_and_revokes_refunds(
-    services, odoo, authentik, keycast, monkeypatch
-):
-    monkeypatch.setattr(core, "today", lambda: dt.date(2027, 1, 21))
-    missed = seed_paid_invoice(odoo)
-    done = seed_paid_invoice(odoo)
-    odoo.get("payment.transaction", done["transaction"])["provider_reference"] = "pi_done"
-    core.activate_pass(services, done["invoice"])
-    odoo.add(
-        "payment.transaction",
-        state="done",
-        operation="refund",
-        source_transaction_id=done["transaction"],
-    )
-    unpaid = seed_paid_invoice(odoo, payment_state="not_paid", tx_state="pending")
-
-    result = core.reconcile(services)
-    assert result["activated"] == {missed["invoice"]: "activated"}
-    assert active_pass(odoo, missed["invoice"])["state"] == "active"
-    assert list(result["revoked"].values()) == ["revoked"]
-    assert active_pass(odoo, done["invoice"])["state"] == "revoked"
-    assert not any(
-        p["invoice_id"] == unpaid["invoice"] for p in odoo.tables["belfry.pass"].values()
-    )
-    # the participants group follows the active passes: the refunded holder was dropped
-    group = {"members": 1, "added": [], "removed": []} if AK else None
-    assert result["participants"] == group
-    if AK:
-        assert authentik.members() == {active_pass(odoo, missed["invoice"])["authentik_user_id"]}
-    # second run is a no-op
-    assert core.reconcile(services) == {
-        "activated": {},
-        "revoked": {},
-        "participants": group,
-        "tokens": {},
-    }
-
-
 def test_reconcile_endpoint_requires_token(client):
     assert client.post("/admin/reconcile").status_code == 401
     r = client.post(f"/admin/reconcile?token={HOOK_TOKEN}")
     assert r.status_code == 200 and r.json() == {
-        "activated": {},
-        "revoked": {},
         "participants": {"members": 0, "added": [], "removed": []} if AK else None,
         "tokens": {},
     }
-
-
-@odoo_only
-def test_legacy_module_fallbacks(settings, authentik, keycast):
-    """Without the module's RPC methods the service numbers members and creates passes itself."""
-    from belfry_onboarding.clients.authentik import AuthentikClient
-    from belfry_onboarding.clients.keycast import KeycastClient
-
-    odoo = FakeOdoo(legacy_module=True)
-    services = core.Services(
-        odoo=odoo,
-        authentik=AuthentikClient("http://authentik.test", "t"),
-        keycast=KeycastClient("http://keycast.test", "a", "s"),
-        settings=settings,
-    )
-    ids = seed_paid_invoice(odoo, tier="day")
-    assert core.activate_pass(services, ids["invoice"]) == "activated"
-    p = active_pass(odoo, ids["invoice"])
-    assert p["tier"] == "day"
-    assert (
-        odoo.get("res.partner", ids["partner"])["belfry_member_number"] == f"{ids['partner']:04d}"
-    )
-    assert p["date_end"] == "2027-01-26"
 
 
 @authentik_only
@@ -534,50 +357,6 @@ def test_restore_keys_reports_a_random_key_that_cannot_come_back(services, odoo,
     assert list(report["partners"].values()) == ["mismatch"]
 
 
-@odoo_only
-def test_mollie_chargeback_revokes_and_reversal_gives_the_pass_back(
-    client, services, odoo, keycast
-):
-    ids = seed_paid_invoice(odoo)
-    assert core.activate_pass(services, ids["invoice"]) == "activated"
-    tx = odoo.get("payment.transaction", ids["transaction"])
-
-    def hook():
-        r = client.post(
-            f"/hooks/odoo/chargeback?token={HOOK_TOKEN}",
-            json={"_model": "payment.transaction", "_id": ids["transaction"]},
-        )
-        assert r.status_code == 200
-        return r.json()["result"]
-
-    assert hook() == "no_chargeback"
-    tx["belfry_chargeback_state"] = "open"
-    assert hook() == "revoked"
-    p = active_pass(odoo, ids["invoice"])
-    assert (p["state"], p["revoke_reason"]) == ("revoked", "chargeback")
-    assert keycast.status[p["keycast_pubkey"]] == "suspended"
-    assert hook() == "already_revoked"
-    tx["belfry_chargeback_state"] = "reversed"
-    assert hook() == "reactivated"
-    assert p["state"] == "active" and keycast.status[p["keycast_pubkey"]] == "active"
-    assert hook() == "unchanged"
-    # a pass a steward revoked stays revoked when a chargeback is reversed
-    core.revoke_pass(services, p["id"], "steward")
-    assert hook() == "unchanged" and p["state"] == "revoked"
-    assert client.post("/hooks/odoo/chargeback?token=wrong", json={"_id": 1}).status_code == 401
-
-
-@odoo_only
-def test_reconcile_revokes_open_chargebacks(services, odoo, monkeypatch):
-    monkeypatch.setattr(core, "today", lambda: dt.date(2027, 1, 21))
-    ids = seed_paid_invoice(odoo)
-    core.activate_pass(services, ids["invoice"])
-    odoo.get("payment.transaction", ids["transaction"])["belfry_chargeback_state"] = "open"
-    result = core.reconcile(services)
-    assert list(result["revoked"].values()) == ["revoked"]
-    assert active_pass(odoo, ids["invoice"])["revoke_reason"] == "chargeback"
-
-
 # -- joining with an own key (invite page) ---------------------------------------------------------
 
 
@@ -645,3 +424,34 @@ def test_starter_events_skip_participants_with_their_own_key(services, odoo, key
 
     assert core.publish_starter_events(services) == {"published": {}}
     assert relay.events == []
+
+
+def test_concurrent_activation_runs_once(services, odoo, authentik, keycast, monkeypatch):
+    """Two activations of the same pass at once (an admin's click and an accepted invite): one
+    activation, one link."""
+    import threading
+    import time
+
+    ids = seed_member(odoo)
+    links = []
+    login_link = core._login_link
+
+    def slow_login_link(svc):
+        links.append(svc)
+        time.sleep(0.05)  # widen the window between reading the pass and writing it
+        return login_link(svc)
+
+    monkeypatch.setattr(core, "_login_link", slow_login_link)
+    results = []
+
+    def run():
+        results.append(core.activate_free_pass(services, ids["pass"]))
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(results) == ["activated", "already_active"]
+    assert len(links) == 1
+    assert odoo.get("belfry.pass", ids["pass"])["state"] == "active"

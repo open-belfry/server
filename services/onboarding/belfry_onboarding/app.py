@@ -26,7 +26,6 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import (
-    accounting,
     actions,
     admins,
     agentrequests,
@@ -118,7 +117,6 @@ from .clients.authentik import AuthentikClient
 from .clients.issuer import IssuerClient
 from .clients.keycast import KeycastClient
 from .clients.mint import MintClient
-from .clients.odoo import OdooClient, OdooError
 from .clients.signer import SignerClient
 from .clients.verifier import VerifierClient
 from .core import Services
@@ -127,8 +125,7 @@ from .groups_members import GroupsMembers
 from .register import Register
 from .relay import RelayPublisher
 from .relay_whitelist import RelayWhitelist
-from .settings import Settings, uses_register
-from .stripe_sig import StripeSignatureError, verify_signature
+from .settings import Settings
 
 log = logging.getLogger(__name__)
 
@@ -201,13 +198,7 @@ def _build_services(settings: Settings) -> Services:
             if settings.mint_url
             else None
         ),
-        odoo=(
-            Register(settings.register_path, settings)
-            if uses_register(settings)
-            else OdooClient(
-                settings.odoo_url, settings.odoo_db, settings.odoo_user, settings.odoo_api_key
-            )
-        ),
+        odoo=Register(settings.register_path, settings),
         # a belfry on its own signer has no Authentik: admins live in the register (stewards.py)
         authentik=(
             stewards.NoAuthentik()  # type: ignore[arg-type]
@@ -241,7 +232,6 @@ def _build_services(settings: Settings) -> Services:
         ),
         groups=_groups_members(settings),
         git=GitMembers(settings.git_members_path) if settings.git_members_path else None,
-        accounting=accounting.from_settings(settings),
     )
 
 
@@ -437,21 +427,6 @@ def create_app(services: Services | None = None) -> FastAPI:
         if not token or not expected or not hmac.compare_digest(token, expected):
             raise HTTPException(status_code=401, detail="invalid token")
 
-    async def read_record_id(request: Request) -> int | None:
-        try:
-            payload = await request.json()
-        except (json.JSONDecodeError, ValueError):
-            log.error("odoo hook: body is not JSON")
-            return None
-        if not isinstance(payload, dict):
-            return None
-        rec_id = payload.get("_id", payload.get("id"))
-        try:
-            return int(rec_id)
-        except (TypeError, ValueError):
-            log.error("odoo hook: payload has no usable _id: %r", payload)
-            return None
-
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     async def home(request: Request) -> Response:
         """The start page. With SITE_URL it lives there (the apex): other hosts forward. With a
@@ -584,25 +559,6 @@ def create_app(services: Services | None = None) -> FastAPI:
     async def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    @app.post("/hooks/odoo/invoice-paid")
-    async def invoice_paid(
-        request: Request, token: str | None = Query(default=None)
-    ) -> dict[str, Any]:
-        check_token(request, token)
-        invoice_id = await read_record_id(request)
-        if invoice_id is None:
-            return {"result": "ignored", "error": "missing _id"}
-        try:
-            result = await run_in_threadpool(core.activate_pass, svc(request), invoice_id)
-        except Exception as exc:  # Odoo does not retry: log, answer 200, reconcile picks it up
-            log.exception("invoice-paid hook failed for invoice %s", invoice_id)
-            return {"result": "error", "invoice_id": invoice_id, "error": str(exc)}
-        if result in ("activated", "already_active"):
-            await run_in_threadpool(
-                accounting.after, svc(request), "payment", accounting.book_invoice_id, invoice_id
-            )
-        return {"result": result, "invoice_id": invoice_id}
-
     @app.post("/hooks/keycast/key-changed")
     async def keycast_key_changed(
         request: Request, token: str | None = Query(default=None)
@@ -621,38 +577,6 @@ def create_app(services: Services | None = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"result": result}
-
-    @app.post("/hooks/odoo/refund")
-    async def refund(request: Request, token: str | None = Query(default=None)) -> dict[str, Any]:
-        check_token(request, token)
-        transaction_id = await read_record_id(request)
-        if transaction_id is None:
-            return {"result": "ignored", "error": "missing _id"}
-        try:
-            result = await run_in_threadpool(core.revoke_for_refund, svc(request), transaction_id)
-        except Exception as exc:
-            log.exception("refund hook failed for transaction %s", transaction_id)
-            return {"result": "error", "transaction_id": transaction_id, "error": str(exc)}
-        await run_in_threadpool(
-            accounting.after, svc(request), "refund", accounting.refund_transaction, transaction_id
-        )
-        return {"result": result, "transaction_id": transaction_id}
-
-    @app.post("/hooks/odoo/chargeback")
-    async def chargeback(
-        request: Request, token: str | None = Query(default=None)
-    ) -> dict[str, Any]:
-        """Odoo's automation "chargeback": a provider (Mollie) opened or reversed a chargeback."""
-        check_token(request, token)
-        transaction_id = await read_record_id(request)
-        if transaction_id is None:
-            return {"result": "ignored", "error": "missing _id"}
-        try:
-            result = await run_in_threadpool(core.handle_chargeback, svc(request), transaction_id)
-        except Exception as exc:  # reconcile revokes open chargebacks it finds
-            log.exception("chargeback hook failed for transaction %s", transaction_id)
-            return {"result": "error", "transaction_id": transaction_id, "error": str(exc)}
-        return {"result": result, "transaction_id": transaction_id}
 
     @app.post("/admin/reconcile")
     async def admin_reconcile(
@@ -1023,80 +947,7 @@ def create_app(services: Services | None = None) -> FastAPI:
             )
         return Response(status_code=200, headers={"X-Belfry-Pubkey": pubkey})
 
-    @app.post("/hooks/stripe")
-    async def stripe_hook(request: Request) -> dict[str, Any]:
-        services = svc(request)
-        body = await request.body()
-        try:
-            verify_signature(
-                body,
-                request.headers.get("stripe-signature"),
-                services.settings.stripe_webhook_secret,
-            )
-        except StripeSignatureError as exc:
-            log.warning("stripe hook: %s", exc)
-            raise HTTPException(status_code=400, detail=f"invalid signature: {exc}") from exc
-        try:
-            event = json.loads(body)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail="body is not JSON") from exc
-        event_id = event.get("id")
-        if not isinstance(event, dict) or not event_id:
-            raise HTTPException(status_code=400, detail="not a Stripe event")
-        return await run_in_threadpool(handle_stripe_event, services, event)
-
     return app
-
-
-def handle_stripe_event(services: Services, event: dict[str, Any]) -> dict[str, Any]:
-    """Record the event in belfry.stripe.event, then act. Replays answer ``duplicate``."""
-    odoo = services.odoo
-    event_id = event["id"]
-    event_type = event.get("type", "")
-    existing = odoo.search_read(
-        "belfry.stripe.event", [["event_id", "=", event_id]], ["id", "result"], limit=1
-    )
-    if existing and not str(existing[0].get("result") or "").startswith("error"):
-        return {"result": "duplicate", "event_id": event_id, "previous": existing[0].get("result")}
-    if existing:  # a previous delivery failed while handling: Stripe retried, process it again
-        record_id = existing[0]["id"]
-        odoo.write("belfry.stripe.event", [record_id], {"result": "received"})
-    else:
-        try:
-            record_id = odoo.create(
-                "belfry.stripe.event",
-                {
-                    "event_id": event_id,
-                    "type": event_type,
-                    "received_at": core.now_utc_str(),
-                    "result": "received",
-                },
-            )
-        except OdooError as exc:
-            if exc.is_constraint_violation:  # concurrent delivery lost the race
-                return {"result": "duplicate", "event_id": event_id}
-            raise
-
-    obj = (event.get("data") or {}).get("object") or {}
-    pass_id: int | None = None
-    try:
-        if event_type == "charge.dispute.created":
-            result, pass_id = core.handle_dispute_created(services, obj)
-        elif event_type == "charge.dispute.closed":
-            result, pass_id = core.handle_dispute_closed(services, obj)
-        else:
-            result = "ignored"
-    except Exception as exc:
-        log.exception("stripe hook: handling %s %s failed", event_type, event_id)
-        result = f"error: {exc}"[:200]
-        odoo.write("belfry.stripe.event", [record_id], {"result": result})
-        raise HTTPException(status_code=500, detail="event handling failed") from exc
-
-    vals: dict[str, Any] = {"result": result}
-    if pass_id is not None:
-        vals["pass_id"] = pass_id
-    odoo.write("belfry.stripe.event", [record_id], vals)
-    return {"result": result, "event_id": event_id, "pass_id": pass_id}
 
 
 app = create_app()

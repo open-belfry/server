@@ -786,11 +786,11 @@ both ways), then lists, revokes and derives.
 
 ```
 infra/scripts/gen-secrets.sh                # also writes signer_token and signer_master_key
-echo SIGNER=belfry >> infra/.env            # and PASS_SIGNIN=belfry, REGISTER=belfry
-docker compose -f infra/docker-compose.yml -f infra/docker-compose.noodoo.yml \
+echo SIGNER=belfry >> infra/.env            # and PASS_SIGNIN=belfry
+docker compose -f infra/docker-compose.yml \
   -f infra/docker-compose.signer.yml up -d  # no keycast, authentik-*, redis
 SIGNER=belfry infra/scripts/bootstrap.sh
-docker compose -f infra/docker-compose.yml -f infra/docker-compose.noodoo.yml \
+docker compose -f infra/docker-compose.yml \
   -f infra/docker-compose.signer.yml --profile app up -d
 # on a server: install.sh --domain … --own-signer, or BELFRY_SIGNER=belfry belfry config; belfry apply
 ```

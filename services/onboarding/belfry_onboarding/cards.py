@@ -48,7 +48,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from . import device
-from .core import Services, m2o_id, pass_fields
+from .core import Services, m2o_id
 from .events import Limiter
 from .holder_invites import ApiError, authenticate
 
@@ -249,12 +249,11 @@ def account_of_key(svc: Services, pubkey: str) -> dict[str, Any]:
     403 ``no_pass`` (nobody's key), ``agent``, ``guest_not_saved`` (a guest who only reads, or
     gave a name only), ``unverified`` (a buyer whose address is not proven yet)."""
     from . import guests, sales
-    from .core import pass_fields
 
     rows = svc.odoo.search_read(
         "belfry.pass",
         [["state", "=", "active"], ["keycast_pubkey", "=", pubkey]],
-        pass_fields(svc, "tier", "guest_agent", "guest_unnamed", "partner_id"),
+        ["tier", "guest_agent", "guest_unnamed", "partner_id"],
     )
     if not rows:
         raise ApiError(403, "no_pass", "This key holds no active pass.")
@@ -341,9 +340,7 @@ def migrate_card_guests(svc: Services) -> list[str]:
     rows = svc.odoo.search_read(
         "belfry.pass",
         [["state", "=", "active"], ["tier", "=", "guest"]],
-        pass_fields(
-            svc, "keycast_pubkey", "invite_id", "guest_card", "guest_agent", "guest_unnamed"
-        ),
+        ["keycast_pubkey", "invite_id", "guest_card", "guest_agent", "guest_unnamed"],
     )
     found: dict[str, dict[str, Any]] = {}
     for r in sorted(rows, key=lambda r: int(r["id"])):

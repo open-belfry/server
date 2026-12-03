@@ -4,8 +4,7 @@
 their free pass, ``... steward-passes`` for the passes of all stewards;
 ``... publish-starter-events`` to backfill profiles, follow and relay lists on the relay;
 ``... sync-programme`` for the programme and room bookings as calendar events (programme.py);
-``... accounting-check`` for the ticket seller's Odoo and its ids, ``... accounting-book [pass id]``
-to book paid tickets there (accounting.py); ``... setup-reset [--all-admins] [--dry-run]`` to
+``... setup-reset [--all-admins] [--dry-run]`` to
 open /setup again after a stranger claimed a new belfry (setup.reset; prints JSON, run by
 ``belfry setup-reset``); ``... mailcheck`` for port 25 of the MX over IPv4 and IPv6
 (mailcheck.py, run at the end of ``belfry apply``); ``... inbox <channel> [on|off]`` for a
@@ -17,7 +16,7 @@ import argparse
 import json
 import sys
 
-from . import accounting, core, programme, steward
+from . import core, programme, steward
 from .app import build_services, configure_logging
 from .settings import Settings
 
@@ -25,9 +24,7 @@ from .settings import Settings
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="belfry_onboarding")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser(
-        "reconcile", help="activate paid invoices without an active pass, revoke refunded ones"
-    )
+    sub.add_parser("reconcile", help="sync the participants group and mint missing tokens")
     sub.add_parser("expire", help="expire active passes whose date_end has passed")
     sub.add_parser("sync-relay", help="rewrite the relay whitelist from the active passes")
     sub.add_parser(
@@ -64,15 +61,6 @@ def main(argv: list[str] | None = None) -> int:
         "restore-keys",
         help="recreate every partner's Keycast account from Odoo (custody seed unlocked)",
     )
-    sub.add_parser(
-        "accounting-check",
-        help="connect to the ticket seller's Odoo: the configured ids and the candidates",
-    )
-    book = sub.add_parser(
-        "accounting-book",
-        help="book a paid ticket at the ticket seller (all that are missing without a pass id)",
-    )
-    book.add_argument("pass_id", type=int, nargs="?")
     pub = sub.add_parser(
         "homepage-publish",
         help="publish a static site (a tar archive on stdin) as the community's homepage nsite",
@@ -273,9 +261,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         result = core.publish_starter_events(services)
     elif args.command == "add-steward":
-        result = steward.add_steward(
-            services, args.email, args.name, steward.activation_via_hook(services)
-        )
+        result = steward.add_steward(services, args.email, args.name)
     elif args.command == "setup-reset":
         from . import setup
 
@@ -305,24 +291,11 @@ def main(argv: list[str] | None = None) -> int:
             services, AuthentikClient(settings.authentik_url, settings.authentik_token)
         )
     elif args.command == "steward-passes":
-        result = steward.steward_passes(services, steward.activation_via_hook(services))
+        result = steward.steward_passes(services)
     elif args.command == "sync-programme":
         result = programme.sync(services)
     elif args.command == "restore-keys":
         result = core.restore_keys(services)
-    elif args.command in ("accounting-check", "accounting-book"):
-        if services.accounting is None:
-            print(
-                "ACCOUNTING_ODOO_URL or the accounting_odoo_api_key secret is not set",
-                file=sys.stderr,
-            )
-            return 2
-        if args.command == "accounting-check":
-            result = accounting.check(services.accounting)
-        elif args.pass_id:
-            result = {"result": accounting.book_pass(services, args.pass_id)}
-        else:
-            result = accounting.reconcile(services)
     elif args.command == "login-link":
         result = {"result": core.send_login_link(services, args.pass_id), "pass_id": args.pass_id}
     else:

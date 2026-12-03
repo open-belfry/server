@@ -9,10 +9,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from belfry_onboarding import core, steward
+from belfry_onboarding import steward
 from belfry_onboarding.app import create_app
 
-from .conftest import AUTHENTIK_URL, TEST_SIGNER, authentik_only, odoo_only, seed_paid_invoice
+from .conftest import AUTHENTIK_URL, TEST_SIGNER, authentik_only
 
 
 @pytest.fixture
@@ -153,50 +153,6 @@ def test_revoke_invite(web, stewarding, odoo):
     assert odoo.get("belfry.invite", 1)["state"] == "revoked"
 
 
-@odoo_only
-def test_mark_paid_activates_the_pass(web, stewarding, services, odoo, authentik, keycast):
-    assert services.settings.allow_manual_payments is False
-    ids = seed_paid_invoice(odoo, payment_state="not_paid", with_transaction=False)
-    pass_id = odoo.add(
-        "belfry.pass",
-        partner_id=ids["partner"],
-        tier="week",
-        invoice_id=ids["invoice"],
-        state="pending",
-    )
-    csrf = login(web)
-    page = web.get("/steward")
-    assert f"/steward/passes/{pass_id}/mark-paid" in page.text
-    r = web.post(
-        f"/steward/passes/{pass_id}/mark-paid", data={"csrf": csrf}, follow_redirects=False
-    )
-    assert r.status_code == 303 and "msg=paid" in r.headers["location"]
-    p = odoo.get("belfry.pass", pass_id)
-    assert p["state"] == "active"
-    assert p["manual_paid_by"] == "sam@belfry.test"
-    assert keycast.preloads == 1
-
-
-@odoo_only
-def test_manual_payment_without_steward_mark_stays_refused(services, odoo):
-    ids = seed_paid_invoice(odoo, payment_state="paid", with_transaction=False)
-    assert core.activate_pass(services, ids["invoice"]) == "not_paid"
-
-
-@odoo_only
-def test_steward_mark_counts_even_with_a_failed_card_attempt(services, odoo, authentik, keycast):
-    ids = seed_paid_invoice(odoo, payment_state="paid", tx_state="error")
-    odoo.add(
-        "belfry.pass",
-        partner_id=ids["partner"],
-        tier="week",
-        invoice_id=ids["invoice"],
-        state="pending",
-        manual_paid_by="sam@belfry.test",
-    )
-    assert core.activate_pass(services, ids["invoice"]) == "activated"
-
-
 @authentik_only
 def test_add_steward_creates_or_reuses_the_user(services, authentik):
     authentik.groups["belfry-stewards"] = {"pk": "0000-stewards", "members": set()}
@@ -211,42 +167,3 @@ def test_add_steward_creates_or_reuses_the_user(services, authentik):
     assert authentik.members("belfry-stewards") == {first["authentik_user"]}
     with pytest.raises(ValueError):
         steward.add_steward(services, "not-an-address")
-
-
-@odoo_only
-def test_concurrent_activation_runs_once(services, odoo, authentik, keycast, monkeypatch):
-    """Mark paid and Odoo's invoice-paid webhook arrive together: one activation, one link."""
-    import threading
-    import time
-
-    ids = seed_paid_invoice(odoo, payment_state="paid", with_transaction=False)
-    pass_id = odoo.add(
-        "belfry.pass",
-        partner_id=ids["partner"],
-        tier="week",
-        invoice_id=ids["invoice"],
-        state="pending",
-        manual_paid_by="sam@belfry.test",
-    )
-    links = []
-    login_link = core._login_link
-
-    def slow_login_link(svc):
-        links.append(svc)
-        time.sleep(0.05)  # widen the window between reading the pass and writing it
-        return login_link(svc)
-
-    monkeypatch.setattr(core, "_login_link", slow_login_link)
-    results = []
-
-    def run():
-        results.append(core.activate_pass(services, ids["invoice"]))
-
-    threads = [threading.Thread(target=run) for _ in range(2)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    assert sorted(results) == ["activated", "already_active"]
-    assert len(links) == 1
-    assert odoo.get("belfry.pass", pass_id)["state"] == "active"

@@ -662,12 +662,16 @@ def _int(v: Any) -> int | None:
 
 
 def _env_products(spec: str) -> dict[str, int]:
-    from .accounting import parse_ids
-
+    """``week=12,day=11,*=14`` -> {"week": 12, "day": 11, "*": 14}; {} when it does not parse."""
+    out: dict[str, int] = {}
     try:
-        return parse_ids(spec or "")
+        for pair in (spec or "").split(","):
+            if "=" in pair:
+                key, value = pair.split("=", 1)
+                out[key.strip()] = int(value)
     except ValueError:
         return {}
+    return out
 
 
 def save_settings(svc: Services, values: dict[str, Any], env: str = "live") -> None:
@@ -718,7 +722,6 @@ def secret(svc: Services, name: str, env: str = "live") -> str:
     cfg = svc.settings
     return {
         "odoo_api_key": cfg.accounting_odoo_api_key,
-        "stripe_key": getattr(cfg, "stripe_secret_key", "") or "",
         "stripe_webhook_secret": cfg.stripe_webhook_secret,
     }.get(name, "") or ""
 

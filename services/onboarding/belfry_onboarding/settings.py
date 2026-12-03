@@ -24,15 +24,14 @@ class Settings(BaseSettings):
         secrets_dir=SECRETS_DIR if os.path.isdir(SECRETS_DIR) else None,
     )
 
+    # An Odoo register to copy once into the belfry's own (``register-import``, register_import.py)
     odoo_url: str = Field(default="http://odoo:8069", alias="ODOO_URL")
     odoo_db: str = Field(default="odoo", alias="ODOO_DB")
     odoo_user: str = Field(default="onboarding@belfry.local", alias="ODOO_USER")
     odoo_api_key: str = Field(default="", alias="ODOO_API_KEY")
-    # Where people, passes and invites live: "odoo" (the Odoo add-on) or "belfry" (the belfry's
-    # own register, one SQLite file: register.py). Empty: Odoo when it has an API key.
-    register_mode: str = Field(default="", alias="REGISTER")
+    # Where people, passes and invites live: the belfry's own register, one SQLite file
     register_path: str = Field(default="/data/register/register.sqlite", alias="REGISTER_PATH")
-    # The sender of the belfry's own mails (register mode; Odoo has its own otherwise)
+    # The sender of the belfry's own mails
     mail_from: str = Field(default="", alias="MAIL_FROM")
 
     authentik_url: str = Field(default="http://authentik-server:9000", alias="AUTHENTIK_URL")
@@ -166,6 +165,7 @@ class Settings(BaseSettings):
         if n not in (1, 3):
             raise ValueError("ENCRYPTED_FORMAT must be 1 or 3")
         return n
+
     # docs/encrypted.md §3: the belfry publishes every account's device list (kind 8570,
     # devices.py). Off: nothing is published.
     device_lists: bool = Field(default=False, alias="DEVICE_LISTS")
@@ -193,7 +193,6 @@ class Settings(BaseSettings):
     # The community's name and the other public addresses, for /.well-known/belfry.json
     # (discovery.py): what an app needs to connect to this Belfry. Empty ones are left out.
     community_name: str = Field(default="", alias="COMMUNITY_NAME")
-    odoo_public_url: str = Field(default="", alias="ODOO_PUBLIC_URL")
     groups_relay_public_url: str = Field(default="", alias="GROUPS_RELAY_URL")
     bunker_relays: str = Field(default="", alias="BUNKER_PUBLIC_RELAYS")
     blossom_public_url: str = Field(default="", alias="BLOSSOM_PUBLIC_URL")
@@ -233,9 +232,8 @@ class Settings(BaseSettings):
 
     hook_token: str = Field(alias="HOOK_TOKEN")
 
-    # Accounting elsewhere (accounting.py): the organisation that sells the tickets books each
-    # one in its own Odoo (JSON-2 API, Odoo Online too). Empty URL or key: Belfry's own invoice
-    # is the buyer's. Ids are the issuer's records; `accounting-check` lists the candidates.
+    # The seller's Odoo (sales.py, salesodoo.py): the fallback for what the console sets on
+    # Plugins › Odoo (JSON-2 API, Odoo Online too). Ids are the seller's records.
     accounting_odoo_url: str = Field(default="", alias="ACCOUNTING_ODOO_URL")
     accounting_odoo_db: str = Field(default="", alias="ACCOUNTING_ODOO_DB")
     accounting_odoo_api_key: str = Field(default="", alias="ACCOUNTING_ODOO_API_KEY")
@@ -250,8 +248,6 @@ class Settings(BaseSettings):
     accounting_manual_journal: str = Field(default="", alias="ACCOUNTING_MANUAL_JOURNAL")
     # The issuer's invoice ref: this prefix and Belfry's invoice number (the idempotency key)
     accounting_ref_prefix: str = Field(default="Belfry ", alias="ACCOUNTING_REF_PREFIX")
-    # The issuer's Odoo mails its invoice (and credit note) to the buyer
-    accounting_send: bool = Field(default=True, alias="ACCOUNTING_SEND")
     stripe_webhook_secret: str = Field(default="", alias="STRIPE_WEBHOOK_SECRET")
 
     event_start: dt.date = Field(default=dt.date(2027, 1, 25), alias="EVENT_START")
@@ -299,11 +295,6 @@ class Settings(BaseSettings):
         alias="PROGRAMME_VENUE",
     )
 
-    # Not in the contract: when true, a posted invoice with payment_state paid/in_payment but no
-    # payment.transaction at all (a payment registered by hand in Odoo) is accepted. Off by
-    # default so that the contract's "done transaction with provider_reference" rule applies.
-    allow_manual_payments: bool = Field(default=False, alias="ALLOW_MANUAL_PAYMENTS")
-
     # Steward pages (/steward, steward.py): Authentik application belfry-steward. Without the
     # client secret and the session secret the pages answer 503.
     steward_oidc_client_id: str = Field(default="belfry-steward", alias="STEWARD_OIDC_CLIENT_ID")
@@ -324,10 +315,3 @@ class Settings(BaseSettings):
     pass_info_token: str = Field(default="", alias="PASS_INFO_TOKEN")
 
     log_level: str = Field(default="info", alias="LOG_LEVEL")
-    reconcile_days: int = Field(default=30, alias="RECONCILE_DAYS")
-
-
-def uses_register(settings: Settings) -> bool:
-    """True when the belfry keeps its own register instead of Odoo (register.py)."""
-    mode = (settings.register_mode or "").strip().lower()
-    return mode == "belfry" or (mode != "odoo" and not settings.odoo_api_key)

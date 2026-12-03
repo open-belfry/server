@@ -20,8 +20,6 @@ from belfry_onboarding import console, core, mailer, sales, salesmail, salesodoo
 from belfry_onboarding.app import create_app
 from belfry_onboarding.stripe_sig import sign_header
 
-from .conftest import odoo_only
-from .fakes import FakeOdoo
 from .test_guests import published, rsvc  # noqa: F401 — fixtures
 from .test_holder_invites import nip98
 from .test_roles import API, _tick, call, person, pk, world  # noqa: F401 — fixtures
@@ -463,18 +461,6 @@ def test_the_tick_reads_one_by_one_when_the_batch_fails(seller, keycast):
 
 
 # ── 10. Odoo belfries never touch the new field ─────────────────────────────────────────────
-@odoo_only
-def test_odoo_belfries_never_read_the_pending_address(services):
-    assert isinstance(services.odoo, FakeOdoo)
-
-    def boom(*a, **k):
-        raise AssertionError("read")
-
-    services.odoo.read_one = boom
-    assert sales.is_unverified(services, 1) is False
-    assert sales.unverified_key(services, "a" * 64) is False
-
-
 # ── the small ones ──────────────────────────────────────────────────────────────────────────
 def test_a_non_ascii_signature_is_just_unsigned(seller):
     rsvc = seller[0]

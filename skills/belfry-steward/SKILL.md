@@ -5,18 +5,16 @@ description: Help a steward of a Belfry community (such as Open Source Village) 
 
 # Running a Belfry community: the steward's skill
 
-A **Belfry** runs access and identity for one community: who holds a pass (Odoo), their Nostr
-keys (Keycast, or the participant's own), sign-in (Authentik), the pass in EUDI wallets, the
-community relays, files and village tokens. Stewards run the community. This skill covers what a
-steward, or an agent or app acting for one, can do and where.
+A **Belfry** runs access and identity for one community: who holds a pass (the belfry's own
+register), their Nostr keys (the signer, or the participant's own), sign-in, the pass in EUDI
+wallets, the community relays, files and village tokens. Stewards run the community. This skill
+covers what a steward, or an agent or app acting for one, can do and where.
 
-**Which setup you are on.** Most of this skill describes a belfry whose register is Odoo
-(`REGISTER=odoo`): passes in Odoo, invite links on `shop.<domain>`, Authentik sign-in, tokens per
-pass day. New belfries and **Open Source Village since 2027** run differently:
+**How a belfry runs:**
 
-- **Own register, no Odoo** (`docs/register.md`): members are kept by the belfry itself; admins
+- **Its own register** (`docs/register.md`): members are kept by the belfry itself; admins
   (the people listed as `admins` in `belfry.json`) work in the console at `https://belfry.<domain>`.
-  The steward pages on `pass.<domain>/steward` and Authentik are not used; `shop.<domain>` is gone.
+  The steward pages on `pass.<domain>/steward` need Authentik; `shop.<domain>` is gone.
 - **Passes are event tickets** (`docs/sales.md` §10, `docs/checkin.md`): the 2-week pass is a
   ticket of the umbrella event, a day pass a ticket of one day's event, sold to anyone through
   the checkout (Stripe or bank transfer). Invites open a free membership, not a pass, and a ticket
@@ -32,17 +30,17 @@ The participant-side skill (passes, ordering, posting, groups) is at `https://be
 
 ## How the pieces fit
 
-- **Membership and identity are separate.** Membership is a pass in Odoo, which is the single
-  source of truth. Identity is a Nostr key. Revoking a pass never touches the key, and the key
+- **Membership and identity are separate.** Membership is a pass in the belfry's register,
+  which is the single source of truth. Identity is a Nostr key. Revoking a pass never touches the key, and the key
   stays the participant's.
 - **One key per Belfry.** A participant's key belongs to one community: Belfry derives managed keys
   from its own custody seed, and an app that holds a member's seed derives a separate key for each
   Belfry. Don't reuse one Belfry's key in another.
 - **Access follows the pass.** The community relay, the groups relay and the file server let in
-  only keys with an active pass. They follow Odoo within seconds of a payment, a revocation or
-  an expiry. There is nothing to add or remove by hand.
-- **Stewards** are the members of the Authentik group `belfry-stewards`. Each gets a free pass.
-  A steward's invites are unlimited; a participant has a few (3 by default).
+  only keys with an active pass. They follow the register within seconds of a payment, a
+  revocation or an expiry. There is nothing to add or remove by hand.
+- **Admins** each get a free membership. An admin's invites are unlimited; a participant has a
+  few (3 by default).
 
 ## Rules
 
@@ -50,11 +48,11 @@ The participant-side skill (passes, ordering, posting, groups) is at `https://be
   unsure, ask first. Prefer the smallest action: remove someone from a group before asking for
   their pass to be revoked.
 - **E-mail addresses and pass details are personal data.** Use them for the task and don't
-  copy them elsewhere. Odoo has them; you don't need your own list.
+  copy them elsewhere. The register has them; you don't need your own list.
 - **Never ask for anyone's nsec, sign-in code or bunker secret** except the steward's own bunker
   URL, which they give you on purpose. Treat it like a password.
-- **Nothing here moves money.** Payments run through Odoo's payment providers, and refunds through
-  the stewards in Odoo.
+- **Nothing here moves money.** Payments run through the checkout (Stripe, Mollie or a bank
+  transfer the admins mark paid in the console), and refunds through the admins.
 
 ## Acting for a steward: the signer
 
@@ -134,10 +132,11 @@ co-hosts only for as long as they are needed: a co-host can be removed, a creato
 
 ### Village tokens
 
-Only for passes with a tier (an Odoo belfry). The mint runs on Open Source Village, but an event
-ticket opens no such pass: a buyer is a guest or a member, and those get no tokens
-(`core.py`, `token_allowance`). Each pass brings tokens (50 per pass day) from the mint (`https://mint.<domain>`, unit `osv`),
-which are minted when the pass activates. Participants pass them on as nutzaps from the wallet
+Only for sold passes whose product has a tier other than `member` (`core.py`,
+`token_allowance`). The mint runs on Open Source Village, but an event ticket opens no such pass:
+a buyer is a guest or a member, and those get no tokens. Such a pass brings tokens (50 per pass
+day) from the mint (`https://mint.<domain>`, unit `osv`), which are minted when the pass
+activates. Participants pass them on as nutzaps from the wallet
 (`wallet.<domain>`). There is no API to issue extra tokens (rewards, prizes) yet.
 
 ## What needs the steward pages
@@ -149,22 +148,21 @@ script them. Tell the steward what to do there:
 | Task | Where |
 | --- | --- |
 | Invite links without an e-mail (to copy and hand out), revoke them | Invites |
-| Mark a pending pass paid (cash, bank transfer), send a new sign-in link, revoke a pass | Passes |
+| Send a new sign-in link, revoke a pass | Passes |
 | Hide or keep reported content | Reports |
-| Accept or decline an application, accept someone as a volunteer | Applications |
-| Shifts and volunteers | Shifts, Volunteers |
+| Accept or decline an application | Applications |
 | Feedback from participants | Feedback |
 
 ## What needs a server operator
 
 Commands on the Belfry server (`docker compose exec onboarding python -m belfry_onboarding …`):
 `add-steward <e-mail> [name]` (makes someone a steward and gives them their free pass),
-`steward-passes`, `login-link <pass id>`, `reconcile`, `sync-relay`, `restore-keys`. Making
-someone a steward or taking it away, and the list of stewards, are in Authentik (Directory →
-Groups → `belfry-stewards`).
+`steward-passes`, `login-link <pass id>`, `reconcile`, `sync-relay`, `restore-keys`. On a
+belfry with Authentik, making someone a steward or taking it away, and the list of stewards, are in Authentik
+(Directory → Groups → `belfry-stewards`); without it, in the console.
 
 ## Not there yet
 
 These are planned, not available, so don't promise them:
-- a steward API over NIP-98 for what the steward pages do (mark paid, revoke, applications);
+- a steward API over NIP-98 for what the steward pages do (revoke, applications);
 - issuing extra village tokens.

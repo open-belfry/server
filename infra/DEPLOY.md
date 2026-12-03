@@ -350,24 +350,11 @@ relays, which is slower but works.
 
 ## Accounting at the ticket seller (the organisation's own Odoo)
 
-When an organisation sells the tickets and keeps the books in its own Odoo (for Open Source
-Village: XL Collective, on Odoo Online), Belfry keeps the order, the payment and the pass
-(`../docs/sales.md`), and the onboarding service books every paid ticket in that Odoo over its
-JSON-2 API (`services/onboarding/belfry_onboarding/accounting.py`). The console sets the same on
-Plugins › Odoo. Each paid ticket becomes:
-
-1. a customer invoice: the buyer (found by e-mail, or created), the same lines and VAT, and
-   `ref` = `ACCOUNTING_REF_PREFIX` + Belfry's invoice number;
-2. posted only if its total equals Belfry's (otherwise left as a draft for the accountant);
-3. the payment in `ACCOUNTING_JOURNAL` (Stripe), or `ACCOUNTING_MANUAL_JOURNAL` for payments a
-   steward marked by hand (empty: left open);
-4. sent to the buyer by the seller's Odoo (`ACCOUNTING_SEND`, default on). The activation mail
-   then says "Your invoice comes from <ACCOUNTING_ISSUER> in a separate e-mail".
-
-A full refund becomes a credit note with its refund payment. Partial refunds, chargebacks and
-Stripe disputes are not booked: the pass shows "Needs the accountant". Free tickets (steward
-passes) are not booked. The result is on the pass (`accounting_state`, `accounting_ref`,
-`accounting_error`); the invoice-paid and refund hooks book at once, `reconcile` retries.
+When an organisation sells the passes and keeps the books in its own Odoo (for Open Source
+Village: XL Collective, on Odoo Online), Belfry keeps the order, the payment and the pass, and
+makes the invoice, the payment and any credit note in that Odoo over its JSON-2 API
+(`services/onboarding/belfry_onboarding/salesodoo.py`, `../docs/sales.md`). The console sets it on
+Plugins › Odoo; the `ACCOUNTING_*` variables below are the fallback.
 
 At the seller, once: a user for Belfry with invoicing rights (Accounting / Billing administrator
 and contact creation) and an API key (Preferences › Account Security › New API key); a product
@@ -386,9 +373,8 @@ ACCOUNTING_TAX_EXCLUDED=<tax id>
 ACCOUNTING_JOURNAL=<journal id>
 ```
 
-`docker compose exec onboarding python -m belfry_onboarding accounting-check` lists the configured
-records and the candidates (taxes, bank journals, products) to pick the ids from. Restart the
-onboarding service. `accounting-book [pass id]` books one ticket by hand, or all that are missing.
+The console's Plugins › Odoo lists the candidates (taxes, bank journals, products) to pick the
+ids from. Restart the onboarding service.
 
 To try it before the seller's Odoo is connected, use a test database on Odoo Online.
 
@@ -410,7 +396,7 @@ $C --profile app exec -T onboarding python -m belfry_onboarding add-steward <e-m
 | `login.` | Authentik | admin interface and password login: admin network only |
 | `apps.` | the signer: participants' account page and API | `/api/admin/*` denied; `/admin` admin network only |
 | `<domain>` | the start page (`SITE_URL`: what the village is, how to join with an invite) and the rest of the onboarding site with the same rules as `pass.`; `/.well-known/nostr.json` (NIP-05) from the signer | as `pass.` |
-| `pass.` | onboarding service (its `/` forwards to the start page): claim, tokens, the pass on the phone and invites for friends (`/me`, `/check`), feedback, door, pass sign-in bridge, status list, type metadata, Stripe webhook, brand files | `/admin/*`, the internal hooks and the API docs denied; `/steward` admin network only |
+| `pass.` | onboarding service (its `/` forwards to the start page): claim, tokens, the pass on the phone and invites for friends (`/me`, `/check`), feedback, door, pass sign-in bridge, status list, type metadata, brand files | `/admin/*`, the internal hooks and the API docs denied; `/steward` admin network only |
 | `relay.` | the community relay | |
 | `bunker.` | the signer's NIP-46 relay (`BUNKER_PUBLIC_RELAYS=wss://bunker.<domain>` goes into bunker URLs) | |
 | `blossom.` | file server, through its gate | uploads need a participant's signature |

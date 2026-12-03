@@ -817,8 +817,7 @@ Not in this version: several tickets in one order, codes for tickets made by han
 console (only an approved offer's), `POST /codes/check` for a ticket, a ticket that also gives
 a membership pass (a two-week ticket giving a village pass for its dates is an open question),
 removing someone automatically on a refund, tickets in the phone apps (they show the server's
-message), tickets on a belfry that keeps its register in Odoo (`REGISTER=odoo`; not to be
-confused with a belfry on its own register that has no Odoo connected for invoices: §11).
+message).
 
 ## 11. Without Odoo (2026-11-20)
 

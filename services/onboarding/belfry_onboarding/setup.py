@@ -1,4 +1,4 @@
-"""``belfry.<domain>/setup``: set what the belfry still needs (mail, payments, accounting, name,
+"""``belfry.<domain>/setup``: set what the belfry still needs (mail, accounting, name,
 theme, homepage, code) over HTTPS, without SSH.
 
 Who may use it: an admin signed in on ``belfry.<domain>`` (the stewards group), or anyone with
@@ -123,24 +123,9 @@ PROVIDERS: list[tuple[str, str, str, list[tuple[str, str, bool, str]]]] = [
         ],
     ),
     (
-        "stripe",
-        "Stripe",
-        "Card payments for paid passes.",
-        [
-            ("BELFRY_STRIPE_PUBLISHABLE_KEY", "Publishable key", False, "pk_test_… / pk_live_…"),
-            ("BELFRY_STRIPE_SECRET_KEY", "Secret key", True, "sk_… or a restricted rk_…"),
-        ],
-    ),
-    (
-        "mollie",
-        "Mollie",
-        "Payments for paid passes (Bancontact, iDEAL, cards).",
-        [("BELFRY_MOLLIE_API_KEY", "API key", True, "test_… / live_…")],
-    ),
-    (
         "odoo",
         "Odoo accounting",
-        "Book paid passes in your organisation's own Odoo (the bundled Odoo needs nothing).",
+        "Book paid passes in your organisation's own Odoo.",
         [
             ("BELFRY_ACCOUNTING_ODOO_URL", "Odoo URL", False, "https://yourorg.odoo.com"),
             ("BELFRY_ACCOUNTING_ODOO_DB", "Database", False, ""),
@@ -1170,12 +1155,6 @@ def code_form(err: str = "", claimed: bool = False) -> str:
 
 NEEDS = ["name", "mail", "theme", "homepage"]
 ADDONS = [
-    (
-        "payments",
-        "Paid memberships",
-        "Stripe or Mollie. Membership is free until you add one.",
-        ["stripe", "mollie"],
-    ),
     ("odoo", "Accounting in Odoo", "Book paid passes in your organisation's own Odoo.", ["odoo"]),
     ("git", "Code page", "Show a repository at /git.", ["git"]),
 ]

@@ -14,7 +14,6 @@ from belfry_onboarding import applyverified, mailer
 from belfry_onboarding.app import create_app
 from belfry_onboarding.places import member_key
 
-from .conftest import odoo_only
 from .test_guestapply import agreement, groups  # noqa: F401 — fixtures
 from .test_guests import _code, published, rsvc  # noqa: F401 — fixtures
 from .test_roles import call, person, pk, world  # noqa: F401 — fixtures
@@ -537,16 +536,6 @@ def test_login_with_the_address_here_mails_the_members_own_address(belfry, monke
         r = call(c, stranger, "/login/verify", {"email": "nobody@belfry.test", "code": "000000"})
         assert r.status_code == 422 and r.json()["error"] == "wrong_code"
         assert len(bound) == 1
-
-
-@odoo_only
-def test_without_the_own_register_the_endpoints_say_so(services, monkeypatch):
-    services.settings.public_url = "https://pass.belfry.test"
-    services.settings.console_url = "https://belfry.belfry.test"
-    with TestClient(create_app(services)) as c:
-        for path in ("/apply/start", "/apply/verify", "/apply/status", "/login/start"):
-            r = call(c, PrivateKey(), path, {})
-            assert r.status_code == 409 and r.json()["error"] == "unsupported", path
 
 
 def test_an_accepted_applicant_is_never_an_admin(belfry, monkeypatch):

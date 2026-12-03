@@ -158,7 +158,7 @@
 # import onboarding_site <zone prefix>: the onboarding service as one site, on pass.<domain> and
 # (for the start page) on the apex; the same rules on both hosts.
 (onboarding_site) {
-	@internal path /admin/* /hooks/odoo/* /hooks/keycast/* /issuer-shim/* /internal/* /docs /openapi.json /redoc
+	@internal path /admin/* /hooks/keycast/* /issuer-shim/* /internal/* /docs /openapi.json /redoc
 	error @internal 404
 	import admin_only /steward /steward/*
 	import limit {args[0]}-claim 120 1m /claim/* /tokens/* /wallet/*
@@ -634,7 +634,7 @@ git.{$BELFRY_DOMAIN} {
 }
 
 # Participant-facing pages of the onboarding service: claim page, door, pass bridge, status
-# list, type metadata, Stripe webhook. The hooks and the admin endpoints are internal.
+# list, type metadata. The hooks and the admin endpoints are internal.
 pass.{$BELFRY_DOMAIN} {
 	import security
 	import onboarding_site pass

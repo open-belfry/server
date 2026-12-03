@@ -269,8 +269,6 @@ def test_a_suspended_account_signs_nothing_on_belfrys_signer():
 def _settings(tmp_path, **more) -> Settings:
     return Settings(
         REGISTER_PATH=str(tmp_path / "register.sqlite"),
-        ODOO_URL="http://odoo.test",
-        ODOO_API_KEY="k",
         AUTHENTIK_TOKEN="t",
         KEYCAST_ADMIN_TOKEN="a",
         KEYCAST_SERVICE_TOKEN="s",

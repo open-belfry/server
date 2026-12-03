@@ -19,7 +19,6 @@ from belfry_onboarding.app import create_app
 from belfry_onboarding.nip46check import conversation_key, nip44_decrypt
 from belfry_onboarding.register import Register
 
-from .conftest import odoo_only
 from .test_mail import ANA, ANA_PUB, BELFRY_PUB, dsn_of, inbox, m  # noqa: F401 — fixtures
 from .test_mail_enc import DEV_PUB, device_list, m3  # noqa: F401
 from .test_mail_enc import outgoing as encrypted_wrap
@@ -208,17 +207,6 @@ def test_receipts_off_leaves_as_one_untouched(mo):
     # only "off" turns it off
     mail.handle_wrap(mo, wrap(mime(), "e2", rcpts=("bob@example.org",), extra=[["receipts", "on"]]))
     assert len(mo.sent) == 2 and len(rows(mo)) == 1
-
-
-@odoo_only
-def test_without_the_own_register_or_the_own_host_nothing_is_added(m, monkeypatch):
-    sent = []
-    monkeypatch.setattr(
-        mail, "smtp_send", lambda svc, frm, rcpts, data: sent.append((rcpts, data)) or (250, "OK")
-    )
-    m.settings.console_url = "https://belfry.belfry.test"
-    mail.handle_wrap(m, wrap(mime()))  # Odoo keeps the people: no table
-    assert [r for r, _ in sent] == [list(RCPTS)] and b"/o/" not in sent[0][1]
 
 
 def test_a_signed_mail_is_left_alone(mo):

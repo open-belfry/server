@@ -267,7 +267,7 @@ services:
       - git-data:/v/git
       # written by the onboarding service (uid 1000), read by the git server
       - git-members:/w/git-members
-      # the belfry's own register (REGISTER=belfry), written by the onboarding service (uid 1000)
+      # the belfry's own register, written by the onboarding service (uid 1000)
       - register-data:/w/register
       # written by the onboarding service (the setup page), read by `belfry setup-apply` (HOST_GID)
       - ./data/setup:/w/setup
@@ -621,8 +621,7 @@ services:
     environment:
       BRAND_DIR: /brand
       SKILLS_DIR: /skills
-      # who is who: the belfry's own register (register.py), always
-      REGISTER: belfry
+      # who is who: the belfry's own register (register.py)
       REGISTER_PATH: /data/register/register.sqlite
       MAIL_FROM: ${MAIL_FROM:-}
       AUTHENTIK_URL: http://authentik-server:9000
@@ -706,7 +705,7 @@ services:
       # Origins whose pages may call /api/* (comma separated, or *); NIP-98 only, no cookies
       API_CORS_ORIGINS: ${API_CORS_ORIGINS:-}
       TEST_RUN_NOTICE: ${TEST_RUN_NOTICE:-}
-      # The ticket seller's Odoo (accounting.py); empty URL: Belfry's own invoice is the buyer's
+      # The seller's Odoo (sales.py): the fallback for the console's Plugins › Odoo
       ACCOUNTING_ODOO_URL: ${ACCOUNTING_ODOO_URL:-}
       ACCOUNTING_ODOO_DB: ${ACCOUNTING_ODOO_DB:-}
       ACCOUNTING_ISSUER: ${ACCOUNTING_ISSUER:-}
@@ -716,7 +715,6 @@ services:
       ACCOUNTING_JOURNAL: ${ACCOUNTING_JOURNAL:-}
       ACCOUNTING_MANUAL_JOURNAL: ${ACCOUNTING_MANUAL_JOURNAL:-}
       ACCOUNTING_REF_PREFIX: ${ACCOUNTING_REF_PREFIX:-Belfry }
-      ACCOUNTING_SEND: ${ACCOUNTING_SEND:-true}
       EVENT_END: ${EVENT_END:-2027-01-31}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # The help page (/help) lists the community apps (the app bar's list).

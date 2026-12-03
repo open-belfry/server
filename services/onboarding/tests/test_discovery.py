@@ -12,7 +12,6 @@ from .test_holder_invites import BASE, get, holder, nip98
 def test_discovery_document(services, client, monkeypatch):
     s = services.settings
     s.public_url, s.site_url = BASE, "https://belfry.test"
-    s.odoo_public_url = "https://shop.belfry.test"
     s.community_relay_public_url = "wss://relay.belfry.test"
     s.groups_relay_public_url = "wss://groups-relay.belfry.test"
     s.bunker_relays = "wss://bunker.belfry.test"

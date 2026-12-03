@@ -35,7 +35,6 @@ from belfry_onboarding.holder_invites import ApiError
 from belfry_onboarding.places import member_key
 from belfry_onboarding.register import Register
 
-from .conftest import odoo_only
 from .test_events import World
 from .test_guests import _code, published, rsvc  # noqa: F401 — fixtures
 from .test_roles import call, person, pk, world  # noqa: F401 — fixtures
@@ -154,14 +153,6 @@ def test_the_table_is_added_to_a_register_made_before_it(tmp_path, settings):
     assert reg.card_make(["ABCDEF"], "group", "B", 1, 1) == []  # an id is made once
     db = sqlite3.connect(path)
     assert db.execute("SELECT state FROM group_cards").fetchall() == [("unclaimed",)]
-
-
-@odoo_only
-def test_cards_need_the_own_register(client):
-    r = client.get("/api/cards/ABCDEF")
-    assert r.status_code == 409 and r.json()["error"] == "unsupported"
-    r = client.get("/api/cards/hashtag/bread")
-    assert r.status_code == 409 and r.json()["error"] == "unsupported"
 
 
 # ── what a card is ──────────────────────────────────────────────────────────────────────────

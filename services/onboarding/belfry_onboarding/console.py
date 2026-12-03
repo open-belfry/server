@@ -155,12 +155,6 @@ def checks(settings: Any) -> list[tuple[str, str, dict[str, str]]]:
     """(name, internal URL, headers) of every service worth checking."""
     nostr = {"Accept": "application/nostr+json"}
     out = []
-    from .settings import uses_register
-
-    if not uses_register(settings):
-        out.append(
-            ("Registry and billing (Odoo)", settings.odoo_url.rstrip("/") + "/web/health", {})
-        )
     if stewards.own_mode(settings):  # Belfry's own signer; no Authentik to ask
         out.append(("Signer", settings.signer_url.rstrip("/") + "/health", {}))
     else:

@@ -574,14 +574,12 @@ def channel_messages(svc: Services, channel: str, since: int, until: int) -> lis
 def readers(svc: Services, partners: set[int], channel: str) -> set[int]:
     """Which of these contacts read CHANNEL in the chat: an active pass that is not a guest's
     (members read every channel that is not private), or a guest pass of that channel."""
-    from .core import pass_fields
-
     if not partners:
         return set()
     rows = svc.odoo.search_read(
         "belfry.pass",
         [["state", "=", "active"], ["partner_id", "in", sorted(partners)]],
-        pass_fields(svc, "tier", "guest_channel", "partner_id"),
+        ["tier", "guest_channel", "partner_id"],
     )
     out: set[int] = set()
     for r in rows:

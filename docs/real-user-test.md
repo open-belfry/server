@@ -2,9 +2,9 @@
 
 A live test of the whole participant journey with 5–10 real people on the public test deployment
 (`../infra/DEPLOY.md`): a guided session of about 75 minutes, a feedback round, then a few days in
-which the testers use the apps freely. The smoke test covers every step with scripted clients;
-this test is about what it cannot see: mail in real inboxes, real phones and browsers, and what
-people understand when they read and click.
+which the testers use the apps freely. The service's tests cover the steps with fakes; this test
+is about what they cannot see: mail in real inboxes, real phones and browsers, and what people
+understand when they read and click.
 
 Payments run through Mollie in **test mode**: nobody pays real money. Every start, invite and
 payment page shows a test-run notice. All data of the test is deleted afterwards (a fresh install

@@ -19,7 +19,6 @@ from .fakes import (
     FakeAuthentik,
     FakeIssuer,
     FakeKeycast,
-    FakeOdoo,
     FakeRelay,
     FakeSigner,
     FakeVerifier,
@@ -146,21 +145,11 @@ def router():
         yield mock
 
 
-# Tests of the Odoo-only paths (invoices, payments, Odoo's webhooks): their ``odoo`` is the fake
-# Odoo, not the register. They go together with that code.
-odoo_only = pytest.mark.odoo_only
-
-
-def pytest_configure(config):
-    config.addinivalue_line("markers", "odoo_only: runs on FakeOdoo (the Odoo register's paths)")
-
-
 @pytest.fixture
-def odoo(request, tmp_path, settings):
+def odoo(tmp_path, settings) -> TestRegister:
+    """The belfry's own register (its name stays from the Odoo days, like ``svc.odoo``)."""
     from belfry_onboarding import mailer
 
-    if request.node.get_closest_marker("odoo_only"):
-        return FakeOdoo()
     mailer.SENT.clear()
     return TestRegister(tmp_path / "register.sqlite", settings)
 
@@ -265,59 +254,3 @@ def seed_member(odoo: TestRegister, partner_id: int | None = None, **vals) -> di
         partner_id = odoo.add("res.partner", name="Alice Example", email="alice@example.com")
     pass_id = odoo.add("belfry.pass", partner_id=partner_id, state="pending", **vals)
     return {"partner": partner_id, "pass": pass_id}
-
-
-def seed_products(odoo: FakeOdoo) -> dict[str, int]:
-    return {
-        "day": odoo.add(
-            "product.product", name="Day pass", belfry_tier="day", belfry_duration_days=1
-        ),
-        "week": odoo.add(
-            "product.product", name="Week pass", belfry_tier="week", belfry_duration_days=7
-        ),
-        "full": odoo.add(
-            "product.product", name="Full access", belfry_tier="full", belfry_duration_days=0
-        ),
-    }
-
-
-def seed_paid_invoice(
-    odoo: FakeOdoo,
-    tier: str = "week",
-    partner_id: int | None = None,
-    payment_state: str = "paid",
-    tx_state: str = "done",
-    provider_reference: str | None = "pi_123",
-    paid_on: str = "2027-01-20 10:00:00",
-    with_transaction: bool = True,
-) -> dict[str, int]:
-    products = (
-        seed_products(odoo)
-        if not odoo.tables["product.product"]
-        else {p["belfry_tier"]: p["id"] for p in odoo.tables["product.product"].values()}
-    )
-    if partner_id is None:
-        partner_id = odoo.add("res.partner", name="Alice Example", email="alice@example.com")
-    invoice_id = odoo.add(
-        "account.move",
-        name="INV/2027/00001",
-        move_type="out_invoice",
-        state="posted",
-        payment_state=payment_state,
-        partner_id=partner_id,
-        invoice_date="2027-01-19",
-        transaction_ids=[],
-    )
-    odoo.add("account.move.line", move_id=invoice_id, product_id=products[tier])
-    tx_id = None
-    if with_transaction:
-        tx_id = odoo.add(
-            "payment.transaction",
-            reference="INV/2027/00001",
-            state=tx_state,
-            operation="online_direct",
-            provider_reference=provider_reference or False,
-            last_state_change=paid_on,
-            invoice_ids=[invoice_id],
-        )
-    return {"partner": partner_id, "invoice": invoice_id, "transaction": tx_id, **products}

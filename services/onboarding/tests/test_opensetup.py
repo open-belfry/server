@@ -18,7 +18,6 @@ from fastapi.testclient import TestClient
 from belfry_onboarding import agentrequests, apps, console, core, mailer, setup
 from belfry_onboarding.app import create_app
 
-from .conftest import odoo_only
 from .test_guests import admin_with_key, rsvc  # noqa: F401 — fixtures
 from .test_holder_invites import BASE, post
 from .test_setup import folder, fresh, make_first_admin  # noqa: F401 — fixtures
@@ -324,14 +323,6 @@ def test_the_console_page_lets_an_admin_answer(world):
         assert r.status_code == 303 and rsvc.odoo.agent_requests("approved")
         assert pk(bot) in core.active_pubkeys(rsvc)
         assert "evil" not in c.get("/agents?msg=evil&err=evil").text
-
-
-@odoo_only
-def test_agent_requests_need_the_own_register(services, odoo):
-    services.settings.public_url = BASE
-    with TestClient(create_app(services)) as c:
-        r = post(c, PrivateKey(), "/api/agent-requests", {"name": "A"})
-        assert r.status_code == 409 and r.json()["error"] == "unsupported"
 
 
 def test_requests_before_the_first_admin_wait_for_them(world, monkeypatch):
