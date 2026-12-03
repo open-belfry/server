@@ -120,6 +120,20 @@
 	}
 }
 
+# import signin_limit <zone>: 30 a minute per client address on the onboarding service's
+# endpoints that mail a sign-in code or check one (log in, a phone app's session, applying, a
+# guest saving their account, claiming a printed card). On every site that reaches the service:
+# belfry.<domain>, pass.<domain> and the apex, so the tight limit can't be walked around through
+# another host. Both spellings: /api/v1/<name> (belfry.<domain>, which the service maps to
+# /api/<name>) and /api/<name>; the limit sees the path as the client sent it. Never the
+# endpoints an open page polls (apply/status, cards/<id>/claim-poll, domains/<name>/status):
+# they only have the site's general /api/* limit. A request that matches several zones counts
+# in each of them (every `import limit` is its own rate_limit handler, run one after the
+# other); the first zone that is full answers 429, so the wider /api/* zone hides nothing.
+(signin_limit) {
+	import limit {args[0]} 30 1m /api/v1/login/* /api/login/* /api/v1/session /api/v1/session/verify /api/session /api/session/verify /api/v1/apply/start /api/v1/apply/verify /api/apply/start /api/apply/verify /api/v1/guest/save /api/v1/guest/save/verify /api/guest/save /api/guest/save/verify /api/v1/cards/*/claim-start /api/v1/cards/*/claim-verify /api/v1/cards/*/claim-confirm /api/cards/*/claim-start /api/cards/*/claim-verify /api/cards/*/claim-confirm
+}
+
 # import csp "<policy>": the app's Content-Security-Policy, plus what every app shares.
 (csp) {
 	header Content-Security-Policy "{args[0]}; base-uri 'self'; object-src 'none'; frame-ancestors 'none'"
@@ -171,6 +185,7 @@
 	import limit {args[0]}-drop 60 1m /drop/*
 	import limit {args[0]}-apply 30 1m /apply
 	import limit {args[0]}-signin 120 1m /signin/* /welcome/*
+	import signin_limit {args[0]}-api-auth
 	import limit {args[0]}-api 300 1m /api/*
 	# the pages carry their own small inline scripts and the QR codes as data: images
 	import csp_default "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self' https://login.{$BELFRY_DOMAIN}"
@@ -198,8 +213,9 @@ belfry.{$BELFRY_DOMAIN} {
 	import limit console-passkey 30 1m /connect/passkey/* /me/login/passkey/*
 	import limit setup-code 10 1m /setup/code
 	# the belfry's API (/api/v1/…, the same endpoints pass.<domain>/api/… had): generous for
-	# public pages and apps that share a venue IP, stricter on login code endpoints
-	import limit console-api-auth 30 1m /api/v1/login/* /api/login/*
+	# public pages and apps that share a venue IP, stricter on the endpoints that send or check
+	# a sign-in code (signin_limit, the same on pass.<domain> and the apex)
+	import signin_limit console-api-auth
 	import limit console-api 300 1m /api/*
 	# the mail-in service's hand-over (mail.py) stays on the Compose network
 	error /internal/* 404
