@@ -75,8 +75,8 @@ def land(world, monkeypatch) -> Land:
     rsvc.settings.pass_page_oidc_client_secret = "pass-secret"
     w = World()
     out = Land(rsvc, keycast, ada, ada_id, w)
-    monkeypatch.setattr(events, "community", lambda svc, f: w.comm.query(f, None))
-    monkeypatch.setattr(events, "groups", lambda svc, f: w.grp.query(f, None))
+    monkeypatch.setattr(events, "community", lambda svc, f, seconds=None: w.comm.query(f, None))
+    monkeypatch.setattr(events, "groups", lambda svc, f, seconds=None: w.grp.query(f, None))
 
     def publish(svc, kind, tags, content=""):
         w.put(w.gkey, kind, tags, content)

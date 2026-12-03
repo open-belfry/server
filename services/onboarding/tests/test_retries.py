@@ -647,7 +647,7 @@ def test_the_channels_pages_are_never_believed_after_a_failed_read(world, monkey
 
 
 def test_a_shared_read_that_fails_is_not_kept(monkeypatch):
-    monkeypatch.setattr(events, "READ_SECONDS", 60.0)
+    monkeypatch.setattr(events, "READ_SHORT", 60.0)
     monkeypatch.setattr(events.time, "sleep", lambda s: None)
     events.forget_reads()
     calls = []

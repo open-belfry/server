@@ -942,7 +942,9 @@ def _family(svc: Services, ev: events.Event) -> tuple[list[events.Event], bool]:
     whether EV is where the requests belong). The requests belong to the event other events
     point to; when no event is pointed to, to every public event."""
     since = int(time.time()) - 400 * 86400
-    found = events.community(svc, [{"kinds": list(events.KINDS), "since": since}])
+    found = events.community(  # a list (which events there are): the long lifetime
+        svc, [{"kinds": list(events.KINDS), "since": since}], events.READ_LONG
+    )
     latest: dict[str, dict[str, Any]] = {}
     for e in found:
         d = events.tag(e, "d") or ""

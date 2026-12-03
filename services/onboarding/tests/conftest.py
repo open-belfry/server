@@ -55,7 +55,8 @@ def _no_shared_reads(monkeypatch):
     relay behind its back, so they read it fresh every time (test_events covers the sharing)."""
     from belfry_onboarding import events
 
-    monkeypatch.setattr(events, "READ_SECONDS", 0.0)
+    monkeypatch.setattr(events, "READ_SHORT", 0.0)
+    monkeypatch.setattr(events, "READ_LONG", 0.0)
     events.forget_reads()
 
 

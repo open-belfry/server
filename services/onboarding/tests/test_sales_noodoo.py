@@ -74,8 +74,8 @@ def fete(plain, world, monkeypatch):
     rsvc, made, vies = plain
     ada = world[3]
     w = World()
-    monkeypatch.setattr(events, "community", lambda svc, f: w.comm.query(f, None))
-    monkeypatch.setattr(events, "groups", lambda svc, f: w.grp.query(f, None))
+    monkeypatch.setattr(events, "community", lambda svc, f, seconds=None: w.comm.query(f, None))
+    monkeypatch.setattr(events, "groups", lambda svc, f, seconds=None: w.grp.query(f, None))
 
     def publish(svc, kind, tags, content=""):
         w.put(w.gkey, kind, tags, content)

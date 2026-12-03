@@ -9,12 +9,21 @@ are reused across queries/publishes (sending ``["CLOSE", sub_id]`` after each EO
 per-query TCP/TLS/AUTH handshakes and ``rnostr``'s ~1 s WebSocket close-frame delay. Callers
 without ``_pool_key`` (e.g. per-member signers) always use a fresh, unpooled connection so
 authenticated identities are never shared.
+
+A pooled connection that sat idle longer than ``IDLE_TTL`` is never used again. Closing one
+waits for the relay's close frame (about a second with rnostr, ``close_timeout`` at most), so
+it is never done on the thread that serves a request: stale connections are handed to one
+closer thread, and one reaper thread takes idle ones out of the pool every ``REAP_EVERY``
+seconds, so they do not linger with their reader and keepalive threads. Both are daemon threads
+started with the first pooled connection. Every close is the connection's own ``close()``
+(wsync's: shutdown before close); no socket is dropped unclosed.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import queue
 import socket
 import threading
 import time
@@ -40,22 +49,33 @@ PUBLISHED: list[Any] = []
 # Per-(url, internal_addr, pool_key) pool of idle authenticated connections.
 MAX_POOL_PER_KEY = 8
 IDLE_TTL = 45.0
+REAP_EVERY = 5.0  # how often idle connections older than IDLE_TTL are taken out and closed
 
 
 class RelayError(RuntimeError):
     pass
 
 
+def _told() -> None:
+    for told in PUBLISHED:
+        told()
+
+
 @dataclass
 class _PooledConn:
     ws: Any
-    authed: bool = False
     last_used: float = 0.0
     seq: int = 0
 
 
 _pool_lock = threading.Lock()
 _pools: dict[tuple[str, tuple[str, int] | None, str], list[_PooledConn]] = {}
+
+
+# Connections to close, closed one after another by the closer thread (never by a request).
+_closing: queue.Queue[Any] = queue.Queue()
+_workers_lock = threading.Lock()
+_workers_started = False
 
 
 def close_pools() -> None:
@@ -65,6 +85,72 @@ def close_pools() -> None:
         _pools.clear()
     for c in conns:
         _safe_close(c.ws)
+
+
+def _close_later(ws: Any) -> None:
+    """Hand WS to the closer thread: the caller does not wait for the relay's close frame."""
+    _start_workers()
+    _closing.put(ws)
+
+
+def _closer() -> None:
+    while True:
+        ws = _closing.get()
+        try:
+            _safe_close(ws)
+        finally:
+            _closing.task_done()
+
+
+def reap(now: float | None = None) -> int:
+    """Take every pooled connection idle for longer than ``IDLE_TTL`` out of the pool and hand
+    it to the closer; how many. The reaper thread calls this every ``REAP_EVERY`` seconds."""
+    now = time.monotonic() if now is None else now
+    stale: list[_PooledConn] = []
+    with _pool_lock:
+        for key in list(_pools):
+            bucket = _pools[key]
+            keep = [c for c in bucket if now - c.last_used <= IDLE_TTL]
+            stale += [c for c in bucket if now - c.last_used > IDLE_TTL]
+            if keep:
+                bucket[:] = keep
+            else:
+                del _pools[key]
+    for c in stale:
+        _close_later(c.ws)
+    return len(stale)
+
+
+def _reaper() -> None:
+    while True:
+        time.sleep(REAP_EVERY)
+        try:
+            reap()
+        except Exception:  # noqa: BLE001 — the reaper never dies
+            log.exception("relay: reaping idle connections failed")
+
+
+def _start_workers() -> None:
+    """The closer and the reaper: two daemon threads for the whole process, started once."""
+    global _workers_started
+    if _workers_started:
+        return
+    with _workers_lock:
+        if _workers_started:
+            return
+        threading.Thread(target=_closer, name="relay-closer", daemon=True).start()
+        threading.Thread(target=_reaper, name="relay-reaper", daemon=True).start()
+        _workers_started = True
+
+
+def closing_done(timeout: float = 5.0) -> bool:
+    """Wait until the closer has closed everything handed to it (tests); False on timeout."""
+    deadline = time.monotonic() + timeout
+    while _closing.unfinished_tasks:
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.01)
+    return True
 
 
 def _safe_close(ws: Any) -> None:
@@ -139,8 +225,9 @@ class RelayPublisher:
                         picked = cand
                         break
                     stale.append(cand)
+            # closing waits for the relay's close frame: never on this (a request's) thread
             for c in stale:
-                _safe_close(c.ws)
+                _close_later(c.ws)
             if picked is not None:
                 return picked, True
         return _PooledConn(ws=self._open_ws()), False
@@ -158,8 +245,9 @@ class RelayPublisher:
                 bucket.append(conn)
             else:
                 drop = conn
+        _start_workers()  # the reaper closes it when it has sat idle too long
         if drop is not None:
-            _safe_close(drop.ws)
+            _close_later(drop.ws)
 
     def _run_publish(self, conn: _PooledConn, event: dict[str, Any], sign: Signer) -> None:
         ws = conn.ws
@@ -183,7 +271,6 @@ class RelayPublisher:
             elif kind == "OK" and auth_id is not None and msg[1] == auth_id:
                 if not msg[2]:
                     raise RelayError(f"AUTH rejected: {msg[3] if len(msg) > 3 else ''}")
-                conn.authed = True
                 ws.send(json.dumps(["EVENT", event]))
             elif kind == "OK" and msg[1] == event["id"]:
                 reason = msg[3] if len(msg) > 3 else ""
@@ -225,7 +312,6 @@ class RelayPublisher:
             elif kind == "OK" and auth_id is not None and msg[1] == auth_id:
                 if not msg[2]:
                     raise RelayError(f"AUTH rejected: {msg[3] if len(msg) > 3 else ''}")
-                conn.authed = True
                 events.clear()
                 ws.send(req)
             elif kind == "EVENT" and msg[1] == sub_id:
@@ -245,8 +331,15 @@ class RelayPublisher:
 
     def publish(self, event: dict[str, Any], sign: Signer) -> None:
         """Send ``event`` and wait for its OK; answer an AUTH challenge once if the relay asks."""
-        for told in PUBLISHED:  # readers that share answers for a moment drop them
-            told()
+        _told()  # readers that share answers for a moment drop them
+        try:
+            self._publish(event, sign)
+        finally:
+            # again once the relay has it (or may have it: an OK that never came): a read that
+            # began after the first call and before the relay stored the event is not kept
+            _told()
+
+    def _publish(self, event: dict[str, Any], sign: Signer) -> None:
         pool_key = getattr(sign, "_pool_key", None)
         conn, reused = self._acquire(pool_key)
         try:

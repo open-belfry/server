@@ -210,3 +210,131 @@ def test_belfry_and_groups_signers_set_pool_key_with_real_private_key():
         assert getattr(bsign, "_pool_key") == f"belfry:{pk}"
     finally:
         community.belfry_key = monkey_orig
+
+
+class SlowCloseWS(FakeWS):
+    """A relay that takes its time to answer the close frame (rnostr: about a second)."""
+
+    CLOSE_SECONDS = 0.4
+
+    def close(self) -> None:
+        import time
+
+        time.sleep(self.CLOSE_SECONDS)
+        self.closed = True
+
+
+def test_the_first_read_after_a_quiet_spell_does_not_wait_for_stale_sockets_to_close(monkeypatch):
+    """Every pooled connection went stale together (the pool is last in, first out): the next
+    read opens a fresh one at once and the stale ones are closed by the closer thread, all of
+    them, never by the reading thread."""
+    import threading
+    import time
+
+    opened: list[SlowCloseWS] = []
+    closed_by: list[str] = []
+
+    class WS(SlowCloseWS):
+        def close(self) -> None:
+            closed_by.append(threading.current_thread().name)
+            super().close()
+
+    def fake_connect(uri: str, **kwargs: Any) -> WS:
+        ws = WS(require_auth=True)
+        opened.append(ws)
+        return ws
+
+    monkeypatch.setattr(relay, "connect", fake_connect)
+    pub = relay.RelayPublisher("ws://relay:8080")
+    sign = _make_signer("belfry:pk1")
+    # four connections in the pool: four reads at once
+    conns = [pub._acquire("belfry:pk1")[0] for _ in range(4)]
+    for c in conns:
+        pub._release("belfry:pk1", c)
+    assert len(opened) == 4
+    # … and a quiet spell longer than the idle limit
+    real = time.monotonic
+    monkeypatch.setattr(relay.time, "monotonic", lambda: real() + relay.IDLE_TTL + 1)
+
+    t0 = real()
+    assert len(pub.query([{"kinds": [0]}], sign)) == 1
+    took = real() - t0
+
+    assert len(opened) == 5 and not opened[4].closed  # a fresh one, kept
+    assert took < SlowCloseWS.CLOSE_SECONDS, took  # inline closes would take 4 × 0.4 s
+    assert relay.closing_done(10)
+    assert all(ws.closed for ws in opened[:4])  # every stale socket was closed
+    assert closed_by == ["relay-closer"] * 4
+
+
+def test_idle_connections_are_reaped_and_closed_without_any_request(monkeypatch):
+    import time
+
+    opened: list[FakeWS] = []
+
+    def fake_connect(uri: str, **kwargs: Any) -> FakeWS:
+        ws = FakeWS(require_auth=True)
+        opened.append(ws)
+        return ws
+
+    monkeypatch.setattr(relay, "connect", fake_connect)
+    pub = relay.RelayPublisher("ws://relay:8080")
+    pub.query([{"kinds": [0]}], _make_signer("key-a"))
+    pub.query([{"kinds": [0]}], _make_signer("key-b"))
+    assert relay.reap() == 0 and not any(ws.closed for ws in opened)  # still fresh: kept
+
+    assert relay.reap(time.monotonic() + relay.IDLE_TTL + 1) == 2
+    assert relay.closing_done(5)
+    assert all(ws.closed for ws in opened) and relay._pools == {}
+    names = {t.name for t in __import__("threading").enumerate()}
+    assert {"relay-closer", "relay-reaper"} <= names  # one of each, however many connections
+    assert sum(t.name == "relay-reaper" for t in __import__("threading").enumerate()) == 1
+
+
+def test_a_pool_that_is_full_closes_the_extra_connection_off_the_callers_thread(monkeypatch):
+    import threading
+
+    closed_by: list[str] = []
+
+    class WS(FakeWS):
+        def close(self) -> None:
+            closed_by.append(threading.current_thread().name)
+            super().close()
+
+    monkeypatch.setattr(relay, "connect", lambda uri, **kw: WS(require_auth=True))
+    monkeypatch.setattr(relay, "MAX_POOL_PER_KEY", 1)
+    pub = relay.RelayPublisher("ws://relay:8080")
+    a, _ = pub._acquire("k")
+    b, _ = pub._acquire("k")
+    pub._release("k", a)
+    pub._release("k", b)
+    assert relay.closing_done(5)
+    assert b.ws.closed and not a.ws.closed and closed_by == ["relay-closer"]
+
+
+def test_a_publish_tells_the_readers_before_it_is_sent_and_again_after(monkeypatch):
+    seen: list[str] = []
+
+    class WS(FakeWS):
+        def send(self, raw: str) -> None:
+            if json.loads(raw)[0] == "EVENT":
+                seen.append("sent")
+            super().send(raw)
+
+    monkeypatch.setattr(relay, "connect", lambda uri, **kw: WS(require_auth=False))
+    monkeypatch.setattr(relay, "PUBLISHED", [lambda: seen.append("told")])
+    pub = relay.RelayPublisher("ws://relay:8080")
+    pub.publish({"id": "e1", "kind": 9}, _make_signer(None))
+    assert seen == ["told", "sent", "told"]
+
+    # also when the relay's OK never comes: the event may have been stored all the same
+    seen.clear()
+
+    class Silent(WS):
+        def recv(self, timeout: float | None = None) -> str:
+            raise TimeoutError("no answer")
+
+    monkeypatch.setattr(relay, "connect", lambda uri, **kw: Silent(require_auth=False))
+    with pytest.raises(TimeoutError):
+        pub.publish({"id": "e2", "kind": 9}, _make_signer(None))
+    assert seen == ["told", "sent", "told"]

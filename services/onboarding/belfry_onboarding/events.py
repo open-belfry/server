@@ -169,18 +169,30 @@ def store(svc: Services) -> Store:
 # ── the relays ──────────────────────────────────────────────────────────────────────────────
 # A public page asks for many events at once (a programme: a dozen requests in one page load),
 # and every read opened its own connection to a relay: the handshakes timed out and the answers
-# were 500s. So reads are shared: the same question within READ_SECONDS gets the same answer
-# (one flight per question), at most READ_SLOTS connections are open at a time, and a read that
-# fails on the connection is tried once more. Own writes (publish) empty the cache.
-READ_SECONDS = 15.0
+# were 500s. So reads are shared: the same question asked again within the caller's lifetime
+# gets the same answer (one flight per question), at most READ_SLOTS connections are open at a
+# time, and a read that fails on the connection is tried once more. Own writes (publish) empty
+# the cache, before the event is sent and again once the relay has answered.
+#
+# How old an answer a caller accepts is the caller's choice, and the short one unless it says
+# otherwise: events are written by the apps straight to the relays, so nothing here hears of a
+# change. READ_SHORT is for everything that decides what someone may do, see or pay (an event's
+# current version, whether it is deleted, who may read it, its tickets and prices, who holds a
+# ticket, who is a host or in a group): it only folds the burst of one page load. READ_LONG is
+# for lists nobody acts on by themselves (the public events index, names on a console page).
+READ_SHORT = 2.0
+READ_LONG = 15.0
 READ_SLOTS = threading.BoundedSemaphore(8)
-_reads: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_reads: dict[str, tuple[float, list[dict[str, Any]]]] = {}  # question → (read at, answer)
 _read_locks: dict[str, threading.Lock] = {}
 _reads_lock = threading.Lock()
+_reads_gen = 0  # goes up with every forget_reads: a read begun before it is not kept
 
 
 def forget_reads() -> None:
+    global _reads_gen
     with _reads_lock:
+        _reads_gen += 1
         _reads.clear()
 
 
@@ -190,42 +202,56 @@ if forget_reads not in _relay_mod.PUBLISHED:
     _relay_mod.PUBLISHED.append(forget_reads)
 
 
-def _shared(key: str, fetch: Any) -> list[dict[str, Any]]:
+def _shared(key: str, fetch: Any, seconds: float | None = None) -> list[dict[str, Any]]:
+    """FETCH's answer to the question KEY, or one read at most SECONDS ago (READ_SHORT unless
+    the caller says READ_LONG). An answer whose read began before a ``forget_reads`` (something
+    was published meanwhile) goes to its own caller only: it is not kept for anyone else."""
+    if seconds is None:
+        seconds = READ_SHORT
     now = time.monotonic()
     with _reads_lock:
         hit = _reads.get(key)
-        if hit and hit[0] > now:
+        if hit and now - hit[0] < seconds:
             return list(hit[1])
         lock = _read_locks.setdefault(key, threading.Lock())
         if len(_reads) > 500:  # old questions: the cache stays small
-            for k in [k for k, v in _reads.items() if v[0] <= now]:
+            for k in [k for k, v in _reads.items() if now - v[0] >= max(READ_SHORT, READ_LONG)]:
                 del _reads[k]
     with lock:
         with _reads_lock:
             hit = _reads.get(key)
-            if hit and hit[0] > time.monotonic():
+            if hit and time.monotonic() - hit[0] < seconds:
                 return list(hit[1])
+            gen = _reads_gen
         with READ_SLOTS:
             try:
                 got = fetch()
             except (TimeoutError, OSError):
                 time.sleep(0.2)
+                with _reads_lock:
+                    gen = _reads_gen
                 got = fetch()
         with _reads_lock:
-            _reads[key] = (time.monotonic() + READ_SECONDS, got)
+            if gen == _reads_gen:  # nothing was published while it was read
+                _reads[key] = (time.monotonic(), got)
         return list(got)
 
 
-def community(svc: Services, filters: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The community relay, read with the belfry's key (members-only relay)."""
+def community(
+    svc: Services, filters: list[dict[str, Any]], seconds: float | None = None
+) -> list[dict[str, Any]]:
+    """The community relay, read with the belfry's key (members-only relay). SECONDS: how old
+    a shared answer may be (READ_SHORT unless said; READ_LONG only for lists, see above)."""
     from . import community as c
 
     key = "c" + json.dumps(filters, sort_keys=True)
-    return _shared(key, lambda: c.query(svc, filters))
+    return _shared(key, lambda: c.query(svc, filters), seconds)
 
 
-def groups(svc: Services, filters: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The groups relay, read with the groups key (its owner)."""
+def groups(
+    svc: Services, filters: list[dict[str, Any]], seconds: float | None = None
+) -> list[dict[str, Any]]:
+    """The groups relay, read with the groups key (its owner). SECONDS as in ``community``."""
     from . import followers
 
     got = followers._relay(svc)
@@ -233,7 +259,7 @@ def groups(svc: Services, filters: list[dict[str, Any]]) -> list[dict[str, Any]]
         return []
     relay, sign = got
     key = "g" + json.dumps(filters, sort_keys=True)
-    return _shared(key, lambda: relay.query(filters, sign))
+    return _shared(key, lambda: relay.query(filters, sign), seconds)
 
 
 def publish(svc: Services, kind: int, tags: list[list[str]], content: str = "") -> bool:
@@ -575,7 +601,9 @@ def _when(value: str | None, all_day: bool) -> dt.datetime | dt.date | None:
         return None
 
 
-def hosts_of(svc: Services, group: str) -> tuple[set[str], str | None]:
+def hosts_of(
+    svc: Services, group: str, seconds: float | None = None
+) -> tuple[set[str], str | None]:
     """An event's hosts: its creator (the author of its 9007, or the ``by`` of a 9007 the groups
     key made for someone) and its co-hosts (put in with the admin role, checkin.py), and the
     creator alone. Never the relay's 39001 as such (the relay owner, the belfry's admins): Xavier,
@@ -586,7 +614,7 @@ def hosts_of(svc: Services, group: str) -> tuple[set[str], str | None]:
 
     found = [
         e
-        for e in groups(svc, [{"kinds": [9007, 9000, 9001], "#h": [group]}])
+        for e in groups(svc, [{"kinds": [9007, 9000, 9001], "#h": [group]}], seconds)
         if tag(e, "h") == group
     ]
     creator = creator_of([e for e in found if e.get("kind") == 9007], groups_pubkey(svc))
@@ -596,17 +624,20 @@ def hosts_of(svc: Services, group: str) -> tuple[set[str], str | None]:
     return admins, creator
 
 
-def load(svc: Services, d: str) -> Event | None:
+def load(svc: Services, d: str, seconds: float | None = None) -> Event | None:
+    """The event D as it stands (its newest version by a host, not deleted). SECONDS: how old the
+    relays' shared answers may be: READ_SHORT unless a list says READ_LONG (``public_events``);
+    whatever decides what someone may do, see or pay never passes it."""
     if not D_RE.match(d):
         return None
     versions = [
         v
-        for v in community(svc, [{"kinds": list(KINDS), "#d": [d]}])
+        for v in community(svc, [{"kinds": list(KINDS), "#d": [d]}], seconds)
         if v.get("kind") in KINDS and tag(v, "d") == d
     ]
     if not versions:
         return None
-    admins, creator = hosts_of(svc, group_id(d))
+    admins, creator = hosts_of(svc, group_id(d), seconds)
     if creator is None:  # no group seen: the oldest version's author made it
         creator = min(versions, key=lambda v: v["created_at"])["pubkey"]
     hosts = admins | {creator}
@@ -624,7 +655,7 @@ def load(svc: Services, d: str) -> Event | None:
     )
     # deleted by its creator (kind 5 on the coordinate)
     coord = f"{first_kind}:{creator}:{d}"
-    gone = community(svc, [{"kinds": [5], "authors": [creator], "#a": [coord]}])
+    gone = community(svc, [{"kinds": [5], "authors": [creator], "#a": [coord]}], seconds)
     if any(e.get("created_at", 0) >= latest["created_at"] for e in gone):
         return None
     all_day = latest["kind"] == 31922
@@ -654,7 +685,7 @@ def load(svc: Services, d: str) -> Event | None:
     # the status label in the group, by a host: the latest wins over the version's tag
     labels = [
         e
-        for e in groups(svc, [{"kinds": [1985], "#h": [ev.group], "#L": [STATUS_NS]}])
+        for e in groups(svc, [{"kinds": [1985], "#h": [ev.group], "#L": [STATUS_NS]}], seconds)
         if e.get("pubkey") in hosts
     ]
     if labels:
@@ -2050,9 +2081,13 @@ def _website_html(ev: Event) -> str:
 
 def public_events(svc: Services) -> list[Event]:
     """Every public event of the last 400 days (the /events page and ``GET /api/events``)."""
-    found = community(svc, [{"kinds": list(KINDS), "since": int(time.time()) - 400 * 86400}])
+    # a list: READ_LONG for the scan and for each event in it (the event's own page, its
+    # tickets and who holds one are read with the short lifetime)
+    found = community(
+        svc, [{"kinds": list(KINDS), "since": int(time.time()) - 400 * 86400}], READ_LONG
+    )
     ds = sorted({tag(e, "d") or "" for e in found if D_RE.match(tag(e, "d") or "")})
-    return [ev for ev in (load(svc, d) for d in ds) if ev and ev.visibility == "public"]
+    return [ev for ev in (load(svc, d, READ_LONG) for d in ds) if ev and ev.visibility == "public"]
 
 
 def _unix(x: dt.datetime | dt.date | None, end: bool = False) -> float | None:

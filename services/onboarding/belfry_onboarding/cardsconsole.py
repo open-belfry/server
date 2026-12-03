@@ -213,7 +213,11 @@ def _names(svc: Services, rows: list[dict[str, Any]]) -> dict[str, str]:
     groups = sorted({c["group"] for c in rows if c.get("group")})
     names = {c["group"]: str(c.get("title") or "") for c in rows if c.get("group")}
     try:
-        found = events.groups(svc, [{"kinds": [39000], "#d": groups}]) if groups else []
+        found = (  # names on a list: the long lifetime
+            events.groups(svc, [{"kinds": [39000], "#d": groups}], events.READ_LONG)
+            if groups
+            else []
+        )
     except Exception as exc:  # noqa: BLE001 — the names they started with
         log.info("cards: group names not read: %s", type(exc).__name__)
         found = []

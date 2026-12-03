@@ -59,8 +59,8 @@ class World:
 @pytest.fixture
 def world(monkeypatch) -> World:
     w = World()
-    monkeypatch.setattr(events, "community", lambda svc, f: w.comm.query(f, None))
-    monkeypatch.setattr(events, "groups", lambda svc, f: w.grp.query(f, None))
+    monkeypatch.setattr(events, "community", lambda svc, f, seconds=None: w.comm.query(f, None))
+    monkeypatch.setattr(events, "groups", lambda svc, f, seconds=None: w.grp.query(f, None))
 
     def publish(svc, kind, tags, content=""):
         w.put(w.gkey, kind, tags, content)
@@ -835,7 +835,7 @@ def test_parallel_readers_share_one_relay_answer_and_a_slow_relay_is_tried_again
     connection that times out once is tried again (in production these were 500s)."""
     import threading
 
-    monkeypatch.setattr(events, "READ_SECONDS", 2.0)
+    monkeypatch.setattr(events, "READ_SHORT", 2.0)
     events.forget_reads()
     calls = []
 
@@ -880,3 +880,112 @@ def test_a_requires_tag_is_read_strictly():
         [["requires", D], ["requires", D]],  # more than one
     ):
         assert read(*bad)["ok"] is False, bad
+
+
+def test_a_read_in_flight_during_a_publish_is_not_kept(monkeypatch):
+    """A read that began before something was published answers its own caller, and nobody
+    else: the next reader asks the relay again (it used to get the answer from before the
+    publish for the cache's whole lifetime)."""
+    import threading
+
+    monkeypatch.setattr(events, "READ_SHORT", 60.0)
+    events.forget_reads()
+    started, go = threading.Event(), threading.Event()
+    stored = [{"id": "old"}]
+    calls = []
+
+    def fetch():
+        calls.append(1)
+        answer = list(stored)  # what the relay holds when it is asked
+        if len(calls) == 1:
+            started.set()
+            assert go.wait(5)
+        return answer
+
+    got: list = []
+    slow = threading.Thread(target=lambda: got.append(events._shared("k", fetch)))
+    waiter = threading.Thread(target=lambda: got.append(events._shared("k", fetch)))
+    slow.start()
+    assert started.wait(5)
+    waiter.start()  # waits for the read in flight
+    events.forget_reads()  # relay.publish, before the event is sent
+    stored.append({"id": "new"})  # the relay stores it
+    events.forget_reads()  # relay.publish, once the relay has answered
+    go.set()
+    slow.join(5)
+    waiter.join(5)
+    assert [{"id": "old"}] in got  # the read in flight answers its own caller
+    assert [{"id": "old"}, {"id": "new"}] in got and len(calls) == 2  # the waiter asked again
+    assert events._shared("k", fetch) == [{"id": "old"}, {"id": "new"}] and len(calls) == 2
+    events.forget_reads()
+
+
+def test_a_read_begun_between_the_two_calls_of_a_publish_is_not_kept(monkeypatch):
+    monkeypatch.setattr(events, "READ_SHORT", 60.0)
+    events.forget_reads()
+    calls = []
+
+    def racing():
+        calls.append(1)
+        events.forget_reads()  # the publish is acknowledged while this read is under way
+        return [{"id": "old"}]
+
+    assert events._shared("k", racing) == [{"id": "old"}]
+    assert events._shared("k", lambda: calls.append(1) or [{"id": "new"}]) == [{"id": "new"}]
+    assert len(calls) == 2
+    events.forget_reads()
+
+
+def test_shared_reads_are_short_lived_unless_the_caller_says_long(monkeypatch):
+    """The default lifetime is the short one; an answer kept for a list is not handed to a
+    caller that decides something (it takes only what is younger than its own lifetime)."""
+    monkeypatch.setattr(events, "READ_SHORT", 2.0)
+    monkeypatch.setattr(events, "READ_LONG", 15.0)
+    events.forget_reads()
+    clock = [1000.0]
+    monkeypatch.setattr(events.time, "monotonic", lambda: clock[0])
+    calls = []
+
+    def fetch():
+        calls.append(1)
+        return [{"id": str(len(calls))}]
+
+    assert events._shared("k", fetch) == [{"id": "1"}]
+    clock[0] += 1.9
+    assert events._shared("k", fetch) == [{"id": "1"}]  # within the short lifetime
+    clock[0] += 0.2  # 2.1 s old
+    assert events._shared("k", fetch, events.READ_LONG) == [{"id": "1"}]  # a list takes it
+    assert events._shared("k", fetch) == [{"id": "2"}]  # the default does not
+    clock[0] += 14.0
+    assert events._shared("k", fetch, events.READ_LONG) == [{"id": "2"}]
+    clock[0] += 1.1
+    assert events._shared("k", fetch, events.READ_LONG) == [{"id": "3"}] and len(calls) == 3
+    events.forget_reads()
+
+
+def test_the_public_list_reads_long_and_an_events_own_reads_are_short(monkeypatch):
+    """public_events (a list) asks with READ_LONG; load, tickets and people as any other caller
+    uses them (a page, a checkout, a check-in) ask with the default."""
+    asked: list[tuple[str, float | None]] = []
+
+    def shared(key, fetch, seconds=None):
+        asked.append((key[:1], seconds))
+        return []
+
+    monkeypatch.setattr(events, "_shared", shared)
+    monkeypatch.setattr(events, "READ_LONG", 15.0)
+
+    class S:
+        settings = None
+
+    monkeypatch.setattr("belfry_onboarding.followers._relay", lambda svc: (object(), object()))
+    events.public_events(S())  # type: ignore[arg-type]
+    assert asked == [("c", 15.0)]
+    asked.clear()
+    assert events.load(S(), "abc123") is None  # type: ignore[arg-type]
+    events.hosts_of(S(), "ev-abc123")  # type: ignore[arg-type]
+    from types import SimpleNamespace
+
+    ev = SimpleNamespace(d="abc123", coord="31923:x:abc123", group="ev-abc123", hosts=set())
+    events.tickets(S(), ev)  # type: ignore[arg-type]
+    assert asked and all(seconds is None for _, seconds in asked)
