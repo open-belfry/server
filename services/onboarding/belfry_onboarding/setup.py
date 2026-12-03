@@ -1200,12 +1200,12 @@ text-transform:uppercase;color:var(--fg-faint)}
 .list details{border-top:1px solid var(--border)} .list details:first-child{border-top:0}
 .list summary{list-style:none;cursor:pointer;display:flex;gap:14px;align-items:center;padding:16px 18px}
 .list summary::-webkit-details-marker{display:none}
-.list .what{flex:1;min-width:0} .list .what strong{display:block} .list .what .meta{font-size:.9rem}
+.list .what{flex:1;min-width:0} .list .what strong{display:block} .list .what .meta{font-size:.9rem} .list .what .meta b{color:var(--fg);font-weight:600}
 .tick{width:24px;height:24px;border-radius:99px;flex:none;display:grid;place-items:center;box-sizing:border-box;
 border:2px solid var(--border-strong,var(--border));font-size:.8rem;font-weight:700}
 .tick.done{border:0;background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
 .list .act{font-size:.9rem;padding:7px 12px;border-radius:10px;border:1px solid var(--border-strong,var(--border));white-space:nowrap}
-.list details[open] .act{visibility:hidden}
+.list details[open] .act{visibility:hidden} .list a.act{text-decoration:none;color:inherit}
 .list form,.list .form{padding:0 18px 18px 56px} .list label{display:block;margin:10px 0 4px;font-weight:500;font-size:.92rem}
 .list input[type=text],.list input[type=password]{width:100%;box-sizing:border-box;font:inherit;padding:9px 11px;
 border-radius:10px;border:1px solid var(--border);background:var(--bg);color:inherit}
@@ -1250,6 +1250,21 @@ def look_row(open_: str, settings: Any = None) -> tuple[bool, str]:
         '<span class="act">How to change</span></summary>' + body + "</details>"
     )
     return True, row
+
+
+def domains_row(settings: Any) -> str:
+    """The belfry's domains (board console/domains-entry): its own, and what redirects to it;
+    Manage opens the Domains page (domainsconsole.py). Always there, so not one of the steps
+    the progress bar counts."""
+    from . import domainsconsole
+
+    return (
+        '<details id="domains"><summary><span class="tick done">✓</span>'
+        '<span class="what"><strong>Domains</strong><span class="meta">'
+        f"{domainsconsole.summary(settings)}</span></span>"
+        f'<a class="act" href="{domainsconsole.PATH}" style="visibility:visible">Manage</a>'
+        "</summary></details>"
+    )
 
 
 def provider_state(st: dict[str, Any], fields: list[tuple[str, str, bool, str]]) -> str:
@@ -1385,6 +1400,8 @@ def settings_form(
             )
         done_n += done
         rows += row
+        if pid == "homepage" and settings is not None:
+            rows += domains_row(settings)
     total = len(NEEDS)
     if members is not None:
         total += 1

@@ -118,8 +118,35 @@ here; a missing wildcard does not refuse it (the list shows it).
 
 Answers carry fixed words chosen by key, never the text that was sent.
 
-There is no console page yet; `domains.listing`, `add`, `remove` and `check_name` are what it
-will call.
+### The console page
+
+`belfry.<domain>/domains` (`domainsconsole.py`, tests `tests/test_domains_console.py`), for the
+belfry's admins, reached from Setup (row "Domains", after Homepage). Built to the boards
+`console/domains-*`. It calls the functions above; nothing is decided in the page.
+
+| Address | Shows |
+|---|---|
+| `/domains` | the list: the primary, the redirects, each with its state |
+| `/domains/add` | the form. "Redirects" only; "Also answers" is shown greyed (LATER) |
+| `/domains/<name>` | the primary's page (DNS, certificate, mail) or a working redirect's (what it does, DNS, certificate, added by) |
+| `/domains/<name>/check` | a redirect on its way: `notyet` (the records to set, Check again, Remove it), `checking` (asked, the server is applying it), `cert` (applied, `https://<name>/` does not answer yet), `ready` |
+| `/domains/<name>/remove` | asks first, and says what stops working |
+| `/domains/<name>/status` | JSON `{"state"}` for the check page's script |
+
+- A name whose DNS does not point here yet is **kept waiting** (`domains.ask`,
+  `domains-waiting.json` in the setup folder) so the page can show the records and check again.
+  It is in no setting and nothing answers for it; the API's `add` still refuses it (409 `dns`).
+- Forms work without script: POST, redirect, and a fixed message picked by key in the signed
+  flash cookie. Every POST needs the console session's csrf and the console's own origin.
+- No page shows text from its address: a name in a path is looked up in the belfry's list, and
+  one that is not there gets the list back with "That domain isn't on the list."
+- Script only adds: while a domain is `checking` or `cert` the check page asks `/status` every
+  5 s and reloads when the state changes (without script: a 10 s refresh); on `notyet` it sends
+  "Check again" by itself every 10 minutes **while the page is open** (there is no timer on the
+  server, and nobody is told when the page is closed); the Copy buttons.
+- The primary's mail rows say only what the belfry knows: "Receives mail" from the mail check
+  of the status page (not checked / yes / failing), "Can send mail" from the mail settings
+  (provider and sender; the belfry cannot tell whether the provider verified the domain).
 
 ### On the server
 

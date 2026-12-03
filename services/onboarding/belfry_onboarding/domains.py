@@ -36,7 +36,11 @@ API (belfry.<domain>/api/v1/…, NIP-98, the belfry's admins only):
 Other errors: 403 ``not_admin``, 400 ``invalid_json``, 422 ``invalid`` ``reason: body`` (not
 exactly one of add / remove / check).
 
-The functions (``listing``, ``add``, ``remove``, ``check``) are what a console page calls.
+The console page (domainsconsole.py, belfry.<domain>/domains) calls the same functions. It also
+keeps the names an admin asked for whose DNS does not point here yet (``ask``, ``waiting``:
+``domains-waiting.json`` in the setup folder), so the page can show the records to set and check
+again; such a name is in no setting and nothing answers for it. Who added a domain and when is
+kept in ``domains-added.json``.
 """
 
 from __future__ import annotations
@@ -163,12 +167,95 @@ def _queue(settings: Any, names: list[str], by: str) -> None:
         raise Refusal(
             409, "unsupported", "This belfry can't change its domains from here."
         ) from exc
+    _write(settings, WANTED_FILE, {"domains": names, "at": int(time.time())})
+
+
+def _write(settings: Any, name: str, data: Any) -> None:
     folder = _folder(settings)
-    if folder is not None:
-        tmp = folder / f".{WANTED_FILE}.{secrets.token_hex(4)}"
-        with contextlib.suppress(OSError):
-            tmp.write_text(json.dumps({"domains": names, "at": int(time.time())}))
-            os.replace(tmp, folder / WANTED_FILE)
+    if folder is None:
+        return
+    tmp = folder / f".{name}.{secrets.token_hex(4)}"
+    with contextlib.suppress(OSError):
+        tmp.write_text(json.dumps(data))
+        os.replace(tmp, folder / name)
+
+
+def _read(settings: Any, name: str) -> dict[str, Any]:
+    folder = _folder(settings)
+    if folder is None:
+        return {}
+    try:
+        data = json.loads((folder / name).read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+# ── names that wait for their DNS, and who added what ───────────────────────────────────────
+WAITING_FILE = "domains-waiting.json"
+ADDED_FILE = "domains-added.json"
+
+
+def waiting(settings: Any) -> dict[str, dict[str, Any]]:
+    """Names an admin asked for whose DNS did not point here at the last check: ``{name: {"at",
+    "by", "checked"}}``. Only names that are still acceptable next to the list."""
+    want = wanted(settings)
+    out: dict[str, dict[str, Any]] = {}
+    for name, rec in _read(settings, WAITING_FILE).items():
+        if not isinstance(rec, dict) or name in want:
+            continue
+        try:
+            domainrules.validate(name, primary(settings), [*want, *out])
+        except domainrules.Refused:
+            continue
+        out[name] = rec
+    return out
+
+
+def added(settings: Any, name: str) -> dict[str, Any]:
+    """``{"at", "by"}`` of a domain added from here; {} when not known."""
+    rec = _read(settings, ADDED_FILE).get(name)
+    return rec if isinstance(rec, dict) else {}
+
+
+def _note_added(settings: Any, name: str, by: str, at: int | None = None) -> None:
+    data = _read(settings, ADDED_FILE)
+    data[name] = {"at": int(at or time.time()), "by": by}
+    _write(settings, ADDED_FILE, data)
+
+
+def stop_waiting(settings: Any, name: str) -> bool:
+    data = _read(settings, WAITING_FILE)
+    if name not in data:
+        return False
+    del data[name]
+    _write(settings, WAITING_FILE, data)
+    return True
+
+
+def ask(settings: Any, name: str, role: str = "redirect", by: str = "") -> str:
+    """Add NAME, or keep it waiting when its DNS does not point here yet (or can't be read):
+    ``"queued"`` or ``"waiting"``. Any other refusal is raised, as ``add`` does. Blocking."""
+    try:
+        add(settings, name, role, by)
+    except Refusal as exc:
+        if exc.error not in ("dns", "dns_unknown"):
+            raise
+        name = domainrules.normal(name)
+        data = _read(settings, WAITING_FILE)
+        if name not in data and len(data) >= domainrules.MAX:
+            raise Refusal(409, "limit", "A belfry holds at most ten other domains.") from exc
+        rec = data.get(name) if isinstance(data.get(name), dict) else {}
+        now = int(time.time())
+        data[name] = {"at": rec.get("at") or now, "by": rec.get("by") or by, "checked": now}
+        if _folder(settings) is None:
+            raise Refusal(
+                409, "unsupported", "This belfry can't change its domains from here."
+            ) from exc
+        _write(settings, WAITING_FILE, data)
+        return "waiting"
+    stop_waiting(settings, domainrules.normal(name))
+    return "queued"
 
 
 class Refusal(Exception):
@@ -240,6 +327,7 @@ def add(settings: Any, name: str, role: str = "redirect", by: str = "") -> dict[
             records=dns.get("records") or [],
         )
     _queue(settings, [*want, name], by)
+    _note_added(settings, name, by)
     log.info("domains: %s queued as a redirect", name)
     return {"queued": True, **listing(settings)}
 
@@ -253,6 +341,9 @@ def remove(settings: Any, name: str, by: str = "") -> dict[str, Any]:
     if name not in want:
         raise Refusal(404, "not_found", "This domain is not on the list.")
     _queue(settings, [n for n in want if n != name], by)
+    data = _read(settings, ADDED_FILE)
+    if data.pop(name, None) is not None:
+        _write(settings, ADDED_FILE, data)
     log.info("domains: %s queued for removal", name)
     return {"queued": True, **listing(settings)}
 
