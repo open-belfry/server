@@ -787,6 +787,88 @@ mod tests {
         .is_none());
     }
 
+    /// The chat's bunker URL is the chat's: pasted into another app it signs nothing there. That
+    /// app gets a URL of its own (Sign in with …, an outside app), which a NIP-46 library reads.
+    #[test]
+    fn the_chats_bunker_url_does_not_work_in_another_app_which_gets_its_own() {
+        use crate::signer::ConnectionSpec;
+        use nostr::nips::nip46::NostrConnectUri;
+        let s = two_accounts("third-party");
+        // as a third-party app reads a pasted URL (rust-nostr's parser, not ours)
+        let read = |url: &str| match NostrConnectUri::parse(url).expect("a standard bunker URL") {
+            NostrConnectUri::Bunker {
+                remote_signer_public_key,
+                relays,
+                secret,
+            } => {
+                assert_eq!(
+                    relays[0].as_str_without_trailing_slash(),
+                    "wss://bunker.example.org"
+                );
+                (remote_signer_public_key.to_hex(), secret.expect("a secret"))
+            }
+            _ => panic!("not a bunker URL: {url}"),
+        };
+        let template = json!({"kind": 1, "content": "hello", "tags": []}).to_string();
+
+        // the chat's sign-in: no client key named, the chat binds it with its first connect
+        let (chat_conn, _) = s
+            .create_connection("odoo-partner-1", "Chat", "", &[], None, None)
+            .unwrap();
+        let (bunker, secret) = read(&chat_conn.bunker_url);
+        let chat = Keys::generate();
+        let r = ask(&s, &bunker, &chat, "connect", json!([bunker, secret]));
+        assert_eq!(r["result"], "ack");
+
+        // the user copies that URL into another app: refused, whatever it asks
+        let other = Keys::generate();
+        let r = ask(&s, &bunker, &other, "connect", json!([bunker, secret]));
+        assert!(
+            r["error"].as_str().unwrap().starts_with("unauthorized"),
+            "{r}"
+        );
+        for method in ["get_public_key", "sign_event"] {
+            let r = ask(&s, &bunker, &other, method, json!([template]));
+            assert!(
+                r["error"].as_str().unwrap().starts_with("unauthorized"),
+                "{method}: {r}"
+            );
+        }
+        // and the chat goes on signing
+        let r = ask(&s, &bunker, &chat, "sign_event", json!([template]));
+        assert_eq!(
+            Event::from_json(r["result"].as_str().unwrap())
+                .unwrap()
+                .pubkey
+                .to_hex(),
+            chat_conn.pubkey
+        );
+
+        // the other app's own sign-in: its own URL, the same member's key, outside limits
+        let (own, _) = s
+            .create_scoped(
+                "odoo-partner-1",
+                &ConnectionSpec {
+                    app: "Notes",
+                    label: "",
+                    derive: &[],
+                    keep: None,
+                    client_pubkey: None,
+                    scope: Some("outside"),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let (bunker2, secret2) = read(&own.bunker_url);
+        assert_ne!(bunker2, bunker);
+        let r = ask(&s, &bunker2, &other, "connect", json!([bunker2, secret2]));
+        assert_eq!(r["result"], "ack");
+        let r = ask(&s, &bunker2, &other, "sign_event", json!([template]));
+        let ev = Event::from_json(r["result"].as_str().unwrap()).unwrap();
+        ev.verify().unwrap();
+        assert_eq!(ev.pubkey.to_hex(), chat_conn.pubkey);
+    }
+
     #[test]
     fn nip04_requests_get_nip04_answers() {
         let dir = tempdir("bunker04");

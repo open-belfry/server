@@ -28,6 +28,8 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
+# NIP-46 URL parsing only in tests: read bunker URLs as a third-party app does
+nostr = { version = "0.45", default-features = false, features = ["std", "nip46"] }
 tokio = { version = "1", features = ["test-util"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
