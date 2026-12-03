@@ -82,6 +82,7 @@ make up            # generate secrets, start the core services (the first run bu
                    # patched signer, about 15 minutes)
 make bootstrap     # Keycast admin and policy, Authentik's blueprints, tokens
 make up-app        # build and start the onboarding service and the apps
+make smoke         # end-to-end test: a free pass ordered, confirmed, signed in, relay, door, revoked
 ```
 
 Details, ports and logins: `infra/README.md`. Running it on a server: `infra/DEPLOY.md`.

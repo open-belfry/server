@@ -151,7 +151,12 @@ the admin network and the backups.
 - A test purchase in Stripe test mode: the receipt arrives, the ticket shows in the chat, the door
   accepts it.
 
-There is no end-to-end script; check these by hand.
+`belfry smoke` runs the end-to-end test (`scripts/smoke.sh`, `README.md` "Checks") over HTTPS. Run
+it only after the first admin has claimed `/setup`: its test person makes the belfry one with
+people, and an unclaimed setup page then stays closed (`belfry smoke` refuses before that). There
+is no Mailpit on a server, so it makes the confirmation link and the bunker inside the onboarding
+container and skips the e-mail code sign-in: the mails themselves (receipt, code) are checked with
+the test purchase above.
 
 Day-to-day operation, scheduled jobs and incidents: `../docs/runbook.md`.
 

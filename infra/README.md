@@ -12,6 +12,7 @@ make up           # first run: writes infra/.env, infra/secrets/ and the keys, b
 make bootstrap    # the signer's admin and policy, Authentik's blueprints; writes the tokens
                   # into infra/secrets/
 make up-app       # builds and starts the onboarding service and the community apps
+make smoke        # end-to-end test (see "Checks")
 make logs         # follow the logs
 make down         # stop, keep the data
 ```
@@ -170,13 +171,15 @@ in `authentik/` or `keycast/policy.sql`.
 
 | Check | What it covers |
 | --- | --- |
+| `make smoke` (`scripts/smoke.sh`) | the path a participant takes, against the running stack: a free pass ordered through the checkout with a fresh key (NIP-98), the address confirmed from the mail, the e-mail code sign-in to a bunker on the member's key, NIP-42 and a note on the community relay (a stranger refused), a Blossom upload, the village tokens, the pass certificate's offer, the door check, replays (same request, same order, the confirmation again: one pass), then an admin's revocation (signer, relay whitelist, door). Mails come from Mailpit. On a server: `belfry smoke` (`DEPLOY.md`) |
 | `make test-onboarding` | unit tests of the onboarding service |
 | `npm test` in `services/vote`, `services/village` | unit tests of the polls and the village apps |
 | `scripts/*-check.mjs` | browser checks in headless Chromium (chat, calendar, wallet, vote, village, photos); each script's header says what it needs |
 | `scripts/silent-signin-check.sh`, `self-custody-check.sh`, `keycast-oidc-login.sh` | single sign-on, self-custody and the signer's sign-in, driven with curl |
 
-There is no end-to-end script: the one that drove the whole path (`smoke.sh`) exercised the Odoo
-register and went with it.
+The smoke test ran green on Belfry's own signer (`SIGNER=belfry`, what a new install gets; the
+commands in `../docs/own-signer.md` §7 start that stack), not yet on Keycast. It leaves a free
+product `smoke-free` (off sale) and a test person with a revoked pass in the register.
 
 ## Notes
 

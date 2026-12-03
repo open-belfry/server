@@ -1,7 +1,7 @@
 # Belfry local stack. See infra/README.md.
 COMPOSE := docker compose -f infra/docker-compose.yml
 
-.PHONY: up up-app build-keycast bootstrap down logs test-onboarding secrets
+.PHONY: up up-app build-keycast bootstrap smoke down logs test-onboarding secrets
 
 infra/.env:
 	infra/scripts/gen-secrets.sh
@@ -21,6 +21,9 @@ build-keycast: ## build belfry-keycast:local from infra/keycast/build/Dockerfile
 
 bootstrap: ## Keycast admin and policy, Authentik's blueprints; writes tokens into infra/secrets/
 	infra/scripts/bootstrap.sh
+
+smoke: ## order a free pass, confirm, sign in, relay, door, replays, revoke (needs up-app and bootstrap)
+	infra/scripts/smoke.sh
 
 down: ## stop the stack, keep volumes
 	$(COMPOSE) --profile app --profile osv-apps down

@@ -6,6 +6,8 @@
 #                                    environment to infra/.env and infra/secrets/, then `belfry apply`
 #   belfry apply                     start or update the stack: up, bootstrap, apps, onboarding restart
 #   belfry add-steward EMAIL [NAME]  let someone use the steward pages (and give them a pass)
+#   belfry smoke                     the end-to-end test over HTTPS (leaves a test person with a
+#                                    revoked pass; only once the first admin has claimed /setup)
 #   belfry update [REF]              fetch REF (default: the checked-out branch), rebuild, apply
 #   belfry inbox CHANNEL [on|off]    a channel's shared inbox ("E-mails from anyone"): its state,
 #                                    or turn it on/off (signed by the groups key, no client needed)
@@ -766,6 +768,17 @@ cmd_update_request() {
   write_version
 }
 
+cmd_smoke() {
+  local d; d=$(env_get BELFRY_DOMAIN)
+  # the test person makes this a belfry with people: an unclaimed /setup would close for good
+  [[ "$(compose --profile app exec -T onboarding python -c 'from belfry_onboarding import setup
+from belfry_onboarding.app import build_services
+from belfry_onboarding.settings import Settings
+print(setup.open_for_anyone(build_services(Settings())))')" == False ]] \
+    || die "the setup page is still open for anyone: claim it first (https://belfry.$d/setup)"
+  ONB_URL="https://pass.$d" MAP="" infra/scripts/smoke.sh
+}
+
 cmd_homepage() {
   case "${1:-status}" in
     publish)
@@ -1227,6 +1240,7 @@ case "${1:-help}" in
   apply) cmd_apply ;;
   add-steward) shift; [[ -n "${1:-}" ]] || die "usage: belfry add-steward EMAIL [NAME]"
     compose --profile app exec -T onboarding python -m belfry_onboarding add-steward "$@" ;;
+  smoke) cmd_smoke ;;
   update) shift; cmd_update "$@" ;;
   version) cmd_version ;;
   update-request) cmd_update_request ;;
