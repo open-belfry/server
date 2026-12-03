@@ -295,10 +295,25 @@ def state(svc: Services) -> dict[str, dict[str, Any]]:
     return apps
 
 
+def home_uri(svc: Services, uri: str) -> str:
+    """URI with the belfry's domain when it is the chat of an older name of the belfry
+    (``https://chat.<old>/…``, docs/domains.md: the chat keeps being served there, and it is the
+    same app); any other address unchanged."""
+    from . import domains
+
+    domain = (getattr(svc.settings, "nip05_domain", "") or "").lower()
+    for old in domains.also(svc.settings) if domain else []:
+        head = f"https://chat.{old}"
+        if uri == head or uri.startswith(head + "/"):
+            return f"https://chat.{domain}" + uri[len(head) :]
+    return uri
+
+
 def own_title(svc: Services, uri: str) -> str:
     """The name of an app this belfry serves itself ("Chat" for the chat it ships), else ""."""
     from .appshome import app_url, installed
 
+    uri = home_uri(svc, uri)
     for a in installed(getattr(svc.settings, "apps_dir", "") or ""):
         if uri == app_url(svc.settings, a["name"]):
             return str(a.get("title") or "")
@@ -352,7 +367,7 @@ def session_label(svc: Services, uri: str, client_id: str = "") -> str:
     from . import device
 
     names = chat_names(svc)
-    if uri != app_url(svc.settings, "chat") and (label in names or device.split(label)[0] in names):
+    if home_uri(svc, uri) != app_url(svc.settings, "chat") and (label in names or device.split(label)[0] in names):
         return address(uri)
     return label
 
@@ -398,6 +413,7 @@ def own_app(svc: Services, uri: str) -> bool:
         if appsignin.suite_name(svc, uri):
             return True
 
+    uri = home_uri(svc, uri)  # the chat under an older name of the belfry is the chat
     u = urllib.parse.urlsplit(uri)
     if u.scheme != "https" or u.query or u.fragment:
         return False

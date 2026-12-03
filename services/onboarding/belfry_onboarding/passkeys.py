@@ -69,7 +69,12 @@ def own(svc: Services) -> bool:
 
 
 def rp_id(svc: Services) -> str:
-    return svc.settings.nip05_domain
+    """The belfry's domain; for a request that came in through an older name of the belfry
+    (docs/domains.md: chat.<old> keeps being served), that name: a passkey belongs to the name
+    it was made under, and keeps working there."""
+    from . import domains
+
+    return domains.ARRIVED.get() or svc.settings.nip05_domain
 
 
 def origins(svc: Services) -> list[str]:

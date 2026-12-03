@@ -203,7 +203,7 @@ fails does not hold the others back; no block mixes names of two domains):
 |---|---|---|
 | `O` | → `https://P{uri}` | `/.well-known/*` (nostr.json, belfry.json) |
 | `www.O` | → `https://P{uri}` | |
-| `chat.O` | → `https://chat.P{uri}` | `/.well-known/*` (the phone apps' link files: installed apps hold `chat.O` links) |
+| `chat.O` | **none redirect** | everything: the chat keeps being served on `chat.O` (below) |
 | `belfry.O` | → `https://belfry.P{uri}` | `/api/*`, `/o/*` (mail pictures), `/hooks/*` (Stripe), `/skills/*`, `/skill.md`, `/agents.md`, `/invite/<token>.md`, `/.well-known/*` |
 | `pass.O` | → `https://pass.P{uri}` | the same, and `/status/*`, `/vct/*` |
 | `apps.O` | → `https://apps.P{uri}` | `/api/oauth/*`, `/api/auth/oidc/logout`, `/api/nostr` (apps that sign in or sign over HTTP) |
@@ -226,6 +226,20 @@ is only ever handed on as `x.P`: nothing loops. Closed paths stay closed: no adm
 internal path is among the machine paths (the second hop comes from the loopback, which the
 admin network allows).
 
+**`chat.O` keeps serving the chat** (lead, 2026-12-03): a browser's session and its device key
+for encrypted conversations live in that origin; a redirect would leave them behind for good.
+The whole host is passed on to `chat.P`'s site: the page, `/assets`, the service worker,
+`/g/`, `/join/`, `/login/`, `/events/`, `/u/` (their redirects are relative: they stay on
+`chat.O`), `/theme/*`, the phone apps' link files. The chat there takes its hosts from its own
+host (`belfry.O`, `relay.O`, …: all passed on) and may take the primary's from belfry.json, so
+the shim widens the answer's Content-Security-Policy: `connect-src 'self'` becomes
+`connect-src 'self' https://*.O wss://*.O https://O`, followed by everything the primary's
+policy had. A `Location` naming `https://chat.P/` would be rewritten to `chat.O` (none is sent
+today). On the service's side the chat of an older name is the chat (`apps.home_uri`: approved
+as the belfry's own, its sessions are chat sessions and devices), and a passkey belongs to the
+name it was made under (`passkeys.rp_id`: the older name for a request that came in through
+it). People on `chat.O` are not moved by themselves: links and mails lead to `chat.P`.
+
 `X-Forwarded-Host` is used for one thing: picking among the belfry's own configured names
 (`domains.arrived`). A header naming anything else is as if it were not there.
 
@@ -242,7 +256,7 @@ admin network allows).
 | Forwarding guards | `mailforward._domains` | O is "this belfry" for the loop guards |
 | Files | `blossom.authorize`, `website._blossom_hosts` | an authorisation naming `blossom.O` is accepted; old addresses are still "own" |
 | Stored addresses | `sales._own_url`, `ticketsales`, `webthreads._own_page`, `apps.chat_names` | a checkout or page address kept from before, and sessions named `chat.O · …`, are still the belfry's |
-| CORS | `discovery.allowed_origin` | `https://chat.O`: a tab opened before the move keeps working until it is reloaded |
+| CORS | `discovery.allowed_origin` | `https://chat.O` (the chat served there) |
 | belfry.json | `discovery` | `domains.also`; `"moved": {"from": "O", "to": "P"}` only in the answer asked through O |
 | Notifications | `push.for_device`, register table `push_domains` | a device is told `domain` and `url` under the name it registered at (stamped at start for devices from before; the oldest older name once the belfry has moved) |
 | Who still uses it | `domains.note_use`, register table `domain_seen` | one row per signing key and older name, the last day it made an accepted signed call through it; written at most once a day per key; counted over 30 days |
@@ -305,14 +319,14 @@ back (`--yes` skips). Then it writes the settings, records the move
 
 - Phones: stay signed in. The apps keep calling OLD's hosts; notifications keep naming OLD.
   Links to `chat.NEW` open in the browser until an app release claims that host.
-- Browsers: `chat.OLD` redirects to `chat.NEW`, another origin: no session, and the browser's
-  own device key for encrypted conversations stays behind on `chat.OLD`, which no page serves
-  any more. People sign in again (the e-mail code) and get their earlier encrypted messages
-  from another device ("Share"); someone whose only device was that browser cannot.
-- Passkeys were made for OLD (`passkeys.rp_id`): they do not work on NEW. How many there are,
+- Browsers: `chat.OLD` keeps working as it is, signed in, with its device key. Links,
+  invitations and mails lead to `chat.NEW`, another origin: someone who opens one signs in there
+  (the e-mail code) and that browser is a new device there. The console and the website of OLD
+  redirect.
+- Passkeys were made for OLD (`passkeys.rp_id`): they keep working on `chat.OLD` and do not
+  work on NEW. How many there are,
   before a move (in the onboarding container):
   `python -c "from belfry_onboarding.settings import Settings; from belfry_onboarding.app import build_services; print(len(build_services(Settings()).odoo.search_read('belfry.passkey', [], ['partner_id'])))"`
-- A tab open during the move keeps working until it is reloaded (CORS), then lands on NEW.
 
 ### Not handled, not verified
 

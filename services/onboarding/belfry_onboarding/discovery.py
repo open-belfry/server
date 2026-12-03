@@ -297,8 +297,7 @@ def allowed_origin(settings: Any, origin: str | None, svc: Services | None = Non
 
         allowed.append(f"https://{domain}")
         allowed += [f"https://{name}.{domain}" for name in OWN_HOST]  # chat.<domain>
-        # the chat of an older name: its pages redirect now, but a tab opened before the move
-        # keeps calling until it is reloaded (docs/domains.md)
+        # the chat of an older name of the belfry keeps being served there (docs/domains.md)
         allowed += [f"https://{name}.{old}" for old in _also(settings) for name in OWN_HOST]
     if "*" in allowed:
         return "*"
@@ -389,7 +388,7 @@ def chat_session(svc: Any, r: dict[str, Any], names: set[str] | None = None) -> 
     # "" for a session made without an origin (the guests' and the buyers' chat sessions, and
     # every session of a signer that keeps none); else the chat's own address, or the phone
     # apps' (apps.origin_of)
-    origin = str(r.get("redirect_origin") or "").rstrip("/")
+    origin = apps.home_uri(svc, str(r.get("redirect_origin") or "").rstrip("/"))
     return origin in ("", app_url(svc.settings, "chat").rstrip("/"), *apps.NATIVE_APPS)
 
 

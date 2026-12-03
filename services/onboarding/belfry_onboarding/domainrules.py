@@ -25,7 +25,9 @@ permanent redirect for good.
 
 A domain that **also answers** (ALSO_DOMAINS: an older name of the same belfry, docs/domains.md
 "The primary switch") keeps every host an app, a relay client, an agent or a mail program knows:
-its pages redirect like a redirect domain's, and its machine paths and hosts are passed back into
+its pages redirect like a redirect domain's (but the chat, which keeps being served on
+chat.<old>: a browser's session and device key cannot move), and its machine paths and hosts are
+passed back into
 the proxy for the primary's own host (``reverse_proxy`` to the proxy itself, ``Host`` = the
 primary's), so no routing exists twice. The service behind sees ``Host: x.<primary>`` and
 ``X-Forwarded-Host: x.<also>``.
@@ -52,9 +54,9 @@ ALSO_HOSTS: dict[str, tuple[str, ...]] = {
     # NIP-05 (nostr.json), belfry.json, the mail bridge's names
     "": ("/.well-known/*",),
     "www": (),
-    # the phone apps' links (apple-app-site-association, assetlinks.json): installed apps hold
-    # chat.<old> links
-    "chat": ("/.well-known/*",),
+    # the chat itself keeps being served there (CHAT below): a browser's session and its
+    # device key for encrypted conversations live in that origin and cannot be moved
+    "chat": ("*",),
     # the API (old phone apps, agents), mail pictures (/o/), Stripe's and other hooks, the skills
     # and the agents' instructions
     "belfry": (
@@ -326,6 +328,30 @@ ALSO_SNIPPET = (
 )
 
 
+def _chat_site(name: str, primary: str) -> str:
+    """chat.<older name>: the chat is served there as it is on the primary, the whole host
+    passed on. Two things of the answer are the primary's and are made this host's: the
+    Content-Security-Policy's connections (the chat on this origin talks to this name's hosts,
+    and to the primary's when it reads them from belfry.json: both are allowed, nothing of the
+    original is taken away), and a Location that names the primary's chat (none does today)."""
+    p = primary.replace(".", "\\.")
+    return (
+        f"chat.{name} {{\n\ttls {{$CADDY_TLS_ARG}}\n\theader -Server\n"
+        "\treverse_proxy https://127.0.0.1:{$CADDY_HTTPS_PORT:443} {\n"
+        f"\t\theader_up Host chat.{primary}\n"
+        "\t\theader_down Content-Security-Policy \"connect-src 'self'\" "
+        f"\"connect-src 'self' https://*.{name} wss://*.{name} https://{name}\"\n"
+        f"\t\theader_down Location ^https://chat\\.{p}/ https://chat.{name}/\n"
+        "\t\ttransport http {\n"
+        f"\t\t\ttls_server_name chat.{primary}\n"
+        "\t\t\ttls_insecure_skip_verify\n"
+        "\t\t\tversions 1.1\n"
+        "\t\t}\n"
+        "\t}\n"
+        "}\n"
+    )
+
+
 def _also_site(host: str, target: str, paths: tuple[str, ...], regexp: str = "") -> str:
     head = f"{host} {{\n\ttls {{$CADDY_TLS_ARG}}\n\theader -Server\n"
     if paths == ("*",):
@@ -383,6 +409,9 @@ def caddy(
             # www is the website's other name on the primary too: straight to it
             target = primary if p in ("", "www") else f"{p}.{primary}"
             paths = ("*",) if p == PUSH_HOST else ALSO_HOSTS[p]
+            if p == "chat":
+                out.append(_chat_site(d, primary))
+                continue
             out.append(_also_site(host, target, paths, ALSO_REGEXP.get(p, "")))
     return "".join(out)
 

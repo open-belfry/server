@@ -5,6 +5,7 @@ them, what the service accepts under an old name, and the host command that make
 # ruff: noqa: F811, E501
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import shutil
@@ -48,6 +49,7 @@ from .test_mail import ANA, ANA_PUB, BELFRY_PUB, dsn_of, m, outgoing_wrap  # noq
 from .test_roles import pk
 
 ROOT = Path(__file__).parents[3]
+_tick = itertools.count(1)
 RULES = Path(domainrules.__file__)
 
 
@@ -241,12 +243,15 @@ www.old.test {
 chat.old.test {
 	tls {$CADDY_TLS_ARG}
 	header -Server
-	@machine path /.well-known/*
-	handle @machine {
-		import belfry_also chat.new.test
-	}
-	handle {
-		redir https://chat.new.test{uri} 302
+	reverse_proxy https://127.0.0.1:{$CADDY_HTTPS_PORT:443} {
+		header_up Host chat.new.test
+		header_down Content-Security-Policy "connect-src 'self'" "connect-src 'self' https://*.old.test wss://*.old.test https://old.test"
+		header_down Location ^https://chat\.new\.test/ https://chat.old.test/
+		transport http {
+			tls_server_name chat.new.test
+			tls_insecure_skip_verify
+			versions 1.1
+		}
 	}
 }
 belfry.old.test {
@@ -362,7 +367,14 @@ def test_the_shim_never_asks_for_an_older_name_again_and_keeps_closed_paths_clos
     text = domainrules.caddy("new.test", [], ["old.test", "older.test"], push=True)
     # every hand-over names a host of the primary: a request for x.<old> never comes back as
     # x.<old> (no loop), and no site block holds names of two domains (one certificate each)
-    targets = [ln.split()[-1] for ln in text.splitlines() if "import belfry_also" in ln]
+    targets = [
+        ln.split()[-1]
+        for ln in text.splitlines()
+        if "import belfry_also" in ln or "header_up Host" in ln and "args" not in ln
+    ]
+    assert "chat.new.test" in targets
+    # the chat of an older name is served there: nothing of chat.<old> redirects
+    assert "redir https://chat.new.test" not in text
     assert targets and all(domainrules.under(t, "new.test") for t in targets)
     sites = [
         ln[:-2] for ln in text.splitlines() if ln.endswith(" {") and not ln.startswith(("\t", "("))
@@ -389,7 +401,7 @@ def moved(api_town):
 
 
 def _signed(c, key, url, host, forwarded=None, method="GET"):
-    at = int(time.time()) - 50 + int(time.time_ns() % 40)
+    at = int(time.time()) - 50 + next(_tick) % 50  # each a second apart: never a replay
     headers = {"Host": host, "Authorization": nip98(key, url, method, b"", created_at=at)}
     if forwarded:
         headers["X-Forwarded-Host"] = forwarded
@@ -1094,7 +1106,8 @@ def test_the_move_and_the_way_back(box):
         "Moving this belfry from old.test to new.test.",
         "name@new.test",
         "26 hosts",
-        "Browsers sign in again",
+        "chat.old.test keeps working as it is; people there are not moved by themselves",
+        "keep working on chat.old.test",
         "sent from belfry@new.test (was belfry@old.test)",
         "new.test MX 10 new.test.",
         "Passkeys were made for old.test",
@@ -1277,3 +1290,53 @@ def test_a_phone_is_told_about_the_belfry_under_the_name_it_knows(moved):
         reg.push_domain(old_phone["token"], pk(ada)) == ""
         and reg.push_domain(new_phone["token"], pk(ada)) == "old.test"
     )
+
+
+# ── the chat of an older name keeps being served there ──────────────────────────────────────
+def test_the_chat_under_an_older_name_is_the_chat(m, monkeypatch):
+    from belfry_onboarding import apps, appshome, passkeys
+
+    m.settings.also_domains = "old.test"
+    assert apps.home_uri(m, "https://chat.old.test/") == "https://chat.belfry.test/"
+    assert apps.home_uri(m, "https://chat.old.test") == "https://chat.belfry.test"
+    for other in (
+        "https://chat.old.test.evil.test/",
+        "https://old.test/chat/",
+        "https://chat.elsewhere.test/",
+        "http://chat.old.test/",
+        "",
+    ):
+        assert apps.home_uri(m, other) == other
+    monkeypatch.setattr(
+        appshome, "installed", lambda d: [{"name": "chat", "title": "Chat", "about": ""}]
+    )
+    monkeypatch.setattr(apps, "state", lambda svc: {})
+    # approved by being installed, named "Chat", and its sessions are chat sessions (devices)
+    assert apps.own_app(m, "https://chat.belfry.test/") and apps.own_app(
+        m, "https://chat.old.test/"
+    )
+    assert not apps.own_app(m, "https://chat.elsewhere.test/")
+    assert apps.session_label(m, "https://chat.old.test/") == "Chat"
+    row = {
+        "application_name": "Chat · Safari on iPhone",
+        "redirect_origin": "https://chat.old.test",
+    }
+    assert discovery.chat_session(m, row)
+    assert not discovery.chat_session(m, {**row, "redirect_origin": "https://chat.elsewhere.test"})
+    m.settings.also_domains = ""
+    assert not apps.own_app(m, "https://chat.old.test/")
+    assert not discovery.chat_session(m, row)
+    # a passkey belongs to the name it was made under
+    m.settings.also_domains = "old.test"
+    assert passkeys.rp_id(m) == "belfry.test"
+    assert passkeys.origins(m)[0] == "https://chat.belfry.test"
+    token = domains.ARRIVED.set("old.test")
+    try:
+        assert passkeys.rp_id(m) == "old.test"
+        assert passkeys.origins(m) == [
+            "https://chat.old.test",
+            "https://belfry.old.test",
+            "https://pass.old.test",
+        ]
+    finally:
+        domains.ARRIVED.reset(token)

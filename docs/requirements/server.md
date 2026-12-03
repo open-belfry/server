@@ -122,9 +122,12 @@ Prefix `SRV`. The belfry server (`open-belfry/server`, branch `main`; until 2026
 - **SRV-61** [server] A belfry moves to a new domain with one command on the server
   (`belfry domains primary NAME`), and back with the same command. The new name is the primary
   and "should just work"; the old one is "still there for existing users": apps, agents, relays,
-  files, NIP-05 and mail keep working on it, its pages redirect ("It would also be acceptable to
-  have a redirect from chat.belfry.sh to chat.openbelfry.org"). (owner, 2026-12-03) →
+  files, NIP-05 and mail keep working on it, its pages redirect. (owner, 2026-12-03) →
   docs/domains.md "The primary switch"
+- **SRV-66** [server] The chat of the old name keeps being served there and never redirects:
+  a browser's session and its device key for encrypted conversations live in that origin, and
+  losing them cannot be undone. People there are not moved by themselves. (The owner had found
+  a redirect acceptable; lead's decision, 2026-12-03)
 - **SRV-62** [server] After a move: `name@<old>` signs in, receives mail and verifies (NIP-05)
   as before; new and changed profiles say `name@<new>`; existing profiles are changed only by a
   command an operator runs (`nip05-move`), never by themselves. A member's mail written from

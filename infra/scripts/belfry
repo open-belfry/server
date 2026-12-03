@@ -1437,17 +1437,18 @@ domains_primary() {
   say "What changes:"
   say "  - $new is the domain in links, in members' addresses (name@$new) and in new sign-ins."
   say "  - Every service gets its host under $new ($hosts_new hosts: belfry domains hosts $new). The proxy asks for one certificate for each at its next start."
-  say "  - Browsers sign in again: the chat and the console open on chat.$new and belfry.$new, where no browser has a session yet. Pages of $old redirect there."
+  say "  - Links, invitations and mails lead to chat.$new and belfry.$new, where no browser has a session yet: people who open them sign in there (the e-mail code). The website and the console of $old redirect to $new."
   if [[ "$new_from" != "$mail_from" ]]; then
     say "  - The belfry's own mails are sent from $new_from (was $mail_from). The mail provider must have $new verified as a sending domain BEFORE this, or sign-in codes will not arrive."
   else
     say "  - The belfry's own mails keep their sender, ${mail_from:-not set} (it is not an address at $old)."
   fi
   say "  - Mail for name@$new needs an MX record: $new MX 10 $new."
-  say "  - Passkeys were made for $old: they do not work on $new. People who signed in with one use the e-mail code and add a passkey again."
+  say "  - Passkeys were made for $old: they keep working on chat.$old and do not work on $new, where people use the e-mail code and add one again."
   say "  - Wallet passes (EUDI) issued under $old name it as their issuer: they are not accepted at $new's door check."
   say ""
   say "What does not change:"
+  say "  - chat.$old keeps working as it is; people there are not moved by themselves. Their browser stays signed in and keeps its key for encrypted conversations."
   say "  - $old keeps answering for what apps, agents and other servers call: the API, the relays, the signer's relay, files, the phone apps' links, NIP-05 (name@$old still verifies), mail to name@$old."
   say "  - Phone apps stay signed in: they keep talking to $old."
   say "  - Nobody's key, membership, messages or files."
@@ -1510,6 +1511,7 @@ PY
   say "  https://chat.$new/                        the chat (sign in with the e-mail code)"
   say "  https://belfry.$new/domains               the console's Domains page"
   say "  https://$old/                             redirects to https://$new/"
+  say "  https://chat.$old/                        the chat, still served there (no redirect), signed in as before"
   say "  https://$old/.well-known/belfry.json      the same document, with \"moved\""
   say "  https://belfry.$old/api/v1/charter        answers (the API under the old name)"
   say "  https://$old/.well-known/nostr.json?name=<a username>   still answers"

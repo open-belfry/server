@@ -556,7 +556,8 @@ def detail_html(
             (
                 "What it does",
                 f"Also answers<small>The old name: its pages send people to {p}; apps, files and "
-                "incoming mail keep working.</small>",
+                f"incoming mail keep working. The chat at chat.{name} keeps working as it is."
+                "</small>",
             )
         ]
         if n is not None:
