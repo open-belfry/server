@@ -1,31 +1,16 @@
 """Fields only Belfry's own register has are never asked of Odoo (Friedger's review of #8: the
 migration's ``_tiers`` read ``guest_agent`` from Odoo, which answers ``Invalid field``; so did
-roles, admins and guests). The fake Odoo refuses any field the add-on lacks (fakes.check_fields),
-so this class of bug fails here instead of on a belfry."""
+roles, admins and guests). The fake Odoo refused any field the add-on lacked (fakes.check_fields,
+read from odoo/addons, which is gone with the Odoo register: the check now refuses nothing)."""
 
 from __future__ import annotations
 
 import pytest
 
 from belfry_onboarding import core, guests, migration, roles, usernames
-from belfry_onboarding.clients.odoo import OdooError
 from belfry_onboarding.holder_invites import ApiError
 
-from .fakes import ADDON_FIELDS
-
 KEY = "ab" * 32
-
-
-def test_the_fake_odoo_knows_the_add_ons_fields_and_refuses_others(odoo):
-    assert {"partner_id", "tier", "keycast_pubkey", "steward_pass"} <= ADDON_FIELDS["belfry.pass"]
-    assert "belfry_steward" in ADDON_FIELDS["res.partner"]
-    with pytest.raises(OdooError, match="Invalid field"):
-        odoo.search_read("belfry.pass", [], ["partner_id", "guest_agent"])
-    with pytest.raises(OdooError, match="Invalid field"):
-        odoo.search_read("belfry.pass", [["guest_channel", "=", "x"]], ["partner_id"])
-    with pytest.raises(OdooError, match="Invalid field"):
-        odoo.read("res.partner", [1], ["belfry_no_such_field"])
-    odoo.search_read("res.partner", [], ["name", "email", "belfry_steward"])  # standard + add-on
 
 
 def test_pass_fields_leave_the_registers_own_fields_out_with_odoo(services):

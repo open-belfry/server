@@ -1,9 +1,9 @@
-# Sourced by the host scripts (bootstrap, smoke, gen-issuer-pki): exports every secret in
-# infra/secrets/ as its variable (file odoo_api_key -> ODOO_API_KEY), unless the variable is set
+# Sourced by the host scripts (bootstrap, gen-issuer-pki): exports every secret in
+# infra/secrets/ as its variable (file hook_token -> HOOK_TOKEN), unless the variable is set
 # already. Containers get the same files as Compose secrets. infra/README.md, "Secrets".
 # set_secret NAME VALUE writes one (bootstrap's tokens).
 _secrets_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/secrets"
-if [[ ! -f "$_secrets_dir/postgres_password" ]] || grep -qE '^(POSTGRES_PASSWORD|ODOO_API_KEY|HOOK_TOKEN)=' "$_secrets_dir/../.env" 2>/dev/null; then
+if [[ ! -f "$_secrets_dir/postgres_password" ]] || grep -qE '^(POSTGRES_PASSWORD|HOOK_TOKEN)=' "$_secrets_dir/../.env" 2>/dev/null; then
   echo "infra/secrets/ is missing or infra/.env still holds secrets: run infra/scripts/gen-secrets.sh" >&2
   return 1 2>/dev/null || exit 1
 fi

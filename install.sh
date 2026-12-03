@@ -25,15 +25,13 @@
 #   BELFRY_NAME="Example Commons"             # community name
 #   BELFRY_RESEND_API_KEY=re_…                # mail (or BELFRY_SMTP_HOST/_PORT/_USER/_PASSWORD)
 #   BELFRY_MAIL_FROM=belfry@example.org       # a sender your mail provider has verified
-#   BELFRY_STRIPE_PUBLISHABLE_KEY=pk_test_…   # optional, paid passes
-#   BELFRY_STRIPE_SECRET_KEY=sk_test_…
-#   BELFRY_MOLLIE_API_KEY=test_…              # optional
-#   BELFRY_ACCOUNTING_ODOO_URL=https://…      # optional: book paid passes in another Odoo
+#   BELFRY_ACCOUNTING_ODOO_URL=https://…      # optional: book paid passes in the organisation's Odoo
 #   BELFRY_ACCOUNTING_ODOO_DB=…  BELFRY_ACCOUNTING_ODOO_API_KEY=…  BELFRY_ACCOUNTING_ODOO_ISSUER=…
 #   BELFRY_CUSTODY_RECIPIENTS="age1… age1…"   # optional: stewards' age/YubiKey recipients
 #   EOF
 #   curl -fsSL https://belfry.sh/install.sh | bash -s -- --config /root/belfry.env --yes
 #
+# Online payments (Stripe, Mollie) are set afterwards in the console: Plugins › Stripe / Mollie.
 # Later changes: `belfry config FILE` (same names), `belfry status`, `belfry help`.
 # Docs: https://belfry.sh/docs/install/ · source: https://github.com/open-belfry/server
 #
@@ -46,7 +44,7 @@ main() {
   local REF=${BELFRY_REF:-main}
   local DIR=${BELFRY_DIR:-/opt/belfry}
   local LOG=/var/log/belfry-install.log
-  local ASSUME_YES=0 DRY_RUN=0 FORCE=0 HOST_ONLY=0 RUN_SMOKE=0 NGINX=${BELFRY_NGINX:-0} CUSTODY_ON_DISK=${BELFRY_CUSTODY_ON_DISK:-0}
+  local ASSUME_YES=0 DRY_RUN=0 FORCE=0 HOST_ONLY=0 NGINX=${BELFRY_NGINX:-0} CUSTODY_ON_DISK=${BELFRY_CUSTODY_ON_DISK:-0}
   local CONFIG=''
 
   local bold='' dim='' green='' yellow='' red='' reset=''
@@ -75,8 +73,6 @@ Usage: install.sh [options]          (as root; curl … | sudo bash -s -- [optio
   --yes                    no questions: fail if something required is missing
   --dry-run                check the server and DNS, print the plan, change nothing
   --force                  continue despite failed checks (small server, DNS not ready)
-  --odoo                   keep who is who in Odoo (the add-on: billing, volunteer shifts, CRM);
-                           without it the belfry keeps its own register and runs no Odoo
   --keycast                the old signer: Keycast holds the members' keys, with Authentik and
                            Redis. Without it a new belfry runs Belfry's own signer and none
                            of the three (docs/own-signer.md). An existing belfry keeps what
@@ -85,13 +81,13 @@ Usage: install.sh [options]          (as root; curl … | sudo bash -s -- [optio
   --nginx                  put nginx on 80/443 in front of Belfry's proxy, for a server that
                            also hosts other sites (default: Belfry's proxy, Caddy, on 80/443)
   --host-only              prepare the server (packages, ufw, nginx, user, code) without the stack
-  --smoke                  run the end-to-end test at the end
   --ref REF                branch or tag of open-belfry/server (default main)
   --dir DIR                where Belfry lives (default /opt/belfry)
 
 Every option also works as a variable: BELFRY_DOMAIN, BELFRY_EMAIL, BELFRY_NAME, …
 Secrets only from --config, the environment or a hidden prompt: BELFRY_RESEND_API_KEY,
-BELFRY_SMTP_PASSWORD, BELFRY_STRIPE_SECRET_KEY, BELFRY_MOLLIE_API_KEY, BELFRY_ACCOUNTING_ODOO_API_KEY.
+BELFRY_SMTP_PASSWORD, BELFRY_ACCOUNTING_ODOO_API_KEY.
+Online payments (Stripe, Mollie): in the console afterwards, Plugins › Stripe / Mollie.
 EOF
   }
 
@@ -130,9 +126,7 @@ EOF
       --dry-run) DRY_RUN=1 ;;
       --force) FORCE=1 ;;
       --host-only) HOST_ONLY=1 ;;
-      --smoke) RUN_SMOKE=1 ;;
       --nginx) NGINX=1 ;;
-      --odoo) export BELFRY_REGISTER=odoo ;;
       --own-signer) export BELFRY_SIGNER=belfry ;;
       --keycast) export BELFRY_SIGNER=keycast ;;
       -h|--help) usage; exit 0 ;;
@@ -243,13 +237,9 @@ EOF
       ask_secret BELFRY_RESEND_API_KEY "Resend API key:"
     fi
     ask BELFRY_MAIL_FROM "Send mail as:" "belfry@$BELFRY_DOMAIN"
-    if [[ -z "${BELFRY_STRIPE_SECRET_KEY:-}" && $TTY -eq 1 ]]; then
-      printf '%sPaid passes need Stripe (or Mollie: BELFRY_MOLLIE_API_KEY). Add them later with belfry config.%s\n' "$dim" "$reset"
-      ask_secret BELFRY_STRIPE_SECRET_KEY "Stripe secret key (sk_… or rk_…):"
-      [[ -n "${BELFRY_STRIPE_SECRET_KEY:-}" ]] && ask BELFRY_STRIPE_PUBLISHABLE_KEY "Stripe publishable key (pk_…):"
-    fi
+    [[ $TTY -eq 1 ]] && printf '%sPaid passes: Stripe or Mollie, set in the console afterwards (Plugins › Stripe / Mollie).%s\n' "$dim" "$reset"
     if [[ -z "${BELFRY_ACCOUNTING_ODOO_URL:-}" && $TTY -eq 1 ]]; then
-      printf '%sBelfry brings its own Odoo. An Odoo elsewhere (for example the ticket seller) can also get each paid pass booked.%s\n' "$dim" "$reset"
+      printf '%sThe organisation that sells the passes can get each paid one booked in its own Odoo (Odoo Online works).%s\n' "$dim" "$reset"
       ask BELFRY_ACCOUNTING_ODOO_URL "That Odoo's URL (Enter to skip):"
       if [[ -n "${BELFRY_ACCOUNTING_ODOO_URL:-}" ]]; then
         ask BELFRY_ACCOUNTING_ODOO_DB "Its database name:"
@@ -294,8 +284,8 @@ EOF
   community      $BELFRY_NAME
   first admin    created in the browser with the setup link (printed at the end)
   mail           $( if [[ -n "${BELFRY_RESEND_API_KEY:-}" ]]; then echo "Resend, from ${BELFRY_MAIL_FROM:-}"; elif [[ -n "${BELFRY_SMTP_HOST:-}" ]]; then echo "SMTP $BELFRY_SMTP_HOST, from ${BELFRY_MAIL_FROM:-}"; else echo "none yet: added on the setup page"; fi )
-  payments       $( [[ -n "${BELFRY_STRIPE_SECRET_KEY:-}" ]] && printf 'Stripe (%s) ' "$( [[ "$BELFRY_STRIPE_SECRET_KEY" == *_live_* ]] && echo live || echo test )"; [[ -n "${BELFRY_MOLLIE_API_KEY:-}" ]] && printf 'Mollie '; [[ -z "${BELFRY_STRIPE_SECRET_KEY:-}${BELFRY_MOLLIE_API_KEY:-}" ]] && printf 'none: stewards mark payments by hand' ; echo )
-  accounting     ${BELFRY_ACCOUNTING_ODOO_URL:-$( [[ "${BELFRY_REGISTER:-}" == odoo ]] && echo "the bundled Odoo only" || echo "none" )}
+  payments       set in the console afterwards (Plugins › Stripe / Mollie); until then stewards mark payments by hand
+  accounting     ${BELFRY_ACCOUNTING_ODOO_URL:-none}
   custody seed   $custody_desc
   code           $REPO_URL @ $REF → $DIR
   server         Docker, ufw (SSH, 80, 443, 25 for mail), user belfry$( [[ $NGINX -eq 1 ]] && echo ", nginx on 80/443 → Belfry's proxy" )$( [[ $mem_mb -lt 12000 && $swap_mb -eq 0 && $disk_gb -ge 12 ]] && echo ", 4 GB swap" )
@@ -420,13 +410,10 @@ EOF
   # Village's apps (OSV_APPS=0, written by `belfry apply`); the community's own colours, fonts
   # and logo: a theme folder, `belfry theme set DIR` (skills/belfry-theme).
   if [[ $fresh -eq 1 ]]; then export BELFRY_THEME=${BELFRY_THEME:-belfry}; fi
-  # New belfries keep their own register (people, passes, invites) and run no Odoo; --odoo
-  # keeps Odoo as the add-on (BELFRY_REGISTER=odoo).
-  if [[ $fresh -eq 1 ]]; then export BELFRY_REGISTER=${BELFRY_REGISTER:-belfry}; fi
   # New belfries run Belfry's own signer: no Keycast, no Authentik, no Redis (Xavier, 2026-11-23);
   # --keycast keeps the old one. An existing belfry is never switched here (its migration does).
   if [[ $fresh -eq 1 ]]; then export BELFRY_SIGNER=${BELFRY_SIGNER:-belfry}; fi
-  # The admin pages answer this server's own addresses (bootstrap and smoke run here) and Docker's;
+  # The admin pages answer this server's own addresses (bootstrap runs here) and Docker's;
   # add the ZeroTier subnet later (DEPLOY.md, "Admin network").
   local admin_nets="127.0.0.1/8 172.16.0.0/12 $ip4/32${ip6:+ $ip6/128}"
   local zt; zt=$(sed -nE 's/^ADMIN_NETS="?([^"]*)"?/\1/p' infra/.env | tail -n1)
@@ -488,10 +475,6 @@ EOF
   runuser -u belfry -- "$DIR/infra/scripts/belfry" apply
   "$DIR/infra/scripts/belfry" setup-units >/dev/null || warn "the setup page's watcher is not installed; run: belfry setup-units"
   SETUP_LINK="https://belfry.$BELFRY_DOMAIN/setup"
-  if [[ $RUN_SMOKE -eq 1 ]]; then
-    step "Smoke test"
-    runuser -u belfry -- "$DIR/infra/scripts/belfry" smoke || warn "the smoke test failed: see above and $LOG"
-  fi
 
   step "Your belfry is up"
   if [[ -n "${SETUP_LINK:-}" ]]; then
@@ -506,7 +489,8 @@ EOF
   https://pass.$BELFRY_DOMAIN/steward     steward pages (admin network only: infra/DEPLOY.md)
 
   belfry status       what runs and what is configured
-  belfry config FILE  add mail, Stripe, Mollie or accounting later (BELFRY_* lines)
+  belfry config FILE  add mail or accounting later (BELFRY_* lines)
+  online payments     the console, Plugins › Stripe / Mollie
   belfry help         everything else
 
   Still to do by hand (infra/DEPLOY.md): the admin network (ZeroTier), backups, and moving the

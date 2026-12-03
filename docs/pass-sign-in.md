@@ -73,7 +73,6 @@ mapping copies `sub` and `npub` into user attributes and never touches name or e
 
 ## Checks
 
-The smoke test signs a participant in this way with the test wallet (`infra/scripts/smoke.sh`,
-step 10). Background on the design choice: `docs/research/authentik-openid4vp.md` (written before
+Background on the design choice: `docs/research/authentik-openid4vp.md` (written before
 the bridge was built; it proposed patching the SUNET verifier, which turned out not to verify
 presentations on its OIDC path, see `docs/research/sunet-verifier-spike.md`).

@@ -6,7 +6,8 @@
 #   infra/scripts/put-secret.sh belfry@<host> smtp_password            # prompts, input hidden
 #   pass show mail/belfry | infra/scripts/put-secret.sh belfry@<host> smtp_password
 #
-# Secrets read this way: smtp_password (bootstrap.sh, Odoo's outgoing mail server).
+# Secrets read this way: smtp_password (the mail provider), accounting_odoo_api_key (the
+# organisation's own Odoo), stripe_webhook_secret (when not set in the console).
 # Optional third argument: the repo checkout on the server (default: belfry).
 set -euo pipefail
 TARGET=${1:?ssh target, e.g. belfry@188.245.110.191}

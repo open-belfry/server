@@ -11,7 +11,7 @@ runs it with a series of patches. Background on the choice and its API:
 
 - **Accounts are created by Belfry, never by participants.** When a pass is activated, the
   onboarding service creates the account through Keycast's preload API, keyed by
-  `vine_id = odoo-partner-<Odoo partner id>`. The key is derived from the custody seed (below).
+  `vine_id = odoo-partner-<person id in the register>` (the name is historical). The key is derived from the custody seed (below).
 - **Signing in goes through Authentik.** "Sign in with Open Source Village" runs OpenID Connect
   against Authentik. Authentik's `keycast` scope carries the claim `keycast_vine_id`; on the first
   sign-in Keycast links the Authentik user to the account with that `vine_id`, later sign-ins use
@@ -38,7 +38,7 @@ With `KEYCAST_CUSTODY_SEED_FILE` set (Compose: `/run/belfry/custody-seed`), a pa
 HKDF-SHA256(salt "belfry/custody/v1", IKM = seed, info "belfry/nostr/v1/<vine_id>/<version>")
 ```
 
-with the version from Odoo (`res.partner.belfry_key_version`). The seed file is read on every use:
+with the version from the register (the person's `belfry_key_version`). The seed file is read on every use:
 a steward can unlock it without restarting Keycast, and while it is missing, account creation
 answers 503 instead of creating a key that could not be recovered. Keys are still stored
 encrypted for signing; the seed is needed only to create or recreate them. After losing Keycast's
@@ -152,10 +152,9 @@ requests for its keys would be dropped for 30 s.
 
 ## Checks
 
-The smoke test signs a participant in through Authentik (`scripts/keycast-oidc-login.sh`), signs
-events of every allowed kind and is refused one outside the policy, checks NIP-46, single sign-on
-and logout (`scripts/silent-signin-check.sh`), key recovery from the seed and self-custody
-(`scripts/self-custody-check.sh`).
+`scripts/keycast-oidc-login.sh` signs a participant in through Authentik,
+`scripts/silent-signin-check.sh` checks single sign-on and logout, `scripts/self-custody-check.sh`
+key recovery from the seed and self-custody.
 
 Left over from Divine and unused by Belfry: the `vine_id` name, the `--color-divine-*` CSS
 variable names, minor accounts and the ATProto settings (inactive without their settings).

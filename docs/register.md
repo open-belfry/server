@@ -1,9 +1,9 @@
-# The belfry's own register (Odoo as an add-on)
+# The belfry's own register
 
-Decided 2026-11-08: Odoo becomes optional. A belfry keeps who is who in its **own register**
-(`REGISTER=belfry`, `services/onboarding/belfry_onboarding/register.py`): one SQLite file in the
-`register-data` volume, owned by the onboarding service. With `REGISTER=odoo` (the add-on) Odoo
-stays the register, as Open Source Village runs today.
+A belfry keeps who is who in its **own register** (`services/onboarding/belfry_onboarding/register.py`):
+one SQLite file in the `register-data` volume, owned by the onboarding service. It is the only
+register. (Decided 2026-11-08 to make Odoo optional; the Odoo register, `REGISTER=odoo` with the
+add-on `belfry_pass`, was removed on 2026-12-03 once no belfry ran it.)
 
 ## What the register keeps
 
@@ -13,14 +13,13 @@ applications, e-mail codes, reports, feedback and followers. It speaks the same 
 (`OdooApi`), so the rest of the service is unchanged. Ids never get reused: the bunker derives every
 key from `odoo-partner-<id>` (the name is historical), so a moved belfry keeps every key.
 
-What it does not do: invoices, payments, tiers and prices, volunteer shifts. Those need the
-Odoo add-on; the admin pages show them empty.
+What it does not keep: invoices, payments, tiers and prices, volunteer shifts.
 
 Selling passes is separate from the register's RPC: products, prices and codes, orders with
 invoices in the community's own Odoo (Odoo Online works), Stripe or bank transfer
 (`docs/sales.md`; `sales.py`, `sales.sqlite` and `sales-secrets.json` next to `register.sqlite`).
 
-## Membership without Odoo
+## Membership
 
 A membership is free and has no invoice (`tier` `member`, no end date: 2099-12-31, no tokens).
 
@@ -50,18 +49,19 @@ A membership is free and has no invoice (`tier` `member`, no end date: 2099-12-3
 
 ## Running it
 
-- New installs: `install.sh` sets `BELFRY_REGISTER=belfry` (no Odoo); `--odoo` keeps Odoo.
-- `belfry` adds `infra/docker-compose.noodoo.yml` when `REGISTER=belfry`: Odoo only starts with
-  `--profile odoo`, nothing waits for it, and `bootstrap.sh` skips its Odoo steps.
+- Nothing to choose: the Compose stack sets `REGISTER=belfry` for the onboarding service.
 - Back up the `register-data` volume (`sqlite3 register.sqlite ".backup …"`); it also holds
   `events.sqlite`, `sales.sqlite` and `sales-secrets.json` (the sales secrets: back it up
   encrypted, as `backup.sh` does).
 
 ## Moving a belfry off Odoo
 
+For a belfry that still has its people in Odoo. Run it on a version from before 2026-12-03 (the
+last one with the Odoo container), then update.
+
 1. With Odoo still running: `belfry compose exec onboarding python -m belfry_onboarding register-import`
    (copies people, passes, invites, applications, reports, feedback, followers with their ids;
    no billing links, no files).
 2. Check the counts against Odoo.
-3. `BELFRY_REGISTER=belfry belfry config`, then `belfry apply`. Odoo stops; its volume stays, so
-   switching back (`BELFRY_REGISTER=odoo`) works until it is deleted.
+3. `BELFRY_REGISTER=belfry belfry config`, then `belfry apply` (or update: newer versions run no
+   Odoo). Odoo stops; its volume (`odoo-data`) and its database in Postgres stay until deleted.

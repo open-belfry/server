@@ -74,16 +74,16 @@ project() { compose config --format json | jq -r .name; }
 
 # What a backup holds. Volumes: state that is not derived from the register (the relay whitelist config,
 # the NIP-46 relay and Redis are). The SQLite and LMDB volumes are paused while they are copied.
-# register-data is the belfry's own register (REGISTER=belfry, one SQLite file: people, passes,
+# register-data is the belfry's own register (one SQLite file: people, passes,
 # invites, followers); infra/data holds the theme, the installed apps, the setup page's state and
 # the changelog. signer-data is Belfry's own signer (SIGNER=belfry, one SQLite file): every
 # account, username and session, and the sealed keys that the custody seed cannot give back (keys
 # from before the seed, imported from Keycast). With it the backup needs infra/secrets/
 # signer_master_key (in FILES through infra/secrets): the sealed keys open with nothing else.
 # A volume that does not exist on this belfry is skipped.
-VOLUMES=(odoo-data register-data signer-data mint-data vote-data blossom-data community-relay-data authentik-media git-data)
+VOLUMES=(register-data signer-data mint-data vote-data blossom-data community-relay-data authentik-media git-data)
 PAUSE=(mint vote blossom relay git onboarding signer)
-FILES=(infra/.env infra/data infra/keycast/master.key infra/issuer/keys infra/odoo/odoo.conf
+FILES=(infra/.env infra/data infra/keycast/master.key infra/issuer/keys
   infra/issuer/config/issuer2-profiles.conf infra/issuer/config/issuer-service.conf
   infra/issuer/config/authentication-service.conf infra/verifier/config/verifier-service.conf
   infra/secrets infra/certs)
@@ -331,7 +331,7 @@ cmd_restore() {
     | grep -E '^(psql:.*)?ERROR' | grep -v -e 'role "postgres" already exists' -e 'current user cannot be dropped' || true)
   [[ -z "$errs" ]] || { echo "$errs" | head -20 >&2; die "the database restore reported errors"; }
   say "databases restored"
-  say "next: build the images, start the stack, unlock the custody seed (DEPLOY.md), run the smoke test"
+  say "next: build the images, start the stack, unlock the custody seed (DEPLOY.md), run bootstrap and check it"
 }
 
 cmd_drill() {
@@ -371,9 +371,9 @@ cmd_drill() {
   diff=$(jq -n --argjson a "$(jq .databases "$dir/manifest.json")" --argjson b "$now" \
     '[$a | to_entries[] | .key as $db | .value | to_entries[] | select($b[$db][.key] != .value)
       | "\($db).\(.key): \(.value) at backup, \($b[$db][.key] // "missing") restored"]')
-  local key_tables='^(odoo\.public\.(belfry_pass|res_partner|account_move)|keycast\.public\.(users|personal_keys|oidc_identities)|authentik\.public\.authentik_core_user):'
+  local key_tables='^(keycast\.public\.(users|personal_keys|oidc_identities)|authentik\.public\.authentik_core_user):'
   say "databases: $(jq -n --argjson b "$now" '[$b[]|length]|add') tables in $(jq -n --argjson b "$now" '$b|keys|join(", ")')"
-  for k in odoo.public.belfry_pass odoo.public.res_partner keycast.public.users keycast.public.personal_keys authentik.public.authentik_core_user; do
+  for k in keycast.public.users keycast.public.personal_keys authentik.public.authentik_core_user; do
     say "  ${k#*.public.}: $(jq -n --argjson b "$now" --arg db "${k%%.*}" --arg t "public.${k##*.public.}" '$b[$db][$t] // "missing"')"
   done
   if [[ "$(jq length <<<"$diff")" != 0 ]]; then

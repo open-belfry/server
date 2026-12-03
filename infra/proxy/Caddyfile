@@ -6,9 +6,9 @@
 # with Caddy's own CA.
 #
 # Hardening (2026-10-24):
-# - Admin pages (Odoo's back office, Authentik's admin and password login, the steward pages,
-#   Keycast's admin pages) answer only connections from ADMIN_NETS: the ZeroTier network's subnet
-#   plus the VM itself (Docker's address ranges, for bootstrap and the smoke test). Admins map the
+# - Admin pages (Authentik's admin and password login, the steward pages, Keycast's admin
+#   pages) answer only connections from ADMIN_NETS: the ZeroTier network's subnet
+#   plus the VM itself (Docker's address ranges, for bootstrap). Admins map the
 #   public hostnames to the VM's ZeroTier address in their hosts file (infra/DEPLOY.md). The
 #   check uses the connection's address (remote_ip), never X-Forwarded-For.
 # - Per-IP rate limits (module caddy-ratelimit, image infra/proxy/Dockerfile) on the pages anyone
@@ -22,7 +22,7 @@
 #   by Caddy's templates) and the plain message for other clients. Errors a service answers
 #   itself pass through.
 # - A Content-Security-Policy per browser app (scripts and connections only to Belfry's own
-#   hosts). Odoo and Authentik bring their own inline code and get none.
+#   hosts). Authentik brings its own inline code and gets none.
 {
 	email {$ACME_EMAIL}
 	order rate_limit before basic_auth
@@ -634,7 +634,7 @@ git.{$BELFRY_DOMAIN} {
 }
 
 # Participant-facing pages of the onboarding service: claim page, door, pass bridge, status
-# list, type metadata, Stripe webhook. Odoo's hooks and the admin endpoints are internal.
+# list, type metadata, Stripe webhook. The hooks and the admin endpoints are internal.
 pass.{$BELFRY_DOMAIN} {
 	import security
 	import onboarding_site pass

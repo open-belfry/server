@@ -45,8 +45,6 @@ Python `hmac.new(hmac.new(b"keycast/derive/v1", sk, "sha256").digest(), b"cashu-
 commit, `git format-patch 002a0a3..HEAD -o patches/`. Check: `npm ci && BELFRY_MINT_URL=…
 npx quasar build -m pwa` (the build runs ESLint with errors on).
 
-Checks: smoke step 6o (the wallet client signs in silently; `derive_secret` gives it a stable seed
-secret and a separate nutzap secret, refuses other purposes, and refuses the chat client), step 8c
-(the token bundle a wallet redeems); in a browser, `infra/scripts/wallet-check.mjs`, and for an own
+Checks, in a browser: `infra/scripts/wallet-check.mjs`, and for an own
 key `infra/scripts/wallet-own-signer-check.mjs` (a stand-in NIP-07 extension signing in the
-onboarding container; `SMOKE_KEEP_PASS=1 SAVE_OWN_KEY=<file> make smoke` gives it a participant).
+onboarding container; it needs a participant with a key of their own).

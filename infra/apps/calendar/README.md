@@ -95,8 +95,7 @@ Prettier on changed files: the build runs the app's lint and typecheck.
 
 ## Check it
 
-`make smoke` step 6k checks the page and the bundle (title, community relay, no upstream
-relays). The full browser check drives headless Chromium through the bunker sign-in, creates a
+The browser check drives headless Chromium through the bunker sign-in, creates a
 calendar and an event and reads them back from a fresh browser profile:
 
     node infra/scripts/calendar-check.mjs http://localhost:3200/ <file with a bunker URL> /tmp/cal

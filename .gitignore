@@ -1,7 +1,6 @@
 # secrets and local state
 infra/.env
 infra/.env.bak.*
-infra/.bootstrap-odoo.log
 infra/data/
 infra/keycast/master.key
 infra/issuer/keys/
@@ -9,9 +8,11 @@ infra/issuer/config/issuer2-profiles.conf
 infra/issuer/config/issuer-service.conf
 infra/issuer/config/authentication-service.conf
 infra/verifier/config/verifier-service.conf
-infra/odoo/odoo.conf
 infra/certs/
 infra/secrets/
+# left on installs from before the Odoo register was removed
+infra/odoo/
+infra/.bootstrap-odoo.log
 *.key
 *.pem
 
@@ -26,10 +27,6 @@ dist/
 build/
 # ...but not the Keycast image build context (Dockerfile + Belfry patch series)
 !infra/keycast/build/
-
-# odoo
-*.pot~
-odoo/filestore/
 
 # editors
 .idea/

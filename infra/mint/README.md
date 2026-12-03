@@ -13,5 +13,4 @@ payment backend is cdk's fake wallet, the unit is `osv`, and nothing is ever pai
 | Secret | `infra/secrets/mint_seed` (64 hex characters, `gen-secrets.sh`): the keyset keys derive from it. Back it up with the `mint-data` volume; a lost seed makes every token unredeemable. |
 
 Checks: onboarding `tests/test_tokens.py` (NUT-00 test vectors, v4 token round trip, minting against
-a fake mint that signs like a real one), smoke step 8c (350 tokens on the smoke test's week pass,
-mail link, redeem like a wallet, the bundle reads as spent, minting closed on a public deployment).
+a fake mint that signs like a real one).

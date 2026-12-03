@@ -1,6 +1,6 @@
 # Community relay (rnostr)
 
-The relay the community apps talk to. Participants only: reading and writing need a NIP-42 AUTH as a pubkey on the whitelist, and the whitelist is derived from Odoo (`belfry.pass` in state `active`), never edited by hand. The Keycast NIP-46 relay (`keycast-relay`) is a different service and stays open.
+The relay the community apps talk to. Participants only: reading and writing need a NIP-42 AUTH as a pubkey on the whitelist, and the whitelist is derived from the register (passes in state `active`), never edited by hand. The Keycast NIP-46 relay (`keycast-relay`) is a different service and stays open.
 
 | | |
 | --- | --- |
@@ -31,7 +31,6 @@ docker compose -f infra/docker-compose.yml logs relay | grep -i reload
 docker compose -f infra/docker-compose.yml exec relay rnostr export /rnostr/data/events -f '{"authors":["<hex>"]}'
 ```
 
-`infra/scripts/smoke.sh` checks that the pubkey of the freshly activated pass is in the rendered config and that the participant's kind-0 profile was stored.
 
 ## Belfry's own image: private kinds (`build/`)
 

@@ -5,16 +5,15 @@
 | Document | What it covers |
 | --- | --- |
 | `../README.md` | what Belfry is, what a participant does, the parts |
-| `../infra/README.md` | the Compose stack: services, ports, scripts, bootstrap, the smoke test |
+| `../infra/README.md` | the Compose stack: services, ports, scripts, bootstrap |
 | `../infra/DEPLOY.md` | running it on a server: hostnames, proxy, admin network, custody seed, backups |
 | `pass-sign-in.md` | signing in with the village pass from an EUDI wallet (the OpenID4VP to OIDC bridge) |
 | `../infra/issuer/README.md` | the pass as an SD-JWT VC: issuer, verifier, keys, status list, door check |
 | `../infra/keycast/README.md` | the signer and Belfry's patches to it |
 | `../services/onboarding/README.md` | the onboarding service: activation, revocation, its endpoints |
-| `../odoo/addons/belfry_pass/README.md` | the Odoo module: products, pricing, invites, webhooks |
 | `../infra/relay/README.md`, `../infra/blossom/README.md`, `../infra/mint/README.md` | community relay, file server, token mint |
 | `../infra/groups-relay/README.md`, `../infra/git/README.md` | the groups relay (channels, NIP-29) and the git server |
-| `register.md` | the belfry's own register (`REGISTER=belfry`, the installer's default) and Odoo as an add-on |
+| `register.md` | the belfry's own register, and moving an old belfry off Odoo |
 | `setup.md` | a new belfry's first run: open setup (first come, first served), the homepage placeholder, `belfry setup-reset` |
 | `agents.md` | agents asking to join (`belfry.<domain>/agents.md`, `/api/v1/agent-requests`) and what an approved agent can do |
 | `checkin.md` | events: the event screen, tickets and their QR codes, checking people in, roles in a channel / group / event (`/api/v1/group-roles`) |
