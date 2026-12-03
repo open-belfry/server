@@ -102,8 +102,9 @@ Prefix `SRV`. The belfry server (`open-belfry/server`, branch `main`; until 2026
   2026-12-03) → docs/domains.md
 - **SRV-56** [server] Roles: **primary**; **redirects** (every page goes to the primary, nothing
   else works there); **still answers** (an older name of the same belfry: pages redirect, apps,
-  relays, signer, files and incoming mail keep working). Only "redirects" is built; "still
-  answers" and switching the primary are LATER. (owner, 2026-12-03)
+  relays, signer, files and incoming mail keep working; "Also answers" in the console). All
+  three are built; an older name is given its role on the server, not in the console.
+  (owner, 2026-12-03)
 - **SRV-57** [server] A domain that redirects answers on four hosts only: the domain and `www.`
   go to the primary, `chat.` to the primary's chat, `belfry.` to the primary's console, path and
   query kept, with a TEMPORARY redirect (302): a role may change and browsers keep a permanent
@@ -112,11 +113,30 @@ Prefix `SRV`. The belfry server (`open-belfry/server`, branch `main`; until 2026
   address and every address it has is one of the primary's. Otherwise the answer names the
   records to set. At most ten; never a name under the primary. (lead, 2026-12-03)
 - **SRV-59** [server] An old name of a belfry never stops answering by itself: a belfry's primary
-  is not switched before the old name can "still answer". LATER, not built. (owner, 2026-12-03)
+  is not switched before the old name can "still answer". The switch itself puts the old name
+  among the names that also answer. (owner, 2026-12-03)
 - **SRV-60** [server] Mail to `name@<another domain of the belfry>` is mail to `name@<domain>`:
   the same members, channels and aliases. A domain receives once its MX points at the belfry.
   Answers leave from the primary's address. (owner, 2026-12-03: "Make sure that I'm reachable at
   xavier@openbelfry.org and that there is an email hello@openbelfry.org")
+- **SRV-61** [server] A belfry moves to a new domain with one command on the server
+  (`belfry domains primary NAME`), and back with the same command. The new name is the primary
+  and "should just work"; the old one is "still there for existing users": apps, agents, relays,
+  files, NIP-05 and mail keep working on it, its pages redirect ("It would also be acceptable to
+  have a redirect from chat.belfry.sh to chat.openbelfry.org"). (owner, 2026-12-03) →
+  docs/domains.md "The primary switch"
+- **SRV-62** [server] After a move: `name@<old>` signs in, receives mail and verifies (NIP-05)
+  as before; new and changed profiles say `name@<new>`; existing profiles are changed only by a
+  command an operator runs (`nip05-move`), never by themselves. A member's mail written from
+  `name@<old>` leaves as `name@<new>`. (lead, 2026-12-03)
+- **SRV-63** [server] A phone app is told about its belfry under the name it signed in at:
+  notifications to a device that knows the belfry by an older name carry that name. The push
+  gateway keeps the address it is known by when its own belfry moves. (lead, 2026-12-03)
+- **SRV-64** [server] The console says how many sessions still use an older name: signing keys
+  seen on signed calls that came in through it in the last 30 days. (board console/domains-after)
+- **SRV-65** [server] An outside app is never given a signature for one of the belfry's own
+  hosts, on any of its domains: primary, older names, and the ones that redirect. (lead,
+  2026-12-03)
 
 ## The signer and sessions
 
