@@ -94,6 +94,7 @@ from . import (
     salesconsole,
     salespay,
     salesstripe,
+    seedcheck,
     sessionnames,
     sessions,
     setup,
@@ -327,6 +328,7 @@ def create_app(services: Services | None = None) -> FastAPI:
             remoteapps.running(app),  # the remote signer of members' other Nostr apps
             devices.running(app),  # device lists, kind 8570 (docs/encrypted.md §3)
             dbcheck.running(app),  # the SQLite files checked every hour (dbcheck.py)
+            seedcheck.running(app),  # can the signer make new accounts (seedcheck.py)
         ):
             yield
 

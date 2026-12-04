@@ -1468,9 +1468,16 @@ domains_primary() {
     [[ "$typed" == "$new" ]] || die "not moved (the name typed was not $new)"
   fi
   # every setting that carries the domain, as install.sh writes them
+  # prod-env.sh also writes settings that have nothing to do with the domain, as for a first
+  # install: those keep the value this belfry has. CUSTODY_SEED_DIR above all: written as
+  # /run/belfry it points the signer away from a seed kept on this disk, and nobody can join
+  # (2026-12-03).
+  local seed_dir ttl
+  seed_dir=$(env_get CUSTODY_SEED_DIR); ttl=$(env_get STATUS_LIST_TTL)
   MAIL_FROM="$new_from" ODOO_HOST_PREFIX="$(env_get ODOO_HOST_PREFIX)" infra/scripts/prod-env.sh "$new" "$acme" >/dev/null \
     || die "the settings could not be written for $new (infra/scripts/prod-env.sh)"
-  local -a pairs=(ALSO_DOMAINS "$new_also" REDIRECT_DOMAINS "$new_red")
+  local -a pairs=(ALSO_DOMAINS "$new_also" REDIRECT_DOMAINS "$new_red" CUSTODY_SEED_DIR "$seed_dir")
+  [[ -z "$ttl" ]] || pairs+=(STATUS_LIST_TTL "$ttl")
   # the gateway of the phone apps is known everywhere by the address it had: it keeps it
   if push_gateway && [[ -z "$(env_get PUSH_PUBLIC_URL)" ]]; then pairs+=(PUSH_PUBLIC_URL "https://push.$old"); fi
   env_set "${pairs[@]}"

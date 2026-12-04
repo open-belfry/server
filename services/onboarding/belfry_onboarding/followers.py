@@ -822,6 +822,9 @@ def membership_round(svc: Services) -> None:
         _round_from = now
     if now - _round_from < 60:
         return
+    from .membership import work
+
+    work(svc)  # admins' decisions whose work failed before (membership.decide)
     watch(svc)
     settle(svc)
 

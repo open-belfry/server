@@ -50,6 +50,15 @@ def _no_dmarc_dns(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _decisions_are_waited_for(monkeypatch):
+    """An admin's decision on a request answers before its work is done (membership.decide);
+    tests wait for the work, so what follows sees its result."""
+    from belfry_onboarding import membership
+
+    monkeypatch.setattr(membership, "DECIDE_WAIT", 30.0)
+
+
+@pytest.fixture(autouse=True)
 def _no_shared_reads(monkeypatch):
     """events.py shares a relay answer between requests for a moment; tests change the fake
     relay behind its back, so they read it fresh every time (test_events covers the sharing)."""

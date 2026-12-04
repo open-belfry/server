@@ -183,3 +183,15 @@ invite pages, print views) and the canvas, unless the line says otherwise.
   form's main button does, once the field is valid: on Log in, Enter after a valid e-mail sends
   the code. "'enter' after entering a valid email should just 'send the code'." (owner,
   2026-11-30, web Log in)
+- **UI-71** [apps] [server] Everything a person does shows at once and works offline. The app
+  writes the action down on the device first, shows its result, and sends it from the outbox
+  when it can; nothing a person taps waits on the network. That holds for actions the belfry
+  carries out too (accepting or declining a request, roles, invitations, settings): the app
+  shows the decision as made and queues the call, and the server answers such a call as soon
+  as it has written the decision down, doing the work behind the answer and trying again by
+  itself. Only when the action finally cannot be carried out does it come back, marked, with
+  "Try again". "It should be instant like everything else in the app. Remember that
+  everything is event based and start with local offline record of events with an outbox /
+  queue of events that still need to sync. So everything should be super responsive and work
+  offline and sync when back online." (owner, 2026-12-04, after Accept on a join request
+  failed and was slow on iPhone)

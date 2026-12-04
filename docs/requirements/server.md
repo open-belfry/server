@@ -151,3 +151,12 @@ Prefix `SRV`. The belfry server (`open-belfry/server`, branch `main`; until 2026
   connection). (lead, 2026-11-23, after the blinking join screen)
 - **SRV-53** [server] Device lists (kind 8570) are written by the belfry at every session bind and
   revoke; they are never pruned. → encryption.md
+- **SRV-67** [server] An admin's answer to a join request (accept or decline) is written down
+  and answered at once; the account, the membership and the mails follow behind it and are
+  tried again on failure (five tries), after which the request is back with the admins marked
+  `failed`. The person asking stays "pending" until it is really done. → UI-71,
+  docs/membership.md (lead, 2026-12-04)
+- **SRV-68** [server] The belfry says when nobody can join: a signer that cannot read the
+  custody seed is a "New members" row on the status page and one e-mail to the admins
+  (seedcheck.py). A domain move never changes where the seed is kept. (lead, 2026-12-04:
+  openbelfry.org could not take new members for a day and a half after its move)

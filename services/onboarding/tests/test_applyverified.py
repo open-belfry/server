@@ -587,3 +587,81 @@ def test_a_login_names_the_session_by_its_browser_or_the_phone_it_names(belfry, 
         ("Chat · Chrome on Mac", pk(tab)),
         ("Belfry for iPhone · Lina's iPhone", pk(phone)),
     ]
+
+
+def test_a_decision_answers_at_once_and_its_work_is_tried_again(belfry, monkeypatch):
+    """2026-12-04: the signer could make no account (its seed was locked) and Accept answered
+    503 after a wait. The decision is written down and answered; the work runs behind it."""
+    from belfry_onboarding import core, membership
+
+    rsvc, _k, ada, rule, _groups = belfry
+    nora = PrivateKey()
+    real = core.activate_free_pass
+    state = {"down": True, "calls": 0}
+
+    def activate(svc, pass_id):
+        state["calls"] += 1
+        if state["down"]:
+            raise RuntimeError("seed_locked")
+        return real(svc, pass_id)
+
+    monkeypatch.setattr(core, "activate_free_pass", activate)
+    with TestClient(create_app(rsvc)) as c:
+        assert apply(c, nora, rule, name="Nora New").json() == {"state": "pending"}
+        [row] = apps_of(rsvc)
+        aid = row["id"]
+        r = call(c, ada, "/applications", {"decide": aid, "approve": True})
+        assert r.status_code == 200, r.text
+        got = r.json()["application"]
+        assert got["state"] == "accepted" and got["working"] is True and "failed" not in got
+        # out of the waiting list; the person still waits; the same answer twice is the same
+        assert call(c, ada, "/applications", {"list": True}).json()["applications"] == []
+        assert call(c, nora, "/apply/status", {}).json()["state"] == "pending"
+        r = call(c, ada, "/applications", {"decide": aid, "approve": True})
+        assert r.status_code == 200 and r.json()["application"]["working"] is True
+        r = call(c, ada, "/applications", {"decide": aid, "approve": False})
+        assert r.status_code == 409 and r.json()["error"] == "decided"
+        r = call(c, ada, "/applications", {"vouch": aid})
+        assert r.status_code == 409
+        # the round does not try before its time, then tries; after the last try it is back
+        calls = state["calls"]
+        assert membership.work(rsvc) == [] and state["calls"] == calls
+        for _ in range(membership.DECIDE_TRIES):
+            membership.work(rsvc, only=aid)
+        [back] = call(c, ada, "/applications", {"list": True}).json()["applications"]
+        assert back["state"] == "new" and back["failed"] is True and "working" not in back
+        calls = state["calls"]
+        assert membership.work(rsvc, only=aid) == [] and state["calls"] == calls
+        # answered again once the signer is back: a member, one welcome mail
+        state["down"] = False
+        mailer.SENT.clear()
+        r = call(c, ada, "/applications", {"decide": aid, "approve": True})
+        got = r.json()["application"]
+        assert r.status_code == 200 and got["state"] == "accepted" and "working" not in got
+        assert call(c, nora, "/apply/status", {}).json()["state"] == "approved"
+        assert len(to(NORA)) == 1
+
+
+def test_a_failed_try_is_picked_up_by_the_round(belfry, monkeypatch):
+    from belfry_onboarding import core, membership
+
+    rsvc, _k, ada, rule, _groups = belfry
+    nora = PrivateKey()
+    real = core.activate_free_pass
+    down = [True]
+
+    def activate(svc, pass_id):
+        if down[0]:
+            raise RuntimeError("no")
+        return real(svc, pass_id)
+
+    monkeypatch.setattr(core, "activate_free_pass", activate)
+    monkeypatch.setattr(membership, "DECIDE_AFTER", (0, 0, 0, 0))
+    with TestClient(create_app(rsvc)) as c:
+        apply(c, nora, rule, name="Nora New")
+        [row] = apps_of(rsvc)
+        call(c, ada, "/applications", {"decide": row["id"], "approve": True})
+        down[0] = False
+        assert membership.work(rsvc) == [row["id"]]
+        assert call(c, nora, "/apply/status", {}).json()["state"] == "approved"
+        assert membership.work(rsvc) == []

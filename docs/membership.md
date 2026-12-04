@@ -55,6 +55,15 @@ the applicant, who opens it, gives name + e-mail and gets the membership and its
 | `{"decide": <id>, "approve": bool}` | admins | `{"application"}` |
 | `{"vouch": <id>, "on"?: bool}` | members while vouching | `{"application", "accepted": bool}` |
 
+`decide` answers at once (2026-12-04, UI-71): the decision is written on the request and the
+work it starts (the account at the signer, the membership, the mails) runs behind the answer.
+Until that is done the row is out of the waiting list and reads `"state": "accepted"` (or
+`"declined"`) with `"working": true`; the person asking still reads "pending". A part that
+fails is tried again after 15 s, 1 min, 4 min and 15 min; after the fifth failure the request
+is back in the list as `"state": "new"` with `"failed": true`, and an admin answers it again.
+The same decision sent twice gets the same answer (safe to resend from an outbox); the
+opposite one while the first is being worked on is 409 `decided`.
+
 Vouches are kept on the application (`vouched_by`: member keys). Only keys that are members now
 count (guests, agents and people who left don't). When the count reaches the number, the request
 is accepted as an admin's would be, with `handled_by` = `vouches`. The service's round

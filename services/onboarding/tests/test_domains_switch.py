@@ -1125,6 +1125,9 @@ def test_the_move_and_the_way_back(box):
     assert env["MAIL_FROM"] == "belfry@new.test"
     assert env["PUSH_PUBLIC_URL"] == "https://push.old.test"
     assert env["ACME_EMAIL"] == "ops@example.org" and env["SMTP_HOST"] == "smtp.lettermint.co"
+    # the seed stays where this belfry keeps it: on its disk (2026-12-03: the move wrote
+    # /run/belfry, the signer found no seed there, and nobody could join)
+    assert env.get("CUSTODY_SEED_DIR", "") == ""
     for key, value in (
         ("SITE_URL", "https://new.test"),
         ("CONSOLE_URL", "https://belfry.new.test"),
@@ -1340,3 +1343,12 @@ def test_the_chat_under_an_older_name_is_the_chat(m, monkeypatch):
         ]
     finally:
         domains.ARRIVED.reset(token)
+
+
+def test_the_move_keeps_a_seed_that_is_unlocked_in_memory(box):
+    run, env_now, root, home, _log = box
+    _backup(home)
+    (root / "infra" / ".env").write_text(ENV + "CUSTODY_SEED_DIR=/run/belfry\n")
+    r = run("domains", "primary", "new.test", "--yes", "--no-check")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert env_now()["CUSTODY_SEED_DIR"] == "/run/belfry"

@@ -37,7 +37,14 @@ API (belfry.<domain>/api/v1/…, NIP-98):
     A verified request also has ``username``: the one they asked for (applyverified.py).
     Admins see every request (with ``email``); members see the ones waiting, without e-mail
     (#issues 2026-11-15: any member can vouch, whatever the setting).
-  - ``{"decide": <id>, "approve": true|false}`` (admins) → ``{"application"}``.
+  - ``{"decide": <id>, "approve": true|false}`` (admins) → ``{"application"}``. The answer
+    comes at once (2026-12-04): the decision is written down and the work it starts (the
+    account, the membership, the mails) runs behind it, tried again on its own when a part
+    fails. Meanwhile the row is out of the waiting list and reads ``"state": "accepted"`` or
+    ``"declined"`` with ``"working": true``; the person themselves stays "pending" until it is
+    done. After DECIDE_TRIES failures it is back in the list with ``"failed": true``, to be
+    answered again. The same decision sent twice is answered the same way; the other one
+    while it is being worked on is 409 ``decided``.
   - ``{"vouch": <id>, "on"?: true|false}`` (any member, #issues 2026-11-15; the vouches accept
     the request only while vouching is on) → ``{"application", "accepted": bool}``.
     A request from the chat's own form with a proven address (applyverified.py, 2026-11-19)
@@ -59,6 +66,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -78,7 +86,13 @@ DEFAULTS: dict[str, Any] = {"invite": "admins", "accept": "admins", "vouches": 2
 BY_VOUCHES = "vouches"  # handled_by of an application accepted by its vouches
 NO_STORE = {"Cache-Control": "no-store"}
 
+# A decision is written down first and worked on behind the answer (decide, work)
+DECIDE_TRIES = 5
+DECIDE_AFTER = (15, 60, 240, 900)  # seconds before the 2nd, 3rd… try
+DECIDE_WAIT = 0.0  # how long the answer waits for the work (tests wait for it)
+
 _lock = threading.RLock()
+_working = threading.Lock()  # one worker at a time
 
 
 def own(svc: Services) -> bool:
@@ -168,6 +182,7 @@ def read(svc: Services, caller: str) -> dict[str, Any]:
 
 # ── requests to join the belfry (applications) ─────────────────────────────────────────────
 FIELDS = [
+    "deciding",  # an admin's decision that is being worked on (decide, work)
     "name",
     "email",
     "motivation",
@@ -219,6 +234,13 @@ def _row(svc: Services, r: dict[str, Any], caller: str, admin: bool) -> dict[str
         # the address is proven: accepting makes them a member at once (applyverified.py)
         "verified": bool(r.get("verified")),
     }
+    d = _deciding(r)
+    if d and r.get("state") == "new":
+        if d.get("failed"):
+            out["failed"] = True  # the decision could not be carried out: answer it again
+        else:  # decided; the work behind it is still running
+            out["state"] = "accepted" if d.get("approve") else "declined"
+            out["working"] = True
     if r.get("verified"):
         out["username"] = r.get("username") or ""
     if r.get("kind") == "guest":
@@ -302,6 +324,103 @@ def decline(svc: Services, aid: int, by_email: str) -> None:
         guestapply.declined(svc, row)
 
 
+def _deciding(r: dict[str, Any]) -> dict[str, Any] | None:
+    d = r.get("deciding")
+    return d if isinstance(d, dict) and d else None
+
+
+def decide(svc: Services, aid: int, approve: bool, by_email: str, by_name: str = "") -> None:
+    """Write an admin's decision down; `work` carries it out. Raises 409 ``decided`` when the
+    request has another answer already."""
+    from .holder_invites import ApiError
+
+    with _lock:
+        r = _get(svc, aid)
+        d = _deciding(r)
+        if r.get("state") != "new" or (
+            d and not d.get("failed") and bool(d.get("approve")) != approve
+        ):
+            raise ApiError(409, "decided", "This request was answered already.")
+        if d and not d.get("failed"):
+            return  # the same decision again: it is being worked on
+        svc.odoo.write(
+            "belfry.application",
+            [aid],
+            {
+                "deciding": {
+                    "approve": approve,
+                    "by": by_email,
+                    "name": by_name,
+                    "at": int(time.time()),
+                    "tries": 0,
+                    "next": 0,
+                    "failed": False,
+                }
+            },
+        )
+
+
+def work(svc: Services, only: int | None = None) -> list[int]:
+    """Carry out the decisions that wait: ONLY at once, the others when their next try is due.
+    A failure is tried again (DECIDE_AFTER); after DECIDE_TRIES the request is back with the
+    admins, marked failed. Returns the requests that are done."""
+    from .holder_invites import ApiError
+
+    done: list[int] = []
+    if not own(svc):
+        return done
+    with _working:
+        rows = svc.odoo.search_read("belfry.application", [["state", "=", "new"]], FIELDS)
+        now = time.time()
+        for r in rows:
+            d = _deciding(r)
+            if not d or d.get("failed"):
+                continue
+            if r["id"] != only and float(d.get("next") or 0) > now:
+                continue
+            why = ""
+            try:
+                if d.get("approve"):
+                    accept(svc, r["id"], str(d.get("by") or "admin"), str(d.get("name") or ""))
+                else:
+                    decline(svc, r["id"], str(d.get("by") or "admin"))
+            except ApiError as exc:
+                why = exc.error
+            except Exception as exc:  # noqa: BLE001 — tried again
+                why = type(exc).__name__
+                log.exception("membership: request %s: the decision did not go through", r["id"])
+            state = _get(svc, r["id"]).get("state")
+            if state != "new":  # done (or answered another way meanwhile)
+                svc.odoo.write("belfry.application", [r["id"]], {"deciding": False})
+                done.append(r["id"])
+                continue
+            tries = int(d.get("tries") or 0) + 1
+            failed = tries >= DECIDE_TRIES
+            wait = DECIDE_AFTER[min(tries, len(DECIDE_AFTER)) - 1]
+            svc.odoo.write(
+                "belfry.application",
+                [r["id"]],
+                {
+                    "deciding": {
+                        **d,
+                        "tries": tries,
+                        "next": int(time.time()) + wait,
+                        "failed": failed,
+                        "error": why or "not_done",
+                    }
+                },
+            )
+            log.warning(
+                "membership: request %s not %s (%s), try %d%s",
+                r["id"],
+                "accepted" if d.get("approve") else "declined",
+                why or "not done",
+                tries,
+                ": back with the admins" if failed else "",
+            )
+    return done
+
+
 def settle(svc: Services) -> list[int]:
     """While vouching is on: accept every waiting request with enough vouches. Idempotent (an
     accepted one is no longer ``new``); called after a vouch, a settings change and by the
@@ -314,6 +433,8 @@ def settle(svc: Services) -> list[int]:
     done: list[int] = []
     with _lock:
         for r in svc.odoo.search_read("belfry.application", [["state", "=", "new"]], FIELDS):
+            if _deciding(r):  # an admin answered it (decide)
+                continue
             n = len(_counted(svc, r.get("vouched_by")))
             if n < s["vouches"]:
                 continue
@@ -325,6 +446,13 @@ def settle(svc: Services) -> list[int]:
             log.info("membership: request %s accepted by %d vouches", r["id"], n)
             done.append(r["id"])
     return done
+
+
+def _work_quietly(svc: Services, only: int | None = None) -> None:
+    try:
+        work(svc, only)
+    except Exception:  # noqa: BLE001 — the service's round tries again
+        log.exception("membership: the decisions could not be worked on")
 
 
 def applications(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]:
@@ -348,14 +476,14 @@ def applications(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, 
         if not isinstance(data.get("approve"), bool):
             raise ApiError(422, "invalid", 'Send {"decide": <id>, "approve": true|false}.')
         r = _get(svc, data["decide"])
-        if r.get("state") != "new":
-            raise ApiError(409, "decided", "This request was answered already.")
         email, name = _admin_email(svc, caller)
-        if data["approve"]:
-            accept(svc, r["id"], email, name)
-        else:
-            decline(svc, r["id"], email)
+        decide(svc, r["id"], data["approve"], email, name)
         log.info("membership: request %s %s by %s…", r["id"], data["approve"], caller[:8])
+        # the work behind the answer; what fails is tried again by the service's round
+        t = threading.Thread(target=_work_quietly, args=(svc, r["id"]), daemon=True)
+        t.start()
+        if DECIDE_WAIT:
+            t.join(DECIDE_WAIT)
         return {"application": _row(svc, _get(svc, r["id"]), caller, True)}
 
     if "vouch" in data:
@@ -368,7 +496,7 @@ def applications(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, 
             raise ApiError(403, "not_here", "Only members vouch.")
         with _lock:
             r = _get(svc, data["vouch"])
-            if r.get("state") != "new":
+            if r.get("state") != "new" or (_deciding(r) and not _deciding(r).get("failed")):
                 raise ApiError(409, "decided", "This request was answered already.")
             keys = [k for k in (r.get("vouched_by") or []) if isinstance(k, str)]
             if on and caller not in keys:
@@ -388,6 +516,8 @@ def applications(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, 
     # every member sees who asks (to vouch); the e-mail stays the admins' (_row)
     domain = [] if data.get("state") == "all" and admin else [["state", "=", "new"]]
     rows = svc.odoo.search_read("belfry.application", domain, FIELDS, limit=100, order="id desc")
+    if domain:  # waiting = not answered; a decision being worked on is an answer
+        rows = [r for r in rows if not (_deciding(r) and not _deciding(r).get("failed"))]
     return {
         "applications": [_row(svc, r, caller, admin) for r in rows],
         "accept": s["accept"],
