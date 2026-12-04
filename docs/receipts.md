@@ -105,6 +105,11 @@ content: ""
   never when its values equal the last receipt this device sent there (kept across restarts).
 - A receipt belongs to the conversation whose people are exactly its p tags plus its author; it
   never creates a conversation, and one whose set matches no conversation I have is dropped.
+  A reader may instead keep such a receipt aside (at most 30 days, 500 in all) and take it in when
+  the conversation appears: on a new device a receipt can be read before the messages it answers.
+  It still never creates a conversation.
+- Before anyone of a one-to-one conversation has sent a receipt, the steps stay plain
+  ("Delivered", "Read", empty): no "waiting", no "not yet".
 - Every outer event that carries a receipt (each 1059 wrap, each 8572) is tagged
   `["receipt","1"]` beside `["silent","1"]`. A copy with that tag that cannot be opened yet is
   invisible: no "Opening this message…" placeholder, no unread, not in the "can't be read on
@@ -121,6 +126,10 @@ content: ""
   a placeholder and counts unread for a copy that waits to open. So no app SENDS 8576 until the
   lead says so: after an Android release and an iPhone build with the `receipt` rule above and the
   Log rule of §2 have been out. Reading 8576 can ship any time.
+  **Open since 2026-12-04** (the owner's word): apps send 8576. A private group sends its 8576
+  inside the group's 8572 and no 38576 for that group. A receipt never makes a new key (no key:
+  no receipt). A receipt that fails to send is silent: no mark, in no unsent count, dropped after
+  its tries. Outer tags of a receipt copy: `vectors/receipt-copies.json` in open-belfry/ios.
 
 ## 4. E-mail
 
