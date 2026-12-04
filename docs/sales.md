@@ -503,6 +503,16 @@ Sponsor checkout (N passes in one order), partial payments, automatic refunds, o
 than the one in settings, Mollie, selling on a belfry that keeps its register in Odoo (it sells
 through Odoo as before), the phone apps (they open the website).
 
+### An invoice always comes with its PDF
+
+Every order that has an Odoo invoice gets that invoice as a PDF by e-mail. The receipt of a card
+order waits for the invoice and carries it. When the receipt had to leave first (Odoo slow or
+down), it says "Your invoice follows by e-mail." and the paid invoice is mailed on its own, with
+its PDF, once it exists. When an invoice exists but Odoo gives no PDF, the mail leaves with "The
+PDF of your invoice follows in a separate e-mail.", the order is flagged `invoice_pdf_missing`,
+and the tick asks Odoo again (mail kind `invoice_pdf`, given up after 3 days) and mails the PDF
+alone; the flag is cleared then.
+
 ## 8. Not tested against the real services
 
 Everything above runs against fakes in the tests. Unproven until tried live:

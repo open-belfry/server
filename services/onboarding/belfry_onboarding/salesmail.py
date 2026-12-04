@@ -112,6 +112,8 @@ def _deliver(svc: Services, m: dict[str, Any]) -> bool:
         return False
     try:
         built = BUILD[m["kind"]](svc, m["ref"], m["address"])
+    except NotYet:  # the invoice's PDF is not there yet: a try, no trace
+        built = False
     except Exception:  # noqa: BLE001 — counted as a try
         log.exception("sales: the %s mail could not be written", m["kind"])
         built = False
@@ -155,7 +157,14 @@ def _mark_test(svc: Services, m: dict[str, Any], built: Mail) -> Mail:
     """A test order's mails say so, in their subject and first line (fixed text)."""
     from . import sales
 
-    if m["kind"] not in ("receipt", "order_confirm", "invoice", "transfer", "reminder"):
+    if m["kind"] not in (
+        "receipt",
+        "order_confirm",
+        "invoice",
+        "invoice_pdf",
+        "transfer",
+        "reminder",
+    ):
         return built
     o = _order(svc, str(m["ref"]).split(":", 1)[0])
     if sales.env_of(o) != "test":
@@ -186,11 +195,16 @@ def _receipt(svc: Services, oid: str, address: str) -> Mail | None:
         )
     if o.get("valid_from") or o.get("valid_until"):
         lines.append(f"Valid {o.get('valid_from') or 'now'} to {o.get('valid_until') or '—'}.")
-    files = _pdf(svc, o)
+    files = _pdf(svc, o, address)
     # no Odoo, so no invoice: the mail itself is the receipt of what was paid
     own = bool(o["total"]["gross"]) and not sales.booked(o)
     if own:
         lines[2:3] = receipt_lines(svc, o)
+    elif o["total"]["gross"] and not (o.get("invoice") or {}).get("move_id"):
+        # the invoice is slow (after_invoice mails it, paid, with its PDF, once it exists)
+        lines.append(INVOICE_FOLLOWS)
+    elif o["total"]["gross"] and not files:
+        lines.append(PDF_FOLLOWS)
     pid = o.get("partner_id")
     if pid and sales.is_unverified(svc, pid):
         row = svc.odoo.read_one("res.partner", pid, ["belfry_pending_email"]) or {}
@@ -264,9 +278,22 @@ def receipt_lines(svc: Services, o: dict[str, Any]) -> list[str]:
     return out
 
 
-def _pdf(svc: Services, o: dict[str, Any]) -> list[tuple[str, bytes, str]]:
-    """The order's invoice PDF from Odoo, when it has an invoice (else nothing; flagged when it
-    has one but Odoo gave no PDF)."""
+INVOICE_FOLLOWS = "Your invoice follows by e-mail."
+PDF_FOLLOWS = "The PDF of your invoice follows in a separate e-mail."
+
+
+class NotYet(Exception):
+    """A mail that can't be written yet (its invoice has no PDF yet): tried again."""
+
+
+def _pdf_ref(o: dict[str, Any]) -> str:
+    return f"{o['id']}:{int(o.get('invoice_round') or 1)}"
+
+
+def _pdf(svc: Services, o: dict[str, Any], address: str = "") -> list[tuple[str, bytes, str]]:
+    """The order's invoice PDF from Odoo, when it has an invoice (else nothing). When it has
+    one but Odoo gave no PDF: flagged, and the PDF is queued as a mail of its own to
+    ``address`` (the tick asks Odoo again until it has it), so no invoice goes without it."""
     from . import sales, salesodoo
 
     inv = o.get("invoice") or {}
@@ -278,7 +305,36 @@ def _pdf(svc: Services, o: dict[str, Any]) -> list[tuple[str, bytes, str]]:
     st = sales.store(svc)
     o = st.order(o["id"]) or o
     st.update(o["id"], flags=sales._flag(o, "invoice_pdf_missing"))
+    if address:
+        st.queue_mail("invoice_pdf", _pdf_ref(o), address)  # sent by the tick, not now
     return []
+
+
+def _invoice_pdf(svc: Services, ref: str, address: str) -> Mail | None:
+    """The invoice's PDF on its own, after a mail that had to leave without it. Not written
+    (NotYet, tried again) while Odoo has no PDF; dropped when that invoice is gone."""
+    from . import sales, salesodoo
+
+    o = _order(svc, ref)
+    inv = (o or {}).get("invoice") or {}
+    if o is None or not inv.get("move_id") or ref != _pdf_ref(o) or inv.get("credited"):
+        return None
+    pdf = salesodoo.invoice_pdf(svc, int(inv["move_id"]), sales.env_of(o))
+    if not pdf:
+        raise NotYet(ref)
+    st = sales.store(svc)
+    st.update(o["id"], flags=[f for f in o.get("flags") or [] if f != "invoice_pdf_missing"])
+    paid = o["state"] in ("paid", "active")
+    return (
+        f"Invoice {inv['number']}",
+        [
+            f"Hello {_first(o['name'])},",
+            f"Here is invoice {inv['number']} for your {o['product_name']}: "
+            f"{_money(o['total']['gross'])}" + (" (paid)." if paid else "."),
+        ],
+        None,
+        [(f"{inv['number'].replace('/', '-')}.pdf", pdf, "application/pdf")],
+    )
 
 
 def _order_confirm(svc: Services, oid: str, address: str) -> Mail | None:
@@ -337,7 +393,10 @@ def _invoice(svc: Services, ref: str, address: str) -> Mail | None:
             lines.append(_held(o))
         if address == o["email"].strip().lower():
             lines.append(not_me_line(svc, o, address))
-    return f"Invoice {inv['number']}", lines, button, _pdf(svc, o)
+    files = _pdf(svc, o, address)
+    if not files:
+        lines.append(PDF_FOLLOWS)
+    return f"Invoice {inv['number']}", lines, button, files
 
 
 def _transfer(svc: Services, oid: str, address: str) -> Mail | None:
@@ -443,6 +502,7 @@ BUILD = {
     "receipt": _receipt,
     "order_confirm": _order_confirm,
     "invoice": _invoice,
+    "invoice_pdf": _invoice_pdf,
     "transfer": _transfer,
     "reminder": _reminder,
     "offer_answer": _offer_answer,

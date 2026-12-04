@@ -258,6 +258,17 @@ def test_an_invoice_without_its_pdf_is_flagged_and_card_only_gets_the_card_link(
     inv = [m for m in mailer.SENT if str(m["Subject"]).startswith("Invoice")][0]
     assert "Pay by card: https://checkout.stripe.com/" in body(inv)
     assert "How to pay" not in body(inv)
+    # the PDF is promised, asked again by the tick, and mailed on its own once Odoo has it
+    assert salesmail.PDF_FOLLOWS in body(inv) and not list(inv.iter_attachments())
+    n = len(mailer.SENT)
+    salesmail.deliver_due(rsvc)
+    assert len(mailer.SENT) == n
+    fake.no_pdf = False
+    salesmail.deliver_due(rsvc)
+    late = mailer.SENT[-1]
+    assert str(late["Subject"]).startswith("Invoice ") and len(mailer.SENT) == n + 1
+    assert list(late.iter_attachments())[0].get_content().startswith(b"%PDF")
+    assert "invoice_pdf_missing" not in sales.store(rsvc).order(oid)["flags"]
 
 
 # ── 6. limits per IP and per address; a free product without a code waits for its address ───

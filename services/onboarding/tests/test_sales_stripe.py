@@ -243,3 +243,25 @@ def test_stripe_down_then_up_and_expired_sessions(stripe):
     # an order that ends expires its session
     sales.cancel(rsvc, oid, "test", "Ada")
     assert expired.called
+
+
+def test_a_receipt_before_the_invoice_says_it_follows_and_the_invoice_comes_with_its_pdf(
+    stripe, keycast
+):
+    from belfry_onboarding import mailer, salesmail
+
+    (rsvc, fake, _v), _made, _s, _e = stripe
+    with TestClient(create_app(rsvc)) as c:
+        oid = buy(c, PrivateKey(), pay="card").json()["order"]
+        fake.down = True
+        deliver(c, event(oid, oid, 20000))
+        mailer.SENT.clear()
+        salesmail.queue(rsvc, "receipt", oid, "ada@example.org")  # the invoice is slow
+        text = mailer.SENT[-1].get_body(("plain",)).get_content()
+        assert salesmail.INVOICE_FOLLOWS in text and not list(mailer.SENT[-1].iter_attachments())
+        fake.down = False
+        sales.tick(rsvc, force=True)
+        inv = [m for m in mailer.SENT if str(m["Subject"]).startswith("Invoice ")][0]
+        att = list(inv.iter_attachments())
+        assert att and att[0].get_content().startswith(b"%PDF")
+        assert "(paid)" in inv.get_body(("plain",)).get_content()
