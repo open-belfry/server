@@ -33,7 +33,8 @@ API (belfry.<domain>/api/v1/…, NIP-98):
   vouching on (or lowering the number) accepts the requests that have enough vouches already.
 - ``POST /applications``:
   - ``{"list": true, "state"?: "new"|"all"}`` → ``{"applications": [{"id", "name",
-    "motivation", "kind", "state", "created", "vouches", "vouched"}], "accept", "needed"}``.
+    "motivation", "kind", "state", "created", "vouches", "vouched", "vouches_by": [{"pubkey",
+    "name", "at"}]}], "accept", "needed"}``.
     A verified request also has ``username``: the one they asked for (applyverified.py).
     Admins see every request (with ``email``); members see the ones waiting, without e-mail
     (#issues 2026-11-15: any member can vouch, whatever the setting).
@@ -190,6 +191,7 @@ FIELDS = [
     "state",
     "create_date",
     "vouched_by",
+    "vouched_at",  # {member key: unix time of their vouch} (2026-12-05; older vouches have none)
     # a guest's request from the app (guestapply.py)
     "pubkey",
     "guest_partner",
@@ -217,6 +219,16 @@ def _counted(svc: Services, keys: Any) -> list[str]:
     return seen
 
 
+def _vouches_by(svc: Services, r: dict[str, Any], vouched: list[str]) -> list[dict[str, Any]]:
+    from . import guestapply
+
+    if not vouched:
+        return []
+    at = r.get("vouched_at") if isinstance(r.get("vouched_at"), dict) else {}
+    who = guestapply.names(svc, vouched)
+    return [{"pubkey": k, "name": who.get(k, ""), "at": int(at.get(k) or 0)} for k in vouched]
+
+
 def _row(svc: Services, r: dict[str, Any], caller: str, admin: bool) -> dict[str, Any]:
     vouched = _counted(svc, r.get("vouched_by"))
     out = {
@@ -228,6 +240,9 @@ def _row(svc: Services, r: dict[str, Any], caller: str, admin: bool) -> dict[str
         "created": r.get("create_date") or "",
         "vouches": len(vouched),
         "vouched": caller in vouched,
+        # who vouched and when, for the 👍 chip's "who reacted" (ONB-84); `at` is 0 for a vouch
+        # made before the times were kept
+        "vouches_by": _vouches_by(svc, r, vouched),
         # the stewards' card: "Guest in #garden since …, invited by Ana" (guestapply.py)
         "channels": [c for c in r.get("channels") or [] if isinstance(c, str)],
         "inviter": _inviter_name(svc, r.get("inviter")),
@@ -503,7 +518,13 @@ def applications(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, 
                 keys.append(caller)
             elif not on:
                 keys = [k for k in keys if k != caller]
-            svc.odoo.write("belfry.application", [r["id"]], {"vouched_by": keys})
+            at = dict(r.get("vouched_at") or {}) if isinstance(r.get("vouched_at"), dict) else {}
+            if on:
+                at.setdefault(caller, int(time.time()))
+            else:
+                at.pop(caller, None)
+            at = {k: v for k, v in at.items() if k in keys}
+            svc.odoo.write("belfry.application", [r["id"]], {"vouched_by": keys, "vouched_at": at})
         log.info(
             "membership: %s… %s request %s",
             caller[:8],

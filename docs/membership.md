@@ -64,7 +64,7 @@ is back in the list as `"state": "new"` with `"failed": true`, and an admin answ
 The same decision sent twice gets the same answer (safe to resend from an outbox); the
 opposite one while the first is being worked on is 409 `decided`.
 
-Vouches are kept on the application (`vouched_by`: member keys). Only keys that are members now
+Vouches are kept on the application (`vouched_by`: member keys). Each row of the list also carries `vouches_by`: `[{"pubkey", "name", "at"}]`, who vouched and when (unix seconds; 0 for a vouch made before 2026-12-05), for the 👍 chip's "who reacted" (ONB-84). Only keys that are members now
 count (guests, agents and people who left don't). When the count reaches the number, the request
 is accepted as an admin's would be, with `handled_by` = `vouches`. The service's round
 (`followers.tick`, every 5 minutes) also settles them. Errors: 403 `not_admin`, 403 `not_here`,

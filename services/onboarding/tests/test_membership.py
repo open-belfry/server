@@ -143,10 +143,15 @@ def test_vouches_accept_a_request_by_themselves(world):
         assert r.status_code == 200, r.text
         assert r.json()["application"]["vouches"] == 1 and r.json()["application"]["vouched"]
         assert r.json()["accepted"] is False
-        # the same person twice counts once; taking it back works
-        assert call(c, bob, "/applications", {"vouch": nora}).json()["application"]["vouches"] == 1
+        # who vouched and when, for the 👍 chip (ONB-84)
+        [by] = r.json()["application"]["vouches_by"]
+        assert by["pubkey"] == pk(bob) and by["name"] and abs(by["at"] - time.time()) < 60
+        # the same person twice counts once (and keeps its time); taking it back works
+        again = call(c, bob, "/applications", {"vouch": nora}).json()["application"]
+        assert again["vouches"] == 1 and again["vouches_by"][0]["at"] == by["at"]
         r = call(c, bob, "/applications", {"vouch": nora, "on": False})
         assert r.json()["application"]["vouches"] == 0
+        assert r.json()["application"]["vouches_by"] == []
         call(c, bob, "/applications", {"vouch": nora})
         mailer.SENT.clear()
         r = call(c, cat, "/applications", {"vouch": nora})
