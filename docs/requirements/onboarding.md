@@ -163,3 +163,12 @@ docs/website-accounts.md, docs/setup.md, docs/agents.md. Canvas: onboarding, inv
   emoji reactions and behave like those so that I can long press to reveal who and when
   reacted that way." (owner, 2026-12-05) → home/members-vouch-who. To confirm: whether only
   👍 counts as a vouch; the wire (the server keeps who vouched, not yet when).
+- **ONB-85** [all] A request to join (the belfry, a group; an agent's request too) is a
+  standard message: anyone who sees it can react with an emoji (👍 is a vouch, ONB-84), reply,
+  and start a thread, and the person asking takes part in that conversation. Accept / Decline
+  stay with those who decide. "An application request should be a standard nostr message on
+  which anyone can react with an emoji or reply and start a thread about. People should be
+  able to have a conversation with the person that wants to join. It's basically a request to
+  join like a request on opensourcevillage.org/requests". (owner, 2026-12-05) →
+  groups/request-post, groups/request-thread, home/members-request-post. To confirm: who sees
+  a request and its thread (the group's members only, or everyone in the belfry); the wire.
