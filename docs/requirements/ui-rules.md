@@ -213,13 +213,17 @@ screen and every review starts from these rules; UI-71 is their first statement.
   belfry can give ("Same for name check"): the app shows what the person asked for and keeps
   asking the belfry until it has an answer. (owner, 2026-12-05) → UI-71
 - **UI-74** [apps] Something that needs the belfry's confirmation shows its state with the same
-  marks as a message (MSG-80…86): clock = not sent yet, one tick = at the belfry, waiting for
-  its check, confirmed = the mark goes (or two ticks where a second party must act), red ! =
-  refused, with the reason on tap. A changed value shows at once UNDER the one it replaces,
-  with its mark, and takes its place only when the belfry confirms: "when showing a username
-  change you should show immediately the new one below the existing one with only one tick or
-  error until it properly replaces the old one". Never a spinner that locks the screen.
-  (owner, 2026-12-05) → canvas "Local first"
+  marks as a message (MSG-80…86). The new value replaces the old one IN PLACE at once, with
+  its mark beside it: clock = has not left the device, one tick = at the belfry, being
+  checked; the mark can be tapped for details and goes when the belfry confirms. No extra
+  line and nothing moves, except for an error: only a refusal adds a line under the value
+  (the reason, Try again, or Try another for a name, and Discard, which puts the old value
+  back). Never a spinner that locks the screen. With UI-80, online and answered within 2
+  seconds no mark shows at all. "Better to show directly the new value with the clock then
+  one tick that can be tapped on to get details instead of taking a new line… we only take
+  an extra space and move the ui if there is an error so that we can retry. Same for
+  changing username." (owner, 2026-12-05) → local/pattern. Changed on 2026-12-05: was "the
+  new value shows UNDER the one it replaces until confirmed" (his first idea the same day).
 - **UI-75** [apps] The app keeps a log of every event it received or sent, with each one's
   sync state (waiting, sent, confirmed, refused and why), and lets a person try one again or
   cancel it. It is reached from a discreet row in the settings (About / Diagnostics), not
@@ -249,7 +253,7 @@ screen and every review starts from these rules; UI-71 is their first statement.
   anything new is drawn or built. (owner, 2026-12-05, as recorded by the canvas)
 - **UI-80** [apps] The waiting states of UI-74 show only when the app is offline or when the
   belfry has not answered after 2 seconds. Online, with an answer inside 2 seconds, the new
-  value simply takes its place: no mark, no "new under old" row, nothing moves. A refusal
+  value simply takes its place with no mark at all. A refusal
   shows whenever it comes. "Since 95% of the time people will be connected and would get an
   immediate feedback, we should avoid making the interface jump. So maybe only when offline
   or if it takes more than 2s we should show this." (owner, 2026-12-05) → local/pattern
