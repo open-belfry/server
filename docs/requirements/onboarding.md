@@ -188,3 +188,15 @@ docs/website-accounts.md, docs/setup.md, docs/agents.md. Canvas: onboarding, inv
   group of his house. And he can invite people in the closed group. And guest can apply to
   join such group." (owner, 2026-12-05) → docs/stays.md. To confirm: how a guest who is
   accepted reads an encrypted group (guests are kept out of encryption today).
+- **ONB-88** [all] Anyone who has been approved in the belfry can create a group or an event
+  and invite people to it, and a person accepted there becomes a member of the belfry in the
+  process, with access to the chat of that group or event. That holds for an accepted
+  stayer, co-host and attendee alike. "Yes an accepted stayer like an accepted co-host or
+  accepted attendee becomes a member of the belfry and can access the chat / channel of that
+  group or event. The principle is that anyone who has been approved in the belfry can
+  create a group or event and invite people to them who then become members. Think of it
+  like WhatsApp. If I create a group I can invite someone who in the process become a
+  'member' of WhatsApp." (owner, 2026-12-06). To confirm before building: what such a
+  member sees beyond the groups and events they were accepted into (the town's channels,
+  the members' directory), and what remains of the "guest" (ONB guest rules, 30-day passes,
+  guests kept out of encryption and direct messages).
