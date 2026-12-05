@@ -367,6 +367,41 @@ def _asked(svc: Services, f: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def _stay(svc: Services, f: dict[str, Any] | None) -> dict[str, Any]:
+    """docs/stays.md: every ticket a request lists (``tickets``: their ids; ``ticket_list``:
+    each with its title and its event), and a place to stay (``place`` without its zip,
+    ``reward``: what an approval grants). Null for every other request."""
+    from . import stays
+
+    out: dict[str, Any] = {"tickets": None, "ticket_list": None, "place": None, "reward": None}
+    if not f:
+        return out
+    if f.get("tickets"):
+        from . import ticketsales
+
+        out["tickets"] = list(f["tickets"])
+        rows = []
+        for r in f.get("ticket_list") or []:
+            try:
+                link = ticketsales.link(svc, r["event"])
+            except Exception as exc:  # noqa: BLE001 — the event's own id opens it too
+                retries.soft(exc)
+                link = r.get("event")
+            rows.append(
+                {
+                    "ticket": r["ticket"],
+                    "ticket_title": str(r.get("ticket_title") or "")[:200] or None,
+                    "event_link": link or None,
+                    "event_title": str(r.get("event_title") or "")[:200] or None,
+                }
+            )
+        out["ticket_list"] = rows
+    if stays.is_stay(f):
+        out["place"] = stays.public_place(f)
+        out["reward"] = stays.reward_view(svc, f)
+    return out
+
+
 def item(
     svc: Services,
     snap: dict[str, Any],
@@ -393,6 +428,7 @@ def item(
         "percent_asked": int(asks["percent"]) if asks else None,
         # which ticket of which event is asked for (null for a product's offer or a plain thread)
         **_asked(svc, f),
+        **_stay(svc, f),
         "state": state,
         "percent_approved": int(f.get("decided_percent") or 0) if state == "approved" else None,
         "approved_by": {"name": _name(f.get("decided_by"))} if state == "approved" else None,
@@ -618,8 +654,9 @@ def ticket_url(svc: Services, f: dict[str, Any] | None) -> str | None:
 def _redeemed(svc: Services, f: dict[str, Any]) -> bool:
     """Whether an order holds the offer's approval (its code's one use): made, paid or not. An
     order that ends unpaid gives it back."""
-    c = sales.store(svc).code(f["code"]) if f.get("code") else None
-    return bool(c and len(c["used"]) >= int(c["uses"]))
+    from . import stays
+
+    return stays.redeemed(svc, f)
 
 
 def detail(
@@ -661,6 +698,17 @@ def detail(
                 state=f["state"],
                 redeemed=_redeemed(svc, f),
             )
+        from . import stays
+
+        if f and (f.get("tickets") or stays.is_stay(f)):
+            # several tickets, or a place to stay (docs/stays.md): what the approval is worth,
+            # and for a host their place as they wrote it (its zip is theirs alone) and the
+            # link to their house's group
+            out["me"].update(offer=f["id"], state=f["state"], grants=stays.grants(svc, f))
+            if stays.is_stay(f):
+                out["me"]["place"] = dict(f["place"])
+                if link := stays.group_url(svc, f):
+                    out["me"]["group_url"] = link
         url = ticket_url(svc, t["offer"])
         if url:
             out["me"]["ticket_url"] = url

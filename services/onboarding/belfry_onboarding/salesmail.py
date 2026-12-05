@@ -472,7 +472,28 @@ def _offer_answer(svc: Services, ref: str, address: str) -> Mail | None:
     name = _mailer(svc).name
     thanks = "request" if sales.offer_kind(f) == "sponsored" else "offer"
     what = f" {sales.offer_what(f)}" if f.get("ticket") else ""  # the ticket and its event
-    if f.get("code"):
+    from . import stays
+
+    several = len(stays.codes_of(f)) > 1
+    if f.get("code") and stays.is_stay(f):
+        # a host's reward (docs/stays.md §4): no code to type, it applies when they buy
+        lines = [
+            f"Hello {_first(f['name'])},",
+            f"Thank you for offering a place to stay. {name} gives you "
+            f"{stays.reward_words(f.get('reward') or stays.reward(svc, f) or {})}.",
+            "There is no code to type: it applies by itself when you buy, signed in with this "
+            "address.",
+            *_house_lines(svc, f),
+        ]
+    elif f.get("code") and several:
+        lines = [
+            f"Hello {_first(f['name'])},",
+            f"Thank you for your {thanks}. {name} gives you {f['decided_percent']}% off each of "
+            f"these tickets, once each: {sales.offer_what(f).split(': ', 1)[-1]}.",
+            "There is no code to type: it applies by itself when you buy them, signed in with "
+            "this address.",
+        ]
+    elif f.get("code"):
         lines = [
             f"Hello {_first(f['name'])},",
             f"Thank you for your {thanks}. {name} gives you {f['decided_percent']}% off{what}.",
@@ -486,10 +507,13 @@ def _offer_answer(svc: Services, ref: str, address: str) -> Mail | None:
         ]
     if f.get("note"):
         lines.append(f["note"])
-    lines.append(
-        "The answer is in your request's thread too, without the code: the code is only in this "
-        "mail, and works only for you."
-    )
+    if f.get("code") and (several or stays.is_stay(f)):
+        lines.append("The answer is in your request's thread too. What it gives is only yours.")
+    else:
+        lines.append(
+            "The answer is in your request's thread too, without the code: the code is only in "
+            "this mail, and works only for you."
+        )
     button = (f["my_url"], "Open your request") if f.get("my_url") else None
     subject = f"Your {thanks} to {name}"
     if f.get("title"):  # short, and says which request (older offers kept no title)
@@ -498,7 +522,40 @@ def _offer_answer(svc: Services, ref: str, address: str) -> Mail | None:
     return subject, lines, button, []
 
 
+def _house_lines(svc: Services, f: dict[str, Any]) -> list[str]:
+    """For a host, once their house's group is made: that they are a member and its steward,
+    and the chat's link to it (theirs alone)."""
+    from . import stays
+
+    url = stays.group_url(svc, f)
+    if not url:
+        return []
+    return [
+        f"You are a member of {_mailer(svc).name} now, and the steward of the group of your "
+        f"house, {f['place']['name']}: you invite people into it and accept those who ask.",
+        f"Your house's group: {url}",
+    ]
+
+
+def _stay_house(svc: Services, ref: str, address: str) -> Mail | None:
+    """The link to the house's group, when it was made after the approval's mail had left."""
+    from . import sales
+
+    f = sales.store(svc).offer(ref)
+    lines = _house_lines(svc, f) if f and f["state"] == "accepted" else []
+    if not lines:
+        return None
+    button = (f["my_url"], "Open your request") if f.get("my_url") else None
+    return (
+        f"Your house's group: {sales.title_in_subject(f['place']['name'])}",
+        [f"Hello {_first(f['name'])},", *lines],
+        button,
+        [],
+    )
+
+
 BUILD = {
+    "stay_house": _stay_house,
     "receipt": _receipt,
     "order_confirm": _order_confirm,
     "invoice": _invoice,

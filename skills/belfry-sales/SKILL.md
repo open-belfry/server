@@ -72,6 +72,31 @@ public; the e-mail address is never shown on the public page.
 comment). The admins answer in the thread; the personal code comes only by mail and works only
 for that key or that address.
 
+## Several tickets, and a place to stay (`docs/stays.md`)
+
+- **Several tickets on one request**: `POST /offers {"tickets": ["<ticket id>", …], "name",
+  "email", "offer", "percent"}` (1 to 14 ids, instead of `ticket`). Approved at N%: N% off each
+  of them, once each.
+- **A place to stay**: `POST /offers {"label": "stay", "days": ["2027-01-25", …], "place":
+  {"name", "bed": "couch" | "room", "people": 1–10, "zip"}, "name", "email", "offer"}`. No
+  `ticket`, `tickets`, `product` or `percent`. 409 `stays_off`: the admins have set no reward
+  (hide the form). The answer's `reward` (`{"percent", "what": "full" | "night", "count",
+  "tickets" | "product"}`) is what an approval will give: show it before they send ("Host 2
+  people for 2 nights: a full ticket"). Say on the form that the place's name, couch or room,
+  the number of people and the nights are public, and that the zip is not: it is only for the
+  organisers. Never print the zip on a public page; `GET /requests` does not have it.
+- **Showing the reward and the discount**: an approval needs no code. Sign `GET /events/<link>`
+  and `GET /products` as the person (their browser key, or their website session): what an
+  approval of theirs covers carries `discount: {"percent", "request"}`. Show the reduced price
+  and "from your request #<request>"; then `POST /checkout` as usual, with no `code`: the
+  discount is applied (`total.percent_off` says so). A person who asked from another browser
+  logs in with the address of their request first. With the thread's own link instead
+  (`X-Thread-Key`), send `"offer": <id>` too.
+- **For the author only** (`GET /requests/<id>` → `me`, `GET /offers/<id>`): `grants` (what is
+  left: `uses` against `used`), their `place` with its zip, and `group_url`: once approved, a
+  host is a member and the steward of a private group named after their place; link them to it
+  ("Open your house's group"). Never show that link, or the group, to anyone else.
+
 ## For admins
 
 - Codes: `POST /codes {"percent", "product"?, "uses", "count", "expires"?, "note"?}` (admins'

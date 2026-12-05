@@ -1093,6 +1093,15 @@ def public_json(svc: Services, ev: Event, viewer: str | None) -> dict[str, Any]:
         me.update(cohost_fields(svc, ev, viewer))
     # what the checkout sells of it: places left, can_pay, checkout_url (docs/sales.md §10)
     sold = sale_fields(svc, ev, tks, ppl, viewer)
+    # the viewer's own approved requests (docs/stays.md §2): what a grant takes off a ticket
+    from . import stays
+
+    mine = stays.discounts(svc, viewer)
+
+    def discount(t: Ticket) -> dict[str, Any]:
+        got = mine.get("ticket:" + t.d)
+        return {"discount": got} if got else {}
+
     return {
         "d": ev.d,
         "coord": ev.coord,
@@ -1120,7 +1129,12 @@ def public_json(svc: Services, ev: Event, viewer: str | None) -> dict[str, Any]:
         # who to SHOW as hosting it: the creator and co-hosts, no service keys
         "hosted_by": [{"pubkey": h, "name": _known(host_names, h)} for h in shown_hosts(svc, ev)],
         "tickets": [
-            {**t.public(ppl.taken(t.d)), **sold.get(t.d, NOT_SOLD), **_needs(svc, t, viewer)}
+            {
+                **t.public(ppl.taken(t.d)),
+                **sold.get(t.d, NOT_SOLD),
+                **_needs(svc, t, viewer),
+                **discount(t),
+            }
             for t in tks
         ],
         "going": ppl.going(),

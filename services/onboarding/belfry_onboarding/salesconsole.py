@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime as dt
 import html
+import json
 import logging
 import re
 import secrets as pysecrets
@@ -19,7 +20,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import console, flash, sales, salespay
+from . import console, flash, sales, salespay, stays
 from .core import Services
 
 log = logging.getLogger(__name__)
@@ -100,6 +101,14 @@ MSG = {
     "refunded": "Order marked refunded.",
     "erase_cleared": "The request to erase their data after the event is cleared.",
     "tickets": "Saved.",
+    "stay_reward": "Saved: what a place to stay is worth.",
+    "stay_reward_off": "Saved: no offers of a place to stay are taken.",
+    "stay_reward_bad": "That is not a reward rule. Its shape: "
+    '{"full_from": 4, "full": {"percent": 100, "ticket": "…"}, '
+    '"night": {"percent": 40, "tickets": ["…"]}} ("product" instead of "ticket" for a pass; '
+    "percent 20 to 100).",
+    "stay_reward_unknown": "A ticket or the product of that rule does not exist here.",
+    "stay_reward_unread": "The tickets could not be read just now, so nothing changed. Try again.",
     "checkout_url_bad": "That address can't be used: https, on this belfry's own domain, with "
     "only {link} and {id} as placeholders.",
 }
@@ -369,9 +378,11 @@ def page_html(svc: Services, who: dict[str, Any], msg: str, err: str) -> str:
 <input type="hidden" name="id" value="{E(f["id"])}"><input type="hidden" name="do" value="{"reopen" if closed else "close"}">
 <p>{"closed" if closed else "open"}</p><div class="actions"><button class="btn" type="submit">{"Reopen" if closed else "Close"}</button></div></form>"""
         elif f["state"] == "open":
+            steps = (0, 50, 60, 70, 75, 80, 90, 100)
+            if stays.is_stay(f):  # the rule's own amount first among the answers
+                steps = tuple(sorted({*steps, 20, 40, int(f["percent"])}))
             choices = "".join(
-                _opt(v, "no" if v == 0 else f"{v}% off", f["percent"])
-                for v in (0, 50, 60, 70, 75, 80, 90, 100)
+                _opt(v, "no" if v == 0 else f"{v}% off", f["percent"]) for v in steps
             )
             act = f"""<form method="post" action="{PATH}/offer" class="f"><input type="hidden" name="csrf" value="{csrf}">
 <input type="hidden" name="id" value="{E(f["id"])}"><label>Answer <select name="percent">{choices}</select></label>
@@ -391,11 +402,22 @@ def page_html(svc: Services, who: dict[str, Any], msg: str, err: str) -> str:
             )
         chat = sales.offer_chat_link(svc, f)
         link = f' · <a href="{E(chat)}">the thread in the chat</a>' if chat else ""
-        asks = (
-            sales.TYPE_NAMES[sales.offer_type(f)]
-            if plain
-            else f"{sales.offer_what(f)} · asks {f['percent']}% off"
-        )
+        if plain:
+            asks = sales.TYPE_NAMES[sales.offer_type(f)]
+        elif stays.is_stay(f):
+            # the admins see the zip (never public), and what an approval grants
+            r = stays.reward_view(svc, f)
+            asks = sales.offer_what(f) + (
+                f" · zip {f['place']['zip']}" if f["place"].get("zip") else ""
+            )
+            asks += f" · {'gets' if f['state'] == 'accepted' else 'an approval gives'} " + (
+                stays.reward_words(r) if r else "nothing (no reward rule is set)"
+            )
+            house = f.get("house") or {}
+            if f["state"] == "accepted" and not house.get("done"):
+                asks += " · their membership and their house's group are still being made"
+        else:
+            asks = f"{sales.offer_what(f)} · asks {f['percent']}% off"
         more = "".join(
             f" · {E(x)}"
             for x in (
@@ -427,8 +449,15 @@ def page_html(svc: Services, who: dict[str, Any], msg: str, err: str) -> str:
             "its web page with the slug <b>requests</b> and make it public (the channel's settings "
             "in the chat). It then shows here.</p>"
         )
+    rule = st.get("stay_reward")
+    stay_form = f"""<details id="stays"{" open" if rule else ""}><summary>A place to stay: what it is worth</summary>
+<form method="post" action="{PATH}/stays" class="f"><input type="hidden" name="csrf" value="{csrf}">
+<label>Reward rule (JSON) <textarea name="stay_reward" rows="4" spellcheck="false" placeholder='{{"full_from": 4, "full": {{"percent": 100, "ticket": "…"}}, "night": {{"percent": 40, "tickets": ["…"]}}}}'>{E(json.dumps(rule) if rule else "")}</textarea></label>
+<p class="hint">Someone who offers a place to stay hosts nights × people "person-nights". From <code>full_from</code> of them: the <code>full</code> grant, once (a ticket's id, or <code>"product"</code> for a pass). Fewer: <code>night.percent</code> off any of <code>night.tickets</code>, once per person-night. Ticket ids are the ones of the events' tickets. Approved, the host becomes a member and the steward of a private group named after their place. Empty: no offers of a place to stay.</p>
+<div class="actions"><button class="btn" type="submit">Save</button></div></form></details>"""
     offers = (
-        f'<h2 id="offers">Offers in kind</h2>{chooser}{orow or "<p class=hint>No offers yet.</p>"}'
+        f'<h2 id="offers">Offers in kind</h2>{chooser}{stay_form}'
+        f"{orow or '<p class=hint>No offers yet.</p>'}"
     )
     # ── orders
     rrow = trow = ""
@@ -645,6 +674,24 @@ def register(app: FastAPI) -> None:
             return back(request, err="expired")
         await run_in_threadpool(sales.save_settings, s, {"requests_channel": channel})
         return back(request, msg="picks", at="offers")
+
+    @app.post("/console/sales/stays")
+    @admin_only
+    async def stay_reward(request: Request, me: dict[str, Any], form: Any):
+        s = svc(request)
+        try:
+            rule = await run_in_threadpool(
+                stays.clean_reward, s, str(form.get("stay_reward") or "")
+            )
+        except stays.RewardError as exc:
+            return back(request, err=str(exc.args[0]), at="stays")
+        await run_in_threadpool(sales.save_settings, s, {"stay_reward": rule})
+        log.info(
+            "sales: %s %s the reward for a place to stay",
+            me["name"] or "an admin",
+            "set" if rule else "removed",
+        )
+        return back(request, msg="stay_reward" if rule else "stay_reward_off", at="stays")
 
     @app.post("/console/sales/offer")
     @admin_only

@@ -49,6 +49,11 @@ limit). While the first is still running: 409 `in_progress`. Only 2xx answers ar
 an error (a 503 `relay` too) the retry runs for real. The full rule:
 [website-accounts.md](website-accounts.md) "Retries".
 
+> **2026-12-05, `docs/stays.md`**: items also carry `tickets`, `ticket_list`, `place` and
+> `reward` (null unless the request lists several tickets or offers a place to stay; a place
+> never shows its zip), and the author's `me` gains `grants`, `place` (with their zip) and
+> `group_url`.
+
 ## 1. `GET /requests`
 
 The threads of the **requests channel**: the channel picked in the console (Sales → requests

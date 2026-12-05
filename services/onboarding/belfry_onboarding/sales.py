@@ -401,14 +401,40 @@ class Store:
                 ),
             )
 
-    def offers(self, key: str | None = None) -> list[dict[str, Any]]:
-        sql, args = "SELECT data FROM offers", []
+    def offers(self, key: str | None = None, state: str | None = None) -> list[dict[str, Any]]:
+        sql, args = "SELECT data FROM offers WHERE 1=1", []
         if key:
-            sql += " WHERE key = ?"
+            sql += " AND key = ?"
             args.append(key)
+        if state:
+            sql += " AND state = ?"
+            args.append(state)
         with self._lock:
             rows = self._db.execute(sql + " ORDER BY created DESC", args).fetchall()
         return [json.loads(r[0]) for r in rows]
+
+    def update_offer(self, fid: str, **vals: Any) -> dict[str, Any]:
+        """Change fields of an offer, read and written in one transaction (stays.py: the steps
+        after an approval never write over an edit made meanwhile)."""
+        with self.tx() as db:
+            row = db.execute("SELECT data FROM offers WHERE id = ?", (fid,)).fetchone()
+            if row is None:
+                raise KeyError(fid)
+            f = json.loads(row[0])
+            f.update(vals)
+            db.execute(
+                "UPDATE offers SET state = ?, data = ? WHERE id = ?",
+                (f["state"], json.dumps(f), fid),
+            )
+        return f
+
+    def request_number(self, channel: str, root: str) -> int | None:
+        """A thread's public number, when it was given one (read only)."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT number FROM request_numbers WHERE channel = ? AND id = ?", (channel, root)
+            ).fetchone()
+        return int(row[0]) if row else None
 
     # the public requests' numbers (webrequests.py): "#42", given once, never reused
     def request_numbers(self, channel: str, ids: list[str]) -> dict[str, int]:
@@ -640,6 +666,8 @@ def settings(svc: Services, env: str = "live") -> dict[str, Any]:
         # (salesodoo.ensure_ticket_product), and whether Odoo refused to let it make one
         "ticket_product_auto": _int(st.get("ticket_product_auto")),
         "ticket_product_refused": bool(st.get("ticket_product_refused")),
+        # what a place to stay is worth (stays.py, docs/stays.md §3); None: stays are off
+        "stay_reward": st.get("stay_reward") if isinstance(st.get("stay_reward"), dict) else None,
     }
     if _env(env) == "test":
         t = _param(svc, TEST_SETTINGS_PARAM)
@@ -1041,9 +1069,11 @@ def make_codes(
     bound_email: str = "",
     ticket: str | None = None,
     ticket_name: str = "",
+    tickets: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """TICKET (a 30402's d tag, with its name for the console): a code for that event ticket
-    alone, as an approved offer for a ticket gets (never with PRODUCT_ID)."""
+    alone, as an approved offer for a ticket gets (never with PRODUCT_ID). TICKETS: a code for
+    any of those event tickets (a host's reward, stays.py), USES times in all."""
     from .holder_invites import ApiError
 
     try:
@@ -1054,6 +1084,9 @@ def make_codes(
         raise ApiError(422, "invalid", "percent: 1 to 100.")
     if not 1 <= uses <= 1000 or not 1 <= count <= 500:
         raise ApiError(422, "invalid", "uses: 1 to 1000; count: 1 to 500.")
+    if tickets:
+        product_id = None
+        ticket = None
     if ticket:
         product_id = "ticket:" + ticket  # ticketsales.PREFIX: what a ticket's order is of
     elif product_id and product(svc, product_id) is None:
@@ -1074,7 +1107,8 @@ def make_codes(
                 "code": code,
                 "percent": percent,
                 "product": product_id or None,
-                **({"ticket_name": ticket_name[:200]} if ticket else {}),
+                **({"ticket_name": ticket_name[:200]} if ticket or tickets else {}),
+                **({"tickets": ["ticket:" + d for d in tickets]} if tickets else {}),
                 "uses": uses,
                 "used": [],  # order ids holding a use
                 "expires": str(expires) if expires else None,
@@ -1122,9 +1156,12 @@ def _usable(
         theirs = verified_email and verified_email.lower() == (c.get("bound_email") or "").lower()
         if not (mine or theirs):
             return "unknown_code"
-    if c.get("product") and c["product"] != pid:
+    if c.get("tickets"):
+        if pid not in c["tickets"]:
+            return "unknown_code"  # a code for a set of event tickets: only for those
+    elif c.get("product") and c["product"] != pid:
         return "unknown_code"
-    if pid.startswith("ticket:") and c.get("product") != pid:
+    elif pid.startswith("ticket:") and c.get("product") != pid:
         return "unknown_code"  # a code for any product is for passes, never for tickets
     if c.get("expires") and dt.date.fromisoformat(c["expires"]) < today():
         return "unknown_code"
@@ -1770,9 +1807,10 @@ def _offer_author(svc: Services, f: dict[str, Any], thread_key: str) -> bool:
     return webthreads.is_author(svc, root, thread_key)
 
 
-def _offer_code(svc: Services, key: str, fid: Any, thread_key: str) -> str:
+def _offer_code(svc: Services, key: str, fid: Any, thread_key: str, pid: str = "") -> str:
     """POST /checkout ``"offer"``: the code of that approved offer, for its proven author (the
-    key that made the offer signs, or the request carries the thread's own key)."""
+    key that made the offer signs, or the request carries the thread's own key). An offer with
+    several grants (stays.py): the best one for PID."""
     from .holder_invites import ApiError
 
     f = store(svc).offer(fid) if isinstance(fid, str) and OFFER_RE.match(fid) else None
@@ -1786,7 +1824,9 @@ def _offer_code(svc: Services, key: str, fid: Any, thread_key: str) -> str:
             raise ApiError(403, "not_author", "Only the request's author uses its approval.")
     if f["state"] != "accepted" or not f.get("code"):
         raise ApiError(409, "not_approved", "This request is not approved.")
-    return f["code"]
+    from . import stays
+
+    return stays.best_code(svc, f, pid) or f["code"]
 
 
 def _checkout(
@@ -1827,7 +1867,7 @@ def _checkout(
     if by_offer:
         if code:
             raise ApiError(422, "invalid", 'Send "code" or "offer", one of them.')
-        code = _offer_code(svc, key, data["offer"], thread_key)
+        code = _offer_code(svc, key, data["offer"], thread_key, pid)
     return_url = _own_url(svc, data.get("return_url"))
     ipt = ip_tag(svc, ip)
     st = store(svc)
@@ -1874,6 +1914,14 @@ def _checkout(
     vat_valid = False
     sells = can_sell
     proven = acct["email"] if acct and acct["verified"] else ""
+    auto = False
+    if not code:
+        # no code typed, no offer named: the best unused grant of the buyer's own approved
+        # offers (docs/stays.md §2). Only the author's: their key or their proven address.
+        from . import stays
+
+        code = stays.own_grant(svc, key, pid, proven)
+        auto = by_offer = bool(code)
     if wanted is not None:
         # the switch, who may have it, and whether tickets can be invoiced at all. An approved
         # offer at 100% goes through while the switch is off: nothing is sold
@@ -1953,6 +2001,11 @@ def _checkout(
             if code:
                 c = st.code(code, db)
                 why = _usable(c, pid, key, proven, by_offer)
+                if why and auto and not (wanted is not None and given):
+                    # their own grant was taken by another order of theirs meanwhile: this
+                    # one goes on without it (never a second use, never a refusal for that)
+                    code, why, c = "", None, None
+            if code:
                 if why:
                     raise ApiError(
                         404 if why == "unknown_code" else 409,
@@ -2657,9 +2710,9 @@ def tick(svc: Services, force: bool = False) -> None:
     if not force and time.monotonic() - _last_tick["at"] < TICK_SECONDS - 5:
         return
     _last_tick["at"] = time.monotonic()
-    from . import salesmail
+    from . import salesmail, stays
 
-    for job in (expire_holds, retry, _read_invoices, salesmail.deliver_due):
+    for job in (expire_holds, retry, _read_invoices, stays.round, salesmail.deliver_due):
         try:
             job(svc)
         except Exception as exc:  # noqa: BLE001 — next round
@@ -2801,6 +2854,16 @@ def type_lines(rtype: str) -> tuple[str, ...]:
 def offer_what(f: dict[str, Any]) -> str:
     """What an offer asks for, by name: "<ticket> · <event>" (as the invoice names a ticket),
     or the product's id for an offer made for a product."""
+    from . import stays
+
+    if stays.is_stay(f):
+        return "A place to stay: " + stays.place_words(f)
+    if len(f.get("ticket_list") or []) > 1:
+        names = [
+            f"{r.get('ticket_title') or 'Ticket'} · {r.get('event_title') or 'Event'}"
+            for r in f["ticket_list"]
+        ]
+        return f"{len(names)} tickets: " + "; ".join(names)
     if f.get("ticket"):
         return f"{f.get('ticket_title') or 'Ticket'} · {f.get('event_title') or 'Event'}"
     return str(f.get("product") or "")
@@ -2831,6 +2894,18 @@ def offer_answer(svc: Services, f: dict[str, Any], mine: bool = False) -> dict[s
         out.update(
             ticket=f["ticket"], event=f["event"], event_link=ticketsales.link(svc, f["event"])
         )
+    from . import stays
+
+    if f.get("tickets"):  # several tickets on one request (docs/stays.md §1)
+        out["tickets"] = list(f["tickets"])
+    if stays.is_stay(f):
+        # a place to stay (docs/stays.md §3): the zip only for its author
+        out["place"] = dict(f["place"]) if mine else stays.public_place(f)
+        out["reward"] = stays.reward_view(svc, f)
+    if mine and (f.get("tickets") or stays.is_stay(f)) and f["state"] == "accepted":
+        out["grants"] = stays.grants(svc, f)
+        if url := stays.group_url(svc, f):
+            out["group_url"] = url
     if f.get("title"):
         out["title"] = f["title"]  # the thread's title: the person's own, or the generated one
     if f.get("url"):
@@ -2957,6 +3032,31 @@ def make_offer(
     if rtype is not None and (not isinstance(rtype, str) or rtype not in REQUEST_TYPES):
         raise ApiError(422, "invalid", "type: " + ", ".join(REQUEST_TYPES) + ".")
     plain = rtype in PLAIN_TYPES
+    from . import stays
+
+    # a place to stay (docs/stays.md §3): ``label: "stay"`` with a ``place``. (The label alone,
+    # with a product or a ticket and a percent, is the offer in kind it always was.)
+    stay = data.get("place") is not None
+    place: dict[str, Any] | None = None
+    if stay:
+        if plain or data.get("label") != "stay":
+            raise ApiError(422, "invalid", 'place: only with "label": "stay".')
+        for field in ("product", "ticket", "tickets", "percent"):
+            if data.get(field) is not None:
+                raise ApiError(
+                    422, "invalid", f"{field}: not for a place to stay (leave it out)."
+                )
+        if data.get("kind") not in (None, "in_kind") or rtype not in (None, "in_kind"):
+            raise ApiError(422, "invalid", "A place to stay is an offer in kind.")
+        place = stays.clean_place(data["place"])
+        stays.nights(data)
+        if stays.rule(svc) is None:
+            raise ApiError(409, "stays_off", "This belfry takes no offers of a place to stay yet.")
+    ticket_ids = stays.ticket_ids(data)  # several tickets on one request (docs/stays.md §1)
+    if ticket_ids is not None:
+        if data.get("ticket") is not None and data["ticket"] != ticket_ids[0]:
+            raise ApiError(422, "invalid", 'Send "ticket" or "tickets", one of them.')
+        data = {**data, "ticket": ticket_ids[0]}
     if plain:
         for field in ("product", "ticket", "percent", "kind", "label"):
             if data.get(field) is not None:
@@ -2971,8 +3071,11 @@ def make_offer(
             raise ApiError(422, "invalid", "label: only for type in_kind.")
         data = {**data, "kind": implied}
     wanted = None  # an event ticket instead of a product (ticketsales.py)
+    listed: list[Any] = []  # every ticket the request names (one, unless ``tickets``)
     if plain:
         p = {"id": rtype, "name": TYPE_NAMES[rtype]}
+    elif stay:
+        p = {"id": "stay", "name": "A place to stay"}
     elif (data.get("product") is None) == (data.get("ticket") is None):
         raise ApiError(422, "invalid", 'Send "product" or "ticket", one of them.')
     elif data.get("ticket") is not None:
@@ -2987,6 +3090,13 @@ def make_offer(
 
         events.refuse_requires(svc, wanted.t, key)
         p = {"id": ticketsales.PREFIX + wanted.t.d, "name": ticketsales.name(wanted)}
+        listed = [wanted]
+        for d in (ticket_ids or [])[1:]:  # each checked as the one ticket is
+            w = ticketsales.find(svc, d, offer=True)
+            events.refuse_requires(svc, w.t, key)
+            listed.append(w)
+        if len({w.t.d for w in listed}) != len(listed):
+            raise ApiError(422, "invalid", "tickets: each ticket once.")
     else:
         p = product(svc, str(data.get("product") or ""))
         if p is None:
@@ -3006,7 +3116,11 @@ def make_offer(
     if not name or not text or len(text) > 2000:
         raise ApiError(422, "invalid", "Say who you are and what you offer (2000 characters).")
     percent: int | None = None
-    if not plain:
+    if stay:
+        # what the rule gives for these nights, now: what the card's button approves
+        days_ = stays.nights(data)
+        percent = int(stays.reward(svc, {"place": place, "days": days_})["percent"])
+    elif not plain:
         try:
             percent = int(data.get("percent") if data.get("percent") not in (None, "") else 50)
         except (TypeError, ValueError) as exc:
@@ -3018,6 +3132,7 @@ def make_offer(
     label = offer_label(data)
     days = offer_days(data)
     own_title = request_title(data["title"]) if data.get("title") is not None else None
+    several = len(listed) > 1
     st = store(svc)
     # what waits for an answer: a plain request that is public waits for none (it may stay
     # open for good), so only its confirmation counts
@@ -3033,8 +3148,19 @@ def make_offer(
     ):
         raise ApiError(429, "too_many", "Too many offers for now.")
     fid = "f_" + "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz0123456789") for _ in range(16))
+    lead = ""  # a line of the card that is not the person's text (webthreads._body leaves it out)
     if plain:
         title = f"{name}: {TYPE_NAMES[rtype]}"
+    elif stay:
+        shown = {"place": place, "days": days}
+        title = f"{name}: a place to stay, {place['name']}"
+        lead = (
+            f"A place to stay: {stays.place_words(shown)}. On approval: "
+            f"{stays.reward_words(stays.reward(svc, shown))}."
+        )
+    elif several:
+        title = f"{name}: {percent}% off {len(listed)} tickets"
+        lead = f"{len(listed)} tickets: " + "; ".join(ticketsales.name(w)[:80] for w in listed)
     elif wanted is not None:
         day = ticketsales.one_day(wanted.ev)
         title = f"{name}: {percent}% off {p['name']}" + (f", {day}" if day else "")
@@ -3053,18 +3179,29 @@ def make_offer(
         ]
         card_text = f"{type_line(rtype)}\n\n{text}"  # webthreads._body leaves the line out
     else:
+        if stay:
+            # never the zip: the name, couch or room, how many people (and the nights' tag)
+            what = [["place", place["name"], place["bed"], str(place["people"])]]
+            buttons = [
+                ["button", f"offer-{percent}", "Approve", "primary", OFFER_ACTION],
+                ["button", "offer-no", "Decline", "danger", OFFER_ACTION],
+            ]
+        else:
+            what = [["ticket", w.t.d] for w in listed] or [["product", p["id"]]]
+            buttons = offer_buttons(percent)
         extra = [
             ["offer", fid],
             [TYPE_TAG, rtype],
-            ["ticket", wanted.t.d] if wanted is not None else ["product", p["id"]],
+            *what,
             ["percent", str(percent)],
             ["p", key],
             *([["offer-kind", kind]] if kind != "in_kind" else []),
             *([["offer-label", label]] if label else []),
             *([["offer-days", *days]] if days else []),
-            *offer_buttons(percent),
+            *([["offer-lead", lead]] if lead else []),
+            *buttons,
         ]
-        card_text = text
+        card_text = f"{lead}\n\n{text}" if lead else text
     posted = None
     if site is not None:
         # proven by the session: no confirmation link, the thread is public now
@@ -3091,8 +3228,17 @@ def make_offer(
     f = {
         "id": fid,
         "key": key,
-        "product": p["id"] if wanted is None and not plain else None,
+        "product": p["id"] if wanted is None and not plain and not stay else None,
         **(ticketsales.order_fields(wanted) if wanted is not None else {}),
+        **(
+            {
+                "tickets": [w.t.d for w in listed],
+                "ticket_list": [ticketsales.order_fields(w) for w in listed],
+            }
+            if ticket_ids is not None
+            else {}
+        ),
+        **({"place": place} if stay else {}),
         "type": rtype,
         "kind": kind,
         "name": name,
@@ -3113,6 +3259,7 @@ def make_offer(
     }
     if posted is not None:
         f.update(state="open", card=posted["id"], url=posted["url"], my_url=posted["my_url"])
+        f["account"] = key  # the account that posted it (a website session's own)
     st.put_offer(f)
     if posted is not None:
         _requests_changed()
@@ -3129,6 +3276,10 @@ def offer_posted(svc: Services, fid: str, event: dict[str, Any], url: str, my_ur
     if f is None or f["state"] != "confirm":
         return
     f.update(state="open", card=event["id"], url=url, my_url=my_url)
+    from . import webthreads
+
+    if event.get("pubkey") and event["pubkey"] != webthreads._groups_pubkey(svc):
+        f["account"] = event["pubkey"]  # the account behind the proven address posted it
     st.put_offer(f)
     _requests_changed()
 
@@ -3213,39 +3364,37 @@ def _decide_offer(svc: Services, fid: str, percent: Any, note: str, by: str) -> 
     if percent != 0 and not 20 <= percent <= 100:
         raise ApiError(422, "invalid", "percent: 0, or 20 to 100.")
     note = " ".join(str(note or "").split())[:500]
-    code = None
-    if percent:
-        code = make_codes(
-            svc,
-            percent,
-            f.get("product"),
-            1,
-            1,
-            None,
-            f"Offer from {f['name']}",
-            by,
-            fid,
-            bound_key=f["key"],
-            bound_email=f["email"],
-            ticket=f.get("ticket"),  # a ticket's offer: a code for that ticket alone
-            ticket_name=offer_what(f) if f.get("ticket") else "",
-        )[0]["code"]
+    from . import stays
+
+    # what the approval is worth: its grants, each one of the codes (docs/stays.md §2). One
+    # grant on the offer's ticket or product, as before; one per ticket of a request that
+    # lists several; a host's reward for a place to stay.
+    codes = stays.grant(svc, f, percent, by) if percent else []
     f.update(
         state="accepted" if percent else "declined",
         decided_percent=percent,
         note=note,
         decided_by=by[:100],
         decided_at=iso(now()),
-        code=code,
+        code=codes[0] if codes else None,
     )
+    if len(codes) > 1 or stays.is_stay(f):
+        f["codes"] = codes
     st.put_offer(f)
+    words = f"Approved: {percent}% off."
+    if percent and stays.is_stay(f):
+        words = f"Approved: {stays.reward_words(f['reward'])}."
+    elif percent and len(codes) > 1:
+        words = f"Approved: {percent}% off each of the {len(codes)} tickets."
     _reply_in_thread(
-        svc,
-        f,
-        (f"Approved: {percent}% off." if percent else "Not this time.")
-        + (f" {note}" if note else ""),
+        svc, f, (words if percent else "Not this time.") + (f" {note}" if note else "")
     )
     _requests_changed()
+    if percent and stays.is_stay(f):
+        # a member, and the steward of their house's group (docs/stays.md §4). The approval
+        # stands whatever happens here: what could not be done now, the tick does
+        stays.try_settle(svc, fid)
+        f = st.offer(fid) or f
     from . import salesmail
 
     salesmail.offer_answer(svc, f)
@@ -3294,7 +3443,11 @@ async def offer_decide_press(p: Any) -> Any:
         return actions.Result.error("no_target", "This message is not an offer here.")
     bid = p.button["id"]
     percent = 0 if bid == "offer-no" else int(bid.removeprefix("offer-") or 0)
-    if percent and percent not in OFFER_ASKED:
+    from . import stays
+
+    if percent and percent not in OFFER_ASKED and not (
+        stays.is_stay(f) and percent == f.get("percent")
+    ):
         return actions.Result.error("no_target")
     name = await run_in_threadpool(actions._name, svc, p.press["pubkey"])
     from .holder_invites import ApiError
@@ -3303,6 +3456,8 @@ async def offer_decide_press(p: Any) -> Any:
         await run_in_threadpool(decide_offer, svc, fid, percent, "", name)
     except ApiError as exc:
         return actions.Result.error("gone" if exc.error == "decided" else "failed", exc.message)
+    if percent and stays.is_stay(f):
+        return actions.Result("ok", f"Approved by {name}.", closed=True)
     if percent:
         return actions.Result("ok", f"Approved by {name}: {percent}% off.", closed=True)
     return actions.Result("ok", f"Declined by {name}.", closed=True)
@@ -3436,6 +3591,23 @@ def register(app: FastAPI) -> None:
         if not own(s):
             raise ApiError(409, "unsupported", "Selling needs the belfry's own register.")
         out = await run_in_threadpool(listing, s)
+        if request.headers.get("authorization"):
+            # a signed caller: their own approved requests' discounts (docs/stays.md §2). A
+            # signature that doesn't hold is nobody's: the public list
+            from . import sitesessions, stays
+
+            try:
+                _s, key, _ = await _signed(request, "GET")
+            except ApiError:
+                key = ""
+            if key:
+                acting, _site = await run_in_threadpool(sitesessions.acting, s, key)
+                mine = await run_in_threadpool(stays.discounts, s, acting or key)
+                rows = [
+                    {**p, "discount": mine[p["id"]]} if p["id"] in mine else p
+                    for p in out["products"]
+                ]
+                return JSONResponse({**out, "products": rows}, headers=NO_STORE)
         return JSONResponse(out, headers={"Cache-Control": "public, max-age=30"})
 
     @app.post(API + "/codes/check")

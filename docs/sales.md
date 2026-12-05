@@ -914,3 +914,16 @@ The card's buttons in the chat are what was asked (primary), the two steps neare
 Decline (ids `offer-<n>`, `offer-no`); the console and `POST /offers/<id>/decide` take 0 or
 any amount from 20 to 100. `label` also takes `stay` (a place to stay offered to a villager),
 shown as "Place to stay".
+
+## 13. Several tickets, grants, a place to stay (2026-12-05)
+
+`docs/stays.md`. In short: `POST /offers` takes `tickets` (1 to 14 ids) instead of `ticket`; an
+approval is a list of grants, used at `POST /checkout` by the author with no code typed (the
+key that made the request, or an account proven with its address; `offer` still works, and so
+does the mailed code of a single ticket or product); `GET /events/<link>` and a signed
+`GET /products` show `discount` on what a grant covers; `label: "stay"` with `place` and `days`
+is a place to stay, worth what the sales setting `stay_reward` says (409 `stays_off` without
+it), and approved its author becomes a member and the steward of a private group named after
+the place. A code may now be for a set of tickets (`tickets` on the code's row): only a
+host's reward makes one.
+

@@ -539,7 +539,9 @@ def _type_line(e: dict[str, Any], text: str | None = None) -> str:
 
     lines = sales.type_lines(named)
     if not lines:
-        return ""
+        # an offer's own lead line (sales.make_offer: the tickets a request lists, a place to
+        # stay): said by the card's ``offer-lead`` tag, never part of the person's text either
+        return _tag(e, "offer-lead")
     if text is None:
         text = _untitled(e)
     return next((ln for ln in lines if text.startswith(ln)), lines[0])
