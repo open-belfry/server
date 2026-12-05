@@ -438,46 +438,38 @@ def test_nothing_is_stored_when_the_message_cannot_be_posted(belfry):
         assert listed(c, ada)[0]["event"] == e["id"]
 
 
-def test_the_old_forms_application_is_a_message_by_the_belfry(belfry, keycast):
+def test_the_old_forms_application_is_not_a_message(belfry, keycast):
+    """Nobody proved the address and anyone can send that form: it stays a row in the list,
+    never a message in the members' group (lead, 2026-12-05)."""
     rsvc, _k, ada, rule, groups = belfry
     olga = "olga@example.org"
     with TestClient(create_app(rsvc)) as c:
         body = {"email": olga, "motivation": WHY, "agreed": [rule], "name": "Olga Old"}
         assert c.post("/api/apply", json=body).json() == {"ok": True}
-        e = request_of(groups)
-        # nobody proved the address: no account signs, the groups key posts what was typed
-        assert e["pubkey"] == GROUPS_KEY and e["content"] == WHY
-        assert ["name", "Olga Old"] in e["tags"] and ["form", "1"] in e["tags"]
+        assert not of(groups, 9, h="joining") and not of(groups, 9000, h="joining")
         assert olga not in json.dumps(groups.events)
-        assert not of(groups, 9000, h="joining")
         assert not rsvc.odoo.search_read("res.partner", [["email", "=", olga]], ["id"])
         [item] = listed(c, ada)
-        assert item["event"] == e["id"] and item["verified"] is False
-        # accepted as before: an invite; the message says accepted
+        assert not item.get("event") and item["verified"] is False
+        # accepted as before: an invite
         r = call(c, ada, "/applications", {"decide": item["id"], "approve": True})
         assert r.json()["application"]["state"] == "invited"
-        [label] = of(groups, 1985, h="joining")
-        assert ["l", "accepted", "belfry/request"] in label["tags"]
 
 
 def test_the_owner_of_the_address_asks_again_in_their_own_words(belfry, keycast):
     rsvc, _k, ada, rule, groups = belfry
-    bob, _ = held(rsvc, keycast, "bob@belfry.test", "Bob")
     nora = PrivateKey()
     with TestClient(create_app(rsvc)) as c:
         body = {"email": NORA, "motivation": "typed by anyone", "agreed": [rule]}
         assert c.post("/api/apply", json=body).json() == {"ok": True}
-        first = request_of(groups)
-        put(groups, 7, pk(bob), "👍", [["e", first["id"]], ["k", "9"]], at=1_790_000_000)
+        assert not of(groups, 9, h="joining")
         assert apply(c, nora, rule, name="Nora New").json() == {"state": "pending"}
-        # their own message replaces the form's (deleted by the groups key); the vouch is kept
-        [gone] = of(groups, 9005, h="joining")
-        assert ["e", first["id"]] in gone["tags"]
-        mine = [e for e in of(groups, 9, h="joining") if e["pubkey"] != GROUPS_KEY]
-        assert [e["content"] for e in mine] == [WHY]
+        # their own message, now that the address is proven
+        mine = of(groups, 9, h="joining")
+        assert [e["content"] for e in mine] == [WHY] and mine[0]["pubkey"] != GROUPS_KEY
         [item] = listed(c, ada)
         assert item["event"] == mine[0]["id"] and item["verified"] is True
-        assert item["vouches_by"] == [{"pubkey": pk(bob), "name": "Bob", "at": 1_790_000_000}]
+
 
 
 def test_a_saved_guest_asks_from_the_app_with_their_own_key(belfry, keycast):

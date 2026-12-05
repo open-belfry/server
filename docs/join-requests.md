@@ -27,7 +27,7 @@ it yet shows it as an ordinary channel, which works: its members can react and r
 ## 2. The request
 
 When a person's request becomes a waiting request (their address is proven:
-`POST /apply/verify`; a saved guest's `{"apply": …}`; the old form's application once made),
+`POST /apply/verify`; a saved guest's `{"apply": …}`),
 the belfry posts ONE message in `joining`:
 
 - kind 9, `h` = `joining`, content = what they wrote (their motivation; empty allowed),
@@ -58,12 +58,7 @@ An older app asks for a new code. The contact made at the first try is the one t
 the next. A guest's `{"apply": …}` answers 503 the same way and keeps nothing. One request,
 one message: a repeat finds it.
 
-**The old form** (`/apply`, `POST /api/apply`): nobody proved the address, so there is no
-account to sign with and none is made. The **groups key** posts the message (the same tags,
-plus `["form", "1"]`), best effort: the application is in either way. When the owner of the
-address later proves it (`/apply/verify`), their own words are posted as their own message,
-the form's message is deleted by the groups key (9005) and the 👍 it had are kept on the
-application.
+**The old form** (`/apply`, `POST /api/apply`): nobody proved the address and anyone can send it, so it is NOT posted as a message (lead, 2026-12-05): it stays a row in the list, as before, without `event`, vouched through the API. It becomes a message when its owner proves the address from the chat.
 
 A saved guest who holds their own key (the signer can't sign for them), and a belfry without
 a groups relay: the request has no message and is shown from the list alone.
@@ -126,7 +121,7 @@ only while the request waits and only to a proven address (never to an old form'
 a kind 1985 by the groups key, `L` `belfry/request`, `l` `accepted` | `declined`, `e` = the
 request, `p` = its author, `h`, `["by", <the key of the admin who decided, or "vouches">]`
 (never an e-mail address). Written right after the work (`membership.work`, `settle`); when
-that fails, by the round, for 7 days. The old form's `invited` is `accepted` on the message.
+that fails, by the round, for 7 days.
 Accepted: the membership opens on the contact that signed the request, so the member has the
 same key, keeps what they wrote, and reads the thread in the app from then on. Declined: the
 thread stays, marked declined; the person's access to it (§4) ends 7 days later. There is no
@@ -171,7 +166,7 @@ Tests run against a relay stand-in that takes everything. On zooid these are ass
    are enough to sign; nothing else knows them. So accepting takes the path it always took
    (`application_pass`, a new member pass), on the contact that signed.
 2. **In the group for the write only** (the contract: admitted as a reading guest). See §2.
-3. **The old form's message is the groups key's**: no proven address, no account.
+3. **The old form's application is not a message** (changed by the lead after the build): no proven address, so no account and no post.
 4. **`proof` on a 503 of verify**: the code is spent when the post fails.
 5. **Vouches**: "their 👍 that is still there", not "the latest reaction per person" (a second
    emoji would have taken the vouch back).

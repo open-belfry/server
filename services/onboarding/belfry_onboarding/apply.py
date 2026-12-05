@@ -129,7 +129,9 @@ def submit(svc: Services, vals: dict[str, Any]) -> int:
 
     # the members see it as a message in the group ``joining`` too (best effort: nobody proved
     # this address, so the groups key posts it; docs/join-requests.md §2)
-    joinrequests.post_form(svc, int(app_id))
+    # NOT posted as a message in the members' group (lead, 2026-12-05): nobody proved this
+    # address, and anyone can send this form, so it stays a row in the list as before. It
+    # becomes a message when its owner proves the address from the chat (applyverified.py).
     return int(app_id)
 
 
