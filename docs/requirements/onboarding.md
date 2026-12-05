@@ -181,3 +181,10 @@ docs/website-accounts.md, docs/setup.md, docs/agents.md. Canvas: onboarding, inv
   outcome is written on the message (kind 1985, `belfry/request`, `accepted` | `declined`).
   A person who is not a member is never left standing in the group: the belfry puts their
   key in for each write and takes it out again. (lead, 2026-12-05) → docs/join-requests.md
+- **ONB-87** [server] [apps] A person who offers a place to stay becomes a member once their
+  offer is approved, and the steward of the closed group of their house, where they invite
+  people and accept those who ask; a guest can apply to join such a group. "Host is indeed a
+  member once his proposal to host has been approved and becomes the steward of the closed
+  group of his house. And he can invite people in the closed group. And guest can apply to
+  join such group." (owner, 2026-12-05) → docs/stays.md. To confirm: how a guest who is
+  accepted reads an encrypted group (guests are kept out of encryption today).
