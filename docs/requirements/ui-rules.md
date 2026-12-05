@@ -247,3 +247,9 @@ screen and every review starts from these rules; UI-71 is their first statement.
 - **UI-79** [canvas] [apps] A new screen is made of the components that exist (the reaction
   chips with the smiley-plus, the feed's "N replies" chip, the thread screen) before
   anything new is drawn or built. (owner, 2026-12-05, as recorded by the canvas)
+- **UI-80** [apps] The waiting states of UI-74 show only when the app is offline or when the
+  belfry has not answered after 2 seconds. Online, with an answer inside 2 seconds, the new
+  value simply takes its place: no mark, no "new under old" row, nothing moves. A refusal
+  shows whenever it comes. "Since 95% of the time people will be connected and would get an
+  immediate feedback, we should avoid making the interface jump. So maybe only when offline
+  or if it takes more than 2s we should show this." (owner, 2026-12-05) → local/pattern
