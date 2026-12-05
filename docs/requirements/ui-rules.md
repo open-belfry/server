@@ -195,3 +195,40 @@ invite pages, print views) and the canvas, unless the line says otherwise.
   queue of events that still need to sync. So everything should be super responsive and work
   offline and sync when back online." (owner, 2026-12-04, after Accept on a join request
   failed and was slow on iPhone)
+
+## Local first (a founding principle)
+
+"You really need to think as the webapp and android and iPhone as just browsers with their own
+local storage that stores all the events that they need for offline and fast rendering. All
+actions are instant because they record themselves locally." (owner, 2026-12-05). Every new
+screen and every review starts from these rules; UI-71 is their first statement.
+
+- **UI-72** [apps] An app is a browser of events with its own store. Everything it shows comes
+  from events kept on the device (messages, lists, settings, requests, device lists, roles,
+  what the server answered last); the network only brings new events and takes away the ones
+  made here. No screen waits for the network to draw, and none is empty offline when it was
+  ever seen online. (owner, 2026-12-05)
+- **UI-73** [apps] Every action records itself on the device first and shows at once; then it
+  syncs from the outbox. That includes actions the belfry carries out and checks only the
+  belfry can give ("Same for name check"): the app shows what the person asked for and keeps
+  asking the belfry until it has an answer. (owner, 2026-12-05) → UI-71
+- **UI-74** [apps] Something that needs the belfry's confirmation shows its state with the same
+  marks as a message (MSG-80…86): clock = not sent yet, one tick = at the belfry, waiting for
+  its check, confirmed = the mark goes (or two ticks where a second party must act), red ! =
+  refused, with the reason on tap. A changed value shows at once UNDER the one it replaces,
+  with its mark, and takes its place only when the belfry confirms: "when showing a username
+  change you should show immediately the new one below the existing one with only one tick or
+  error until it properly replaces the old one". Never a spinner that locks the screen.
+  (owner, 2026-12-05) → canvas "Local first"
+- **UI-75** [apps] The app keeps a log of every event it received or sent, with each one's
+  sync state (waiting, sent, confirmed, refused and why), and lets a person try one again or
+  cancel it. It is reached from a discreet row in the settings (About / Diagnostics), not
+  from the main screens. Cancelling something not yet confirmed undoes what the screen
+  showed. No secrets and no message text of encrypted conversations in the log. (owner,
+  2026-12-05) → canvas "Local first"
+- **UI-76** [apps] [server] What only the belfry can make (a sign-in code, an invite link, a
+  ticket for a guest) is still asked for at once and shown as waiting with the same marks;
+  it fails fast with a plain reason, never with the browser's own words, and never says
+  "there is no such thing" when the cause is no connection. Every call has a timeout. The
+  server answers a repeated call the same way, so the outbox may send it again. (lead,
+  2026-12-05, from the three apps' audits)
