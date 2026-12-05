@@ -138,7 +138,8 @@ def test_an_approval_is_a_code_for_that_ticket_alone(fair, reqs, monkeypatch, ke
     monkeypatch.setattr(apps, "admin_pubkeys", lambda svc: {pk(ada)})
     me = PrivateKey()
     with TestClient(create_app(rsvc)) as c:
-        fid, card, _k = ask(c, relay, me, product=None, ticket=DAY)
+        # asked at 75, a step of before 2026-12-05: still approved at it
+        fid, card, _k = ask(c, relay, me, product=None, ticket=DAY, percent=75)
         mailer.SENT.clear()
         res = press(rsvc, card, "offer-75", pk(ada))  # the chat's button decides it too
         assert res.status == "ok" and res.text == "Approved by Ada: 75% off."

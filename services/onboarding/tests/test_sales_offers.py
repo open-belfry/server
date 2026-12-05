@@ -90,7 +90,7 @@ def test_an_offer_is_public_once_its_author_confirms(offers, monkeypatch):
     me = PrivateKey()
     with TestClient(create_app(rsvc)) as c:
         assert c.get("/api/v1/products", headers={"Host": "belfry.belfry.test"}).json()["offers"]
-        r = call(c, me, "/offers", {**ASK, "percent": 20})
+        r = call(c, me, "/offers", {**ASK, "percent": 30})  # not one of the steps
         assert r.status_code == 422
         r = call(c, me, "/offers", ASK)  # 50% unless asked otherwise
         assert r.status_code == 201 and r.json()["state"] == "confirm"
@@ -107,9 +107,9 @@ def test_an_offer_is_public_once_its_author_confirms(offers, monkeypatch):
         assert ["percent", "50"] in tags and ["p", pk(me)] in tags
         assert ["subject", "Kim Cook: 50% off Two-week pass in kind"] in tags
         assert [b["id"] for b in actions.parse_buttons(tags)] == [
-            "offer-50",
-            "offer-75",
-            "offer-100",
+            "offer-50",  # what was asked (a step of before), then the two steps nearest to it
+            "offer-60",
+            "offer-40",
             "offer-no",
         ]
         assert "kim@example.org" not in card["content"]
@@ -120,16 +120,16 @@ def test_an_offer_is_public_once_its_author_confirms(offers, monkeypatch):
         assert call(c, PrivateKey(), f"/offers/{fid}", method="GET").status_code == 404
         # the decision: admins only, on the offer's own card
         monkeypatch.setattr(apps, "admin_pubkeys", lambda svc: {pk(ada)})
-        res = press(rsvc, card, "offer-75", pk(me))
+        res = press(rsvc, card, "offer-60", pk(me))
         assert res.status == "error" and res.code == "not_allowed"
         forged = {**card, "id": "9" * 64}
-        assert press(rsvc, forged, "offer-75", pk(ada)).code == "no_target"
+        assert press(rsvc, forged, "offer-60", pk(ada)).code == "no_target"
         mailer.SENT.clear()
-        res = press(rsvc, card, "offer-75", pk(ada))
-        assert res.status == "ok" and res.closed and res.text == "Approved by Ada: 75% off."
+        res = press(rsvc, card, "offer-60", pk(ada))
+        assert res.status == "ok" and res.closed and res.text == "Approved by Ada: 60% off."
         reply = [e for e in relay.events if e["kind"] == 1111][-1]
         assert (
-            reply["content"] == "Approved: 75% off." and ["e", card["id"], "", GK] in reply["tags"]
+            reply["content"] == "Approved: 60% off." and ["e", card["id"], "", GK] in reply["tags"]
         )
         assert "-" not in reply["content"]  # no code in public
         res = press(rsvc, card, "offer-no", pk(ada))
@@ -140,7 +140,7 @@ def test_an_offer_is_public_once_its_author_confirms(offers, monkeypatch):
         r = call(c, PrivateKey(), "/codes/check", {"product": "village-2027", "code": code})
         assert r.status_code == 404
         r = call(c, me, "/codes/check", {"product": "village-2027", "code": code})
-        assert r.json() == {"percent": 75, "left": 1}
+        assert r.json() == {"percent": 60, "left": 1}
         # or an account proven with the requester's address
         kim, _ = person(rsvc, "kim@example.org", "Kim")
         r = call(c, kim, "/codes/check", {"product": "village-2027", "code": code})
@@ -178,3 +178,17 @@ def test_the_console_decides_and_links_to_the_thread(offers, world, monkeypatch)
     assert sales.store(rsvc).offer(fid)["state"] == "declined"
     reply = [e for e in relay.events if e["kind"] == 1111][-1]
     assert reply["content"] == "Not this time. Full."
+
+
+def test_the_steps_that_can_be_asked_and_the_cards_buttons():
+    """Owner, 2026-12-05: 20, 40 and 60 are what people ask for, and 100 for volunteering and
+    hosting; 50 and 75 are the steps of before and still work."""
+    assert sales.OFFER_PERCENTS == (20, 40, 60, 100)
+    assert sales.OFFER_ASKED == (20, 40, 50, 60, 75, 100)
+    ids = lambda asked: [b[1] for b in sales.offer_buttons(asked)]  # noqa: E731
+    assert ids(40) == ["offer-40", "offer-60", "offer-20", "offer-no"]
+    assert ids(100) == ["offer-100", "offer-60", "offer-40", "offer-no"]
+    assert ids(20) == ["offer-20", "offer-60", "offer-40", "offer-no"]
+    assert ids(None) == ids(100)
+    assert [b[3] for b in sales.offer_buttons(60)] == ["primary", "", "", "danger"]
+    assert "stay" in sales.OFFER_LABELS

@@ -384,7 +384,7 @@ The form and the confirmation mail say in plain words that the request and the n
 public; the e-mail address is never shown on the public page (members can read it in the chat when the card falls back to the groups key). Once the link is pressed: a thread titled
 "<name>: <percent>% off <product> in kind" with the offer as its text, tagged `["offer", id]`,
 `["product", id]`, `["percent", n]`, `["p", <the requester's key>]`, and four buttons for the
-belfry's admins (docs/actions.md, `belfry:offer-decide`: 50%, 75%, 100%, Decline). Members
+belfry's admins (docs/actions.md, `belfry:offer-decide`: what was asked, the two steps nearest to it, Decline). Members
 answer in the thread in the chat; the requester comments with their link; replies are mailed
 back to them (webthreads.py).
 
@@ -903,3 +903,14 @@ booking payments in a journal, noticing a refund by its credit note.
 **Changed for belfries without Odoo**: a product with a price that was `cannot_sell` before is
 now sold as soon as a Stripe key or the bank details are set (`GET /products` → `can_sell:
 true`). Nothing changes for an environment with an Odoo connected.
+
+## 12. The steps of an offer in kind (2026-12-05)
+
+`POST /offers` `percent` is one of **20, 40, 60, 100** (the owner: "20, 40, and 60% discount.
+Those are the only discounts that people should be able to ask for", and 100 for volunteering
+and hosting). 50 and 75, the steps of before, are still accepted, and an offer made at one of
+them is approved at it. Anything else: 422 `invalid`. Without `percent` an old caller gets 50.
+The card's buttons in the chat are what was asked (primary), the two steps nearest to it, and
+Decline (ids `offer-<n>`, `offer-no`); the console and `POST /offers/<id>/decide` take 0 or
+any amount from 20 to 100. `label` also takes `stay` (a place to stay offered to a villager),
+shown as "Place to stay".

@@ -2685,7 +2685,13 @@ def _read_invoices(svc: Services) -> None:
 # is public, then a card in the channel tagged ["offer", id] with buttons for the belfry's
 # admins (docs/actions.md, belfry:offer-decide). A decision is a public reply in the thread;
 # the personal code goes only in the private mail to the requester.
-OFFER_PERCENTS = (50, 75, 100)
+# What may be asked for and what a card's buttons offer (owner, 2026-12-05: 20, 40 and 60, and
+# 100 for volunteering and hosting). 50 and 75 are the steps of before: an offer made at one
+# of them is still approved at it, and old callers that send them are not refused.
+OFFER_PERCENTS = (20, 40, 60, 100)
+OFFER_PERCENTS_BEFORE = (50, 75)
+OFFER_ASKED = tuple(sorted(OFFER_PERCENTS + OFFER_PERCENTS_BEFORE))
+ASKED_WORDS = "percent: " + ", ".join(str(n) for n in OFFER_PERCENTS) + "."
 
 
 def requests_site(svc: Services) -> tuple[str, dict[str, Any]] | None:
@@ -2843,16 +2849,23 @@ def close_button() -> list[list[str]]:
     return [["button", "close", "Close", "", CLOSE_ACTION]]
 
 
-def offer_buttons() -> list[list[str]]:
+def offer_buttons(asked: int | None = None) -> list[list[str]]:
+    """The card's buttons (at most four on a message): what was asked first, then the two
+    steps nearest to it, then Decline. The console approves any amount."""
+    asked = int(asked) if asked in OFFER_ASKED else 100
+    near = sorted((n for n in OFFER_PERCENTS if n != asked), key=lambda n: (abs(n - asked), n))
+    steps = [asked, *sorted(near[:2], reverse=True)]
     return [
-        ["button", "offer-50", "50% off", "", "belfry:offer-decide"],
-        ["button", "offer-75", "75% off", "", "belfry:offer-decide"],
-        ["button", "offer-100", "100% off", "primary", "belfry:offer-decide"],
-        ["button", "offer-no", "Decline", "danger", "belfry:offer-decide"],
+        *(
+            ["button", f"offer-{n}", f"{n}% off", "primary" if n == asked else "", OFFER_ACTION]
+            for n in steps
+        ),
+        ["button", "offer-no", "Decline", "danger", OFFER_ACTION],
     ]
 
 
-OFFER_LABELS = ("volunteer", "food", "workshop", "other")
+OFFER_ACTION = "belfry:offer-decide"
+OFFER_LABELS = ("volunteer", "stay", "food", "workshop", "other")
 OFFER_DAYS_MAX = 31
 
 
@@ -2997,9 +3010,9 @@ def make_offer(
         try:
             percent = int(data.get("percent") if data.get("percent") not in (None, "") else 50)
         except (TypeError, ValueError) as exc:
-            raise ApiError(422, "invalid", "percent: 50 to 100.") from exc
-        if not 50 <= percent <= 100:
-            raise ApiError(422, "invalid", "percent: 50 to 100.")
+            raise ApiError(422, "invalid", ASKED_WORDS) from exc
+        if percent not in OFFER_ASKED:
+            raise ApiError(422, "invalid", ASKED_WORDS)
     erase = erase_flag(data)
     public_name = public_name_flag(data)
     label = offer_label(data)
@@ -3049,7 +3062,7 @@ def make_offer(
             *([["offer-kind", kind]] if kind != "in_kind" else []),
             *([["offer-label", label]] if label else []),
             *([["offer-days", *days]] if days else []),
-            *offer_buttons(),
+            *offer_buttons(percent),
         ]
         card_text = text
     posted = None
@@ -3196,9 +3209,9 @@ def _decide_offer(svc: Services, fid: str, percent: Any, note: str, by: str) -> 
     try:
         percent = int(percent)
     except (TypeError, ValueError) as exc:
-        raise ApiError(422, "invalid", "percent: 0, or 50 to 100.") from exc
-    if percent != 0 and not 50 <= percent <= 100:
-        raise ApiError(422, "invalid", "percent: 0, or 50 to 100.")
+        raise ApiError(422, "invalid", "percent: 0, or 20 to 100.") from exc
+    if percent != 0 and not 20 <= percent <= 100:
+        raise ApiError(422, "invalid", "percent: 0, or 20 to 100.")
     note = " ".join(str(note or "").split())[:500]
     code = None
     if percent:
@@ -3281,7 +3294,7 @@ async def offer_decide_press(p: Any) -> Any:
         return actions.Result.error("no_target", "This message is not an offer here.")
     bid = p.button["id"]
     percent = 0 if bid == "offer-no" else int(bid.removeprefix("offer-") or 0)
-    if percent and percent not in OFFER_PERCENTS:
+    if percent and percent not in OFFER_ASKED:
         return actions.Result.error("no_target")
     name = await run_in_threadpool(actions._name, svc, p.press["pubkey"])
     from .holder_invites import ApiError

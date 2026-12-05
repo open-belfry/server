@@ -824,7 +824,13 @@ def thread_page(
     return _page(_title(root), body)
 
 
-OFFER_LABELS = {"volunteer": "Volunteer", "food": "Food", "workshop": "Workshop", "other": "Other"}
+OFFER_LABELS = {
+    "volunteer": "Volunteer",
+    "stay": "Place to stay",
+    "food": "Food",
+    "workshop": "Workshop",
+    "other": "Other",
+}
 
 
 def _offer_details(root: dict[str, Any]) -> str:
