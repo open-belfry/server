@@ -224,15 +224,20 @@ screen and every review starts from these rules; UI-71 is their first statement.
   an extra space and move the ui if there is an error so that we can retry. Same for
   changing username." (owner, 2026-12-05) → local/pattern. Changed on 2026-12-05: was "the
   new value shows UNDER the one it replaces until confirmed" (his first idea the same day).
-- **UI-75** [apps] The app has an **Outbox**: the list of what this device sent and what still
-  waits, each with its sync state (waiting, sent, confirmed, refused and why), where a person
-  can try one again or cancel it. Cancelling something not yet confirmed undoes what the
-  screen showed. A visible place counts the items that wait or failed and opens it. No
-  secrets and no message text of encrypted conversations in it. (owner, 2026-12-05) →
-  canvas "Local first". Changed on 2026-12-05: first drawn as a "Sync log" hidden at the end
-  of the settings that also listed what was received; "Outbox" is his word, and it lists
-  only what was sent. To confirm: where the count sits (drawn on the person's own picture,
-  top right of Today, which reverses "no own face top right" of 2026-11-16).
+- **UI-75** [apps] The belfry is a direct-message conversation, "because it actually is".
+  Everything a device sends is the same thing, a message, whether it goes to a contact, a
+  channel or the belfry (a profile update, a role change, a decision): each can be opened,
+  inspected as raw JSON, and cancelled while it has not been confirmed (which undoes what
+  the screen showed). The conversation with the belfry sits hidden at the top of Messages,
+  revealed by pulling down, and is pinned there while something outgoing is pending.
+  Pending outgoing messages show as a number on the Messages tab, told apart from the unread
+  count; a refusal shows a red ! and is answered by the belfry in that conversation, in
+  plain words. No secrets in what is shown. (owner, 2026-12-05, as recorded by the canvas)
+  → Local first, section E (local/belfry-*). Changed twice on 2026-12-05: first a "Sync
+  log" at the end of the settings, then an "Outbox" behind the person's picture on Today;
+  both are withdrawn, and so is the picture menu. To confirm: the wire (today these are
+  signed HTTP calls; whether they become real events to the belfry's key or are shown as
+  such), and how raw JSON is shown for an encrypted message.
 - **UI-76** [apps] [server] What only the belfry can make (a sign-in code, an invite link, a
   ticket for a guest) is still asked for at once and shown as waiting with the same marks;
   it fails fast with a plain reason, never with the browser's own words, and never says
@@ -269,7 +274,7 @@ screen and every review starts from these rules; UI-71 is their first statement.
 - **UI-82** [apps] Online and offline are two separate flows for a value the belfry checks
   (a username is the model). Online: the name is checked as it is typed, with throttled
   requests; a green check means "free, not saved yet"; Save is then immediate. Offline: no
-  check is possible; Save puts the change in the Outbox, and the profile, reopened, shows
+  check is possible; Save queues the change as a message to the belfry (UI-75), and the profile, reopened, shows
   the new values with the clock. The username always travels as its own update, apart from
   the other profile fields, so a refused name never blocks the rest. Back online, a refused
   name looks exactly like the online "taken" state, and a red ! sits on the person's picture
