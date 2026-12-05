@@ -253,3 +253,9 @@ screen and every review starts from these rules; UI-71 is their first statement.
   shows whenever it comes. "Since 95% of the time people will be connected and would get an
   immediate feedback, we should avoid making the interface jump. So maybe only when offline
   or if it takes more than 2s we should show this." (owner, 2026-12-05) → local/pattern
+- **UI-81** [apps] The exception to local first: at sign-up, picking a username waits for the
+  belfry's check. While it checks, a grey line ("Checking name@domain…") and Continue locked;
+  free = a green line and Continue works; taken = a red line with two free names to tap,
+  Continue stays locked. The line's space is reserved (UI-77). Changing the username later,
+  in Edit profile, stays local first (UI-74). "At sign up it's ok to wait for the response
+  of the belfry." (owner, 2026-12-05) → local/signup-checking, -free, -taken
