@@ -64,9 +64,9 @@ When a stay offer is approved (button, console or API):
    makes a guest a member on the same key: default role, username from their name, the
    welcome mail once); a member already stays as they are;
 3. **the house's group is made**: a closed, private group named after the place (id
-   `house-<6 random characters>`), the author its steward (the group's admin, as
-   `POST /group-roles` makes one), with `["house", "1"]` and `["request", <offer id>]` on its
-   metadata. As steward they invite people and accept those who ask (the existing group
+   `pod-house-<6 random characters>`: a group as the apps know one, so it shows under Groups), the author its steward (the group's admin, as
+   `POST /group-roles` makes one), with `["house", "1"]` on its
+   metadata (and nothing naming the request: a private group's metadata is readable by members). As steward they invite people and accept those who ask (the existing group
    mechanisms). It is a private group: encrypted, hidden from non-members, never public.
 4. `GET /requests/<id>` for the author (`me`) gains `"group_url"`: the chat's link to the
    group; the approval mail carries it too. Nobody else is ever given the group or its id.
@@ -102,9 +102,9 @@ people ask the host in the request's public thread, and the host invites them fr
   a place carries `["offer-lead", line]`: the first line of the message's text ("2 tickets:
   …", "A place to stay: <name> · a room for 2 people · 3 nights. On approval: …"), which is
   not the person's text: `body` in the API leaves it out and their edits keep it.
-- The house's group: kind 9007 `[["h", "house-xxxxxx"], ["closed"], ["private"], ["by", host]]`,
+- The house's group: kind 9007 `[["h", "pod-house-xxxxxx"], ["closed"], ["private"], ["by", host]]`,
   9002 with `name` = the place's name, `closed`, `private`, `["house", "1"]`,
-  `["request", <offer id>]`, `by`; 9000 `["p", host, "admin"]`, `["role", "admin"]`; all by the
+  `by` (no tag naming the request); 9000 `["p", host, "admin"]`, `["role", "admin"]`; all by the
   groups key. Nothing else is published about it (no line in the town square, no first message:
   a private group is encrypted by the apps).
 - Console, `belfry.<domain>/sales` → Offers in kind → "A place to stay: what it is worth": the
@@ -162,4 +162,4 @@ Fakes only. Never run against zooid: that it takes a 9007 with `closed` and `pri
 groups key, keeps the `house` and `request` tags on the 39000, and hides the group. Known from
 before: zooid serves a private group's 39000 (its name, and so these two tags) to any relay
 member; only its messages are hidden. The apps list groups by the `pod-` prefix: whether a
-`house-` id shows under Groups is theirs to settle.
+`pod-house-` id is a group for them (ids starting with `pod-`).

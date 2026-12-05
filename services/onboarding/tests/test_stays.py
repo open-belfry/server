@@ -342,7 +342,8 @@ def houses(w, kind):
     return [
         e
         for e in w.grp.events
-        if e["kind"] == kind and any(t[0] == "h" and t[1].startswith("house-") for t in e["tags"])
+        if e["kind"] == kind
+        and any(t[0] == "h" and t[1].startswith("pod-house-") for t in e["tags"])
     ]
 
 
@@ -370,7 +371,7 @@ def test_an_approved_host_is_a_member_and_the_steward_of_their_house(
         assert f["reward"] == {"percent": 100, "what": "full", "count": 1, "tickets": [FULL]}
         text = body(mailer.SENT[-1])
         assert "100% off the full ticket" in text and "no code to type" in text
-        assert "house-" not in text and f["code"] not in text
+        assert "pod-house-" not in text and f["code"] not in text
         g = grant_of(rsvc, fid)
         assert g["product"] == "ticket:" + FULL and g["uses"] == 1 and g["percent"] == 100
         assert houses(w, 9007) == []
@@ -392,8 +393,8 @@ def test_an_approved_host_is_a_member_and_the_steward_of_their_house(
         monkeypatch.setattr(events, "publish", flaky)
         assert stays.round(rsvc) == 0
         h = sales.store(rsvc).offer(fid)["house"]
-        assert h["member"] is True and h["group"].startswith("house-") and not h.get("made")
-        assert len(h["group"]) == len("house-") + 6 and h["tries"] == 2
+        assert h["member"] is True and h["group"].startswith("pod-house-") and not h.get("made")
+        assert len(h["group"]) == len("pod-house-") + 6 and h["tries"] == 2
         pubkey = h["pubkey"]
         assert places.member_key(rsvc, pubkey) is not None  # a member on the same key
         assert len(houses(w, 9007)) == 1
@@ -416,9 +417,9 @@ def test_an_approved_host_is_a_member_and_the_steward_of_their_house(
             ["closed"],
             ["private"],
             ["house", "1"],
-            ["request", fid],
         ):
             assert tag in meta["tags"], tag
+        assert not [t for t in meta["tags"] if t[0] == "request"]  # never names the request
         (admin,) = houses(w, 9000)
         assert ["p", pubkey, "admin"] in admin["tags"] and ["role", "admin"] in admin["tags"]
         # never announced: nothing but the group's own three events names it

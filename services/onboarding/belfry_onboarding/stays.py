@@ -36,7 +36,8 @@ BEDS = ("couch", "room")
 NAME_MAX = 60
 ZIP_MAX = 12
 PEOPLE_MAX = 10
-GROUP_PREFIX = "house-"
+# a group, as the apps know one (ids starting with pod-): it shows under Groups, not as a channel
+GROUP_PREFIX = "pod-house-"
 REWARD_TICKETS_MAX = 31  # the tickets a night's grant may be used for
 RETRY_FAST = 20  # rounds (every 15 minutes) before a house that can't be made waits a day
 RETRY_SLOW = 86400
@@ -528,8 +529,8 @@ def _make_group(svc: Services, f: dict[str, Any], group: str, pubkey: str) -> No
         ["about", ""],
         *access,
         ["house", "1"],
-        ["request", f["id"]],
-        by,
+        by,  # no tag naming the request: a private group's metadata is readable by members
+
     ]
     if not events.publish(svc, 9002, meta):
         raise Later("relay")
