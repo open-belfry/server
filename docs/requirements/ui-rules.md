@@ -279,3 +279,12 @@ screen and every review starts from these rules; UI-71 is their first statement.
   the other profile fields, so a refused name never blocks the rest. Back online, a refused
   name looks exactly like the online "taken" state, and a red ! sits on the person's picture
   until they fix it. (owner, 2026-12-05, as recorded by the canvas) → Local first, section B
+- **UI-83** [apps] Opening your belfry in Messages (UI-75) shows an event list, not a
+  conversation: "a list of nostr events presented in a human readable way for easy
+  debugging". Each row is one event in plain words, with Sent or Received, the event kind
+  and the message marks. It shows this person's events by default; one tap switches to all
+  events. Encrypted events are listed too, marked "encrypted" (and "not for you" between
+  other members); their contents are never shown. The payload is hidden behind "Show event
+  payload". A profile update has no separate "at the belfry" step: the belfry accepts or
+  refuses it in one answer. (owner, 2026-12-05, as recorded by the canvas) →
+  local/belfry-events, local/belfry-events-all
