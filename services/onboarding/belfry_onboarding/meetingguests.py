@@ -104,6 +104,7 @@ def transfer(svc: Services, caller: str, pubkey: str, email: str) -> dict[str, A
 
 
 def register(app: FastAPI) -> None:
+    from . import retries
     from .holder_invites import ApiError, authenticate
 
     async def signed(request: Request, path: str) -> tuple[Services, str, dict[str, Any]]:
@@ -134,8 +135,11 @@ def register(app: FastAPI) -> None:
         return s, caller, data
 
     @app.post(PATH)
+    @retries.repeatable
     async def meeting_guest(request: Request) -> JSONResponse:
         s, caller, data = await signed(request, PATH)
+        # a repeat is answered: no second name-only account (docs/retries.md)
+        await retries.begin(request, caller, data)
         channel = str(data.get("channel") or "")
         name = str(data.get("name") or "").strip()[:100]
         email = str(data.get("email") or "").strip().lower()
@@ -145,8 +149,10 @@ def register(app: FastAPI) -> None:
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
     @app.post(PATH + "/transfer")
+    @retries.repeatable
     async def meeting_guest_transfer(request: Request) -> JSONResponse:
         s, caller, data = await signed(request, PATH + "/transfer")
+        await retries.begin(request, caller, data)
         pubkey = str(data.get("pubkey") or "").lower()
         email = str(data.get("email") or "").strip().lower()
         if not re.fullmatch(r"[0-9a-f]{64}", pubkey) or "@" not in email or len(email) > 254:

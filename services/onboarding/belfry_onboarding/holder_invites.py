@@ -164,6 +164,8 @@ def create_invite(svc: Services, who: dict[str, Any], body: dict[str, Any]) -> d
 
 def register(app: FastAPI) -> None:
     """Mount /api/invites (create_app calls this)."""
+    from . import retries
+
     app.state.api_seen = SeenEvents()
 
     @app.exception_handler(ApiError)
@@ -191,6 +193,7 @@ def register(app: FastAPI) -> None:
         return JSONResponse(data, status_code=status, headers={"Cache-Control": "no-store"})
 
     @app.post(PATH)
+    @retries.repeatable
     async def api_invite(request: Request):
         raw = await request.body()
         services, who = await signed_holder(request, raw)
@@ -200,6 +203,7 @@ def register(app: FastAPI) -> None:
             body = None
         if not isinstance(body, dict):
             raise ApiError(400, "invalid_json", "Send the invite as a JSON object.")
+        await retries.begin(request, f"holder:{who['partner_id']}", body)
         row = await run_in_threadpool(create_invite, services, who, body)
         return answer(row, 200 if row.get("state") == "member" else 201)
 

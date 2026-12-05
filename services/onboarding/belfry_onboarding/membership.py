@@ -527,6 +527,7 @@ def applications(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, 
 
 # ── the API ─────────────────────────────────────────────────────────────────────────────────
 def register(app: FastAPI) -> None:
+    from . import retries
     from .holder_invites import ApiError, authenticate
 
     def caller_of(request: Request, method: str, path: str, body: bytes) -> str:
@@ -566,11 +567,13 @@ def register(app: FastAPI) -> None:
         return JSONResponse(await run_in_threadpool(run), headers=NO_STORE)
 
     @app.post("/api/applications")
+    @retries.repeatable
     async def applications_api(request: Request) -> JSONResponse:
         s = request.app.state.services
         body = await request.body()
         caller = caller_of(request, "POST", "/api/applications", body)
         data = body_of(body)
+        await retries.begin(request, caller, data)  # a repeat is answered (docs/retries.md)
         from .guestapply import Pending
 
         try:

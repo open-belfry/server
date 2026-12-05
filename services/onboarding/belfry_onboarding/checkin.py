@@ -810,6 +810,7 @@ def checkin(svc: Services, ev: events.Event, caller: str, data: dict[str, Any]) 
 
 # ── routes ──────────────────────────────────────────────────────────────────────────────────
 def register(app: FastAPI) -> None:
+    from . import retries
     from .holder_invites import ApiError, authenticate
 
     async def signed(request: Request, path: str) -> tuple[Services, str, dict[str, Any]]:
@@ -833,26 +834,34 @@ def register(app: FastAPI) -> None:
         return ev
 
     @app.post(PATH)
+    @retries.repeatable
     async def group_roles(request: Request) -> JSONResponse:
         s, caller, data = await signed(request, PATH)
+        await retries.begin(request, caller, data)  # a repeat is answered (docs/retries.md)
         out = await run_in_threadpool(set_role, s, caller, data)
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
     @app.post(REQUESTS_PATH)
+    @retries.repeatable
     async def group_request_decide(request: Request) -> JSONResponse:
         s, caller, data = await signed(request, REQUESTS_PATH)
+        await retries.begin(request, caller, data)
         out = await run_in_threadpool(decide_request, s, caller, data)
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
     @app.post(META_PATH)
+    @retries.repeatable
     async def group_meta(request: Request) -> JSONResponse:
         s, caller, data = await signed(request, META_PATH)
+        await retries.begin(request, caller, data)
         out = await run_in_threadpool(set_meta, s, caller, data)
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
     @app.post(DELETE_PATH)
+    @retries.repeatable
     async def group_delete(request: Request) -> JSONResponse:
         s, caller, data = await signed(request, DELETE_PATH)
+        await retries.begin(request, caller, data)
         out = await run_in_threadpool(delete_group, s, caller, data)
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
@@ -864,8 +873,10 @@ def register(app: FastAPI) -> None:
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
     @app.post(events.API + "/{d}/checkin")
+    @retries.repeatable
     async def event_checkin(request: Request, d: str) -> JSONResponse:
         s, caller, data = await signed(request, f"{events.API}/{d}/checkin")
+        await retries.begin(request, caller, data)
         ev = await event_of(s, d)
         out = await run_in_threadpool(checkin, s, ev, caller, data)
         return JSONResponse(out, headers={"Cache-Control": "no-store"})

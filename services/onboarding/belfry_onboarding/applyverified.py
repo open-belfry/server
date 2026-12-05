@@ -561,6 +561,7 @@ def _profile_name(svc: Services, partner: int, pubkey: str, name: str) -> None:
 
 # ── the API ─────────────────────────────────────────────────────────────────────────────────
 def register(app: FastAPI) -> None:
+    from . import retries
     from .sales import client_ip
 
     async def signed(request: Request, path: str) -> tuple[Services, str, dict[str, Any]]:
@@ -584,8 +585,11 @@ def register(app: FastAPI) -> None:
         return s, key, body
 
     @app.post("/api/apply/start")
+    @retries.repeatable
     async def apply_start(request: Request) -> JSONResponse:
         s, key, body = await signed(request, "/api/apply/start")
+        # a repeat sends no second code: the first one stays the one that works
+        await retries.begin(request, key, body)
         out, code = await run_in_threadpool(start, s, key, body, client_ip(request))
         return JSONResponse(out, status_code=code, headers=NO_STORE)
 

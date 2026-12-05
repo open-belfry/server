@@ -377,10 +377,11 @@ def set_limit(svc: Services, caller: str, limit: Any) -> int:
 
 
 def register(app: FastAPI) -> None:
-    from . import invite
+    from . import invite, retries
     from .holder_invites import ApiError, authenticate
 
     @app.post(PATH)
+    @retries.repeatable
     async def agents(request: Request) -> JSONResponse:
         s = request.app.state.services
         body = await request.body()
@@ -395,6 +396,7 @@ def register(app: FastAPI) -> None:
             data = None
         if not isinstance(data, dict):
             raise ApiError(400, "invalid_json", "Send a JSON object.")
+        await retries.begin(request, caller, data)  # a repeat is answered (docs/retries.md)
         if "limit" in data:
             await run_in_threadpool(set_limit, s, caller, data["limit"])
         if "name" in data:

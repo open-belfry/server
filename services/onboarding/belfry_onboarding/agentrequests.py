@@ -538,7 +538,7 @@ Only you and the other admins see these requests. Its name and description are i
 
 # ── routes ──────────────────────────────────────────────────────────────────────────────────
 def register(app: FastAPI) -> None:
-    from . import console, flash
+    from . import console, flash, retries
     from .holder_invites import ApiError, authenticate
 
     def body_json(body: bytes) -> dict[str, Any]:
@@ -551,6 +551,7 @@ def register(app: FastAPI) -> None:
         return data
 
     @app.post(PATH)
+    @retries.repeatable
     async def agent_requests(request: Request) -> Response:
         s = request.app.state.services
         body = await request.body()
@@ -560,6 +561,7 @@ def register(app: FastAPI) -> None:
         if not own(s):
             raise ApiError(409, "unsupported", "Agents' requests need the belfry's own register.")
         data = body_json(body)
+        await retries.begin(request, caller, data)  # a repeat is answered (docs/retries.md)
         if "list" in data or "decide" in data:
             out = await run_in_threadpool(admin_api, s, caller, data)
             return JSONResponse(out, headers={"Cache-Control": "no-store"})

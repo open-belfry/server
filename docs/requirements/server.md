@@ -160,3 +160,7 @@ Prefix `SRV`. The belfry server (`open-belfry/server`, branch `main`; until 2026
   custody seed is a "New members" row on the status page and one e-mail to the admins
   (seedcheck.py). A domain move never changes where the seed is kept. (lead, 2026-12-04:
   openbelfry.org could not take new members for a day and a half after its move)
+- **SRV-69** [server] Every call an app's outbox may repeat takes an optional `client_id` and
+  answers a repeat with the first answer (`X-Belfry-Replayed: 1`): nothing is made, mailed or
+  decided twice. Kept 24 hours, for the key that signed; an answer that carries a session is
+  never kept. → docs/retries.md (lead, 2026-12-05)

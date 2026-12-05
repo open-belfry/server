@@ -985,8 +985,10 @@ def register(app: FastAPI) -> None:
         return JSONResponse(out, headers=NO_STORE)
 
     @app.post(API + "/{card_id}/claim")
+    @retries.repeatable
     async def card_claim(request: Request, card_id: str) -> JSONResponse:
         key, body = await signed(request, "POST", f"{API}/{card_id}/claim")
+        await retries.begin(request, key, body)  # a repeat is answered (docs/retries.md)
         out = await retries.run(claim, svc(request), card_id, key, body)
         return JSONResponse(out, headers=NO_STORE)
 
@@ -1018,8 +1020,10 @@ def register(app: FastAPI) -> None:
         return JSONResponse(out, status_code=status, headers=NO_STORE)
 
     @app.post(API + "/{card_id}/retire")
+    @retries.repeatable
     async def card_retire(request: Request, card_id: str) -> JSONResponse:
-        key, _body = await signed(request, "POST", f"{API}/{card_id}/retire")
+        key, body = await signed(request, "POST", f"{API}/{card_id}/retire")
+        await retries.begin(request, key, body)
         out = await retries.run(retire, svc(request), card_id, key)
         return JSONResponse(out, headers=NO_STORE)
 

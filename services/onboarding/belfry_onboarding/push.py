@@ -1035,6 +1035,7 @@ async def running(app: FastAPI):
 
 # ── the API ─────────────────────────────────────────────────────────────────────────────────
 def register(app: FastAPI) -> None:
+    from . import retries
     from .holder_invites import ApiError, authenticate
 
     async def _read(request: Request, path: str) -> tuple[Services, str, dict[str, Any]]:
@@ -1054,8 +1055,10 @@ def register(app: FastAPI) -> None:
         return s, caller, data
 
     @app.post(PATH_DEVICES)
+    @retries.repeatable
     async def push_devices(request: Request) -> JSONResponse:
         s, caller, data = await _read(request, PATH_DEVICES)
+        await retries.begin(request, caller, data)  # a repeat: the same id (docs/retries.md)
         out = await run_in_threadpool(devices, s, caller, data)
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 

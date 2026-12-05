@@ -154,9 +154,11 @@ def finish(svc: Services, pubkey: str, body: dict[str, Any]) -> dict[str, str]:
 
 
 def register(app: FastAPI) -> None:
+    from . import retries
     from .holder_invites import ApiError, authenticate
 
     @app.post(PATH)
+    @retries.repeatable
     async def welcome(request: Request) -> JSONResponse:
         s = request.app.state.services
         body = await request.body()
@@ -169,5 +171,6 @@ def register(app: FastAPI) -> None:
             data = None
         if not isinstance(data, dict):
             raise ApiError(400, "invalid_json", 'Send {"name": "…", "username": "…"}.')
+        await retries.begin(request, pubkey, data)  # a repeat is answered (docs/retries.md)
         out = await run_in_threadpool(finish, s, pubkey, data)
         return JSONResponse(out, headers={"Cache-Control": "no-store"})

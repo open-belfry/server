@@ -616,9 +616,11 @@ GONE = "<p>This link doesn't work any more. Ask the channel's admins to send a n
 
 
 def register(app: FastAPI) -> None:
+    from . import retries
     from .holder_invites import ApiError, authenticate
 
     @app.post(PATH)
+    @retries.repeatable
     async def mail_forward(request: Request) -> JSONResponse:
         s = request.app.state.services
         body = await request.body()
@@ -631,6 +633,8 @@ def register(app: FastAPI) -> None:
             data = None
         if not isinstance(data, dict):
             raise ApiError(400, "invalid_json", "Send a JSON object.")
+        # a repeat (set, resend) is answered, no second mail (docs/retries.md)
+        await retries.begin(request, caller, data)
         out = await run_in_threadpool(api, s, caller, data)
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 

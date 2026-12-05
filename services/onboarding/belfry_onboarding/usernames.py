@@ -473,9 +473,11 @@ def change(svc: Services, pubkey: str, wanted: str) -> dict[str, str]:
 
 
 def register(app: FastAPI) -> None:
+    from . import retries
     from .holder_invites import ApiError, authenticate
 
     @app.post(PATH)
+    @retries.repeatable
     async def set_username(request: Request) -> JSONResponse:
         s = request.app.state.services
         body = await request.body()
@@ -488,6 +490,7 @@ def register(app: FastAPI) -> None:
             data = None
         if not isinstance(data, dict):
             raise ApiError(400, "invalid_json", 'Send {"username": "<name>"}.')
+        await retries.begin(request, pubkey, data)  # a repeat is answered (docs/retries.md)
         out = await run_in_threadpool(change, s, pubkey, str(data.get("username") or ""))
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 

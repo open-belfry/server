@@ -14,12 +14,14 @@ error, as before.
 2xx answer of (the account that signed, the call's method and path, the client's id) for 24
 hours and gives it again with ``X-Belfry-Replayed: 1``; a repeat while the first still runs is
 409 ``in_progress``; an error is never remembered. Kept in the register (table ``retries``:
-it survives a restart); in memory with REGISTER=odoo.
+it survives a restart); in memory with REGISTER=odoo. The apps' calls take it through
+``repeatable`` + ``begin`` (docs/retries.md): the same rule, for a handler as it stands.
 """
 
 from __future__ import annotations
 
 import contextvars
+import functools
 import hashlib
 import json
 import logging
@@ -197,6 +199,98 @@ async def once(request: Request, who: str, cid: str | None, make: Any) -> Respon
             _running.discard(key)
 
 
+# ── the same rule for a whole handler (docs/retries.md) ─────────────────────────────────────
+class _Replay(Exception):
+    """Raised by ``begin`` inside a ``repeatable`` handler: the first answer, kept."""
+
+    def __init__(self, response: Response) -> None:
+        super().__init__("replayed")
+        self.response = response
+
+
+SLOT = "belfry_retry"
+# an answer that carries a session is never kept: the register holds no way into an account,
+# and a repeat of such a call runs again (it finds the account it made; docs/retries.md)
+SESSION = b'"bunker_url"'
+
+
+def repeatable(handler: Any) -> Any:
+    """A route's handler that takes ``client_id``: it calls ``await begin(request, who, data)``
+    once it knows who signed and has the body. Without a ``client_id`` nothing changes. With
+    one, the first 2xx JSON answer is kept for (who, method + path, client_id) and a repeat
+    gets it again (``X-Belfry-Replayed: 1``) without the handler's work running; a repeat
+    while the first runs is 409 ``in_progress``; an error is never kept, nor an answer that
+    carries a session (``bunker_url``)."""
+
+    @functools.wraps(handler)
+    async def wrapped(*args: Any, **kwargs: Any) -> Any:
+        request = kwargs.get("request")
+        if not isinstance(request, Request):
+            request = next(a for a in args if isinstance(a, Request))
+        slot: dict[str, Any] = {"key": None}
+        setattr(request.state, SLOT, slot)
+        try:
+            try:
+                response = await handler(*args, **kwargs)
+            except _Replay as replay:
+                return replay.response
+            key = slot["key"]
+            if (
+                key
+                and isinstance(response, JSONResponse)
+                and 200 <= response.status_code < 300
+                and SESSION not in bytes(response.body)
+            ):
+                try:
+                    at, body = int(time.time()), bytes(response.body).decode()
+                    svc = request.app.state.services
+                    await run_in_threadpool(_put, svc, key, at, response.status_code, body)
+                except Exception as exc:  # noqa: BLE001 — done all the same; a retry runs again
+                    log.warning("retries: an answer was not kept: %s", type(exc).__name__)
+            return response
+        finally:
+            if slot["key"]:
+                with _lock:
+                    _running.discard(slot["key"])
+
+    return wrapped
+
+
+async def begin(request: Request, who: str, data: Any) -> None:
+    """In a ``repeatable`` handler, after the signature is checked: takes ``client_id`` out of
+    DATA (422 ``invalid`` for a bad one) and, when this (WHO, call, client_id) was answered
+    before, ends the handler with that answer. WHO is the key the call acts as, proven."""
+    cid = client_id(data) if isinstance(data, dict) else None
+    slot = getattr(request.state, SLOT, None)
+    if cid is None or slot is None or not who or slot["key"]:
+        return
+    key = _key(who, f"{request.method} {request.url.path}", cid)
+    with _lock:
+        if key in _running:
+            raise ApiError(409, "in_progress", "The first try is still running: ask again.")
+        _running.add(key)
+    slot["key"] = key
+    hit = await run_in_threadpool(_get, request.app.state.services, key, int(time.time()))
+    if hit is not None:
+        raise _Replay(
+            Response(
+                hit[1],
+                status_code=hit[0],
+                media_type="application/json",
+                headers={"Cache-Control": "no-store", REPLAYED: "1"},
+            )
+        )
+
+
+async def begin_raw(request: Request, who: str, raw: bytes) -> None:
+    """``begin`` for a handler that reads no body: RAW counts when it is a JSON object."""
+    try:
+        data = json.loads(raw or b"{}")
+    except ValueError:
+        return
+    await begin(request, who, data)
+
+
 def json_body(raw: bytes) -> dict[str, Any]:
     try:
         data = json.loads(raw or b"{}")
@@ -217,4 +311,7 @@ __all__ = [
     "run",
     "client_id",
     "once",
+    "repeatable",
+    "begin",
+    "begin_raw",
 ]

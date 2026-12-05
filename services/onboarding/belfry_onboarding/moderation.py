@@ -266,9 +266,11 @@ def gone_ids(found: list[dict[str, Any]]) -> set[str]:
 
 
 def register(app: FastAPI) -> None:
+    from . import retries
     from .holder_invites import ApiError, authenticate
 
     @app.post(PATH)
+    @retries.repeatable
     async def message_delete(request: Request) -> JSONResponse:
         s = request.app.state.services
         body = await request.body()
@@ -281,6 +283,7 @@ def register(app: FastAPI) -> None:
             data = None
         if not isinstance(data, dict):
             raise ApiError(400, "invalid_json", "Send a JSON object.")
+        await retries.begin(request, caller, data)  # a repeat is answered (docs/retries.md)
         out = await run_in_threadpool(delete, s, caller, data)
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 

@@ -60,7 +60,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import roles
+from . import retries, roles
 from .clients.odoo import OdooError
 from .core import Services, m2o_id, pass_fields
 
@@ -258,6 +258,7 @@ def register(app: FastAPI) -> None:
     register_join_routes(app)
 
     @app.post(API)
+    @retries.repeatable
     async def channel_invite(request: Request) -> JSONResponse:
         """A guest link for a channel: ``{"channel"}`` → ``{"url", "days", "expires_at"}``."""
         from .holder_invites import authenticate, holder
@@ -272,6 +273,7 @@ def register(app: FastAPI) -> None:
             data = json.loads(body or b"{}")
         except ValueError:
             data = None
+        await retries.begin(request, pubkey, data)  # a repeat: the same link (docs/retries.md)
         out = await run_in_threadpool(make_channel_invite, s, pubkey, who, data)
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
@@ -635,6 +637,7 @@ and follow the new text; don't work from a copy older than a day.
 
 def register_agent_routes(app: FastAPI) -> None:
     @app.post("/api/guest-invites/{token}/accept")
+    @retries.repeatable
     async def accept_as_agent(request: Request, token: str) -> JSONResponse:
         """An agent takes a guest invite with its own key (NIP-98): ``{"name", "about"?,
         "picture"?}`` → ``{"channel", "relay", "until"}``."""
@@ -657,6 +660,7 @@ def register_agent_routes(app: FastAPI) -> None:
             data = json.loads(body or b"{}")
         except ValueError:
             data = None
+        await retries.begin(request, pubkey, data)
         if not isinstance(data, dict) or not str(data.get("name") or "").strip():
             raise ApiError(422, "invalid", "Send a JSON object with your name.")
         try:
@@ -703,6 +707,7 @@ ADD = "/api/channel-guests"
 
 def register_add_route(app: FastAPI) -> None:
     @app.post(ADD)
+    @retries.repeatable
     async def channel_guest(request: Request) -> JSONResponse:
         """``{"channel", "pubkey"}`` by a member who has the channel: a guest of another channel
         (a person or an agent) becomes this one's guest too, for 30 days, without a link →
@@ -721,6 +726,7 @@ def register_add_route(app: FastAPI) -> None:
             data = json.loads(body or b"{}")
         except ValueError:
             data = None
+        await retries.begin(request, caller, data)
         channel = str(data.get("channel") or "") if isinstance(data, dict) else ""
         target = str(data.get("pubkey") or "").lower() if isinstance(data, dict) else ""
         if not followers.CHANNEL.match(channel) or not re.fullmatch(r"[0-9a-f]{64}", target):
@@ -1426,6 +1432,7 @@ def register_join_routes(app: FastAPI) -> None:
         return JSONResponse(info, headers={"Cache-Control": "no-store"})
 
     @app.post("/api/channel-invites/{token}/join")
+    @retries.repeatable
     async def channel_invite_join(request: Request, token: str) -> JSONResponse:
         """Join with a guest link (NIP-98). Signed by an account's key: that account gets the
         channel → ``{"channel", "new": false}``. Signed by a key nobody knows: a new guest →
@@ -1454,6 +1461,8 @@ def register_join_routes(app: FastAPI) -> None:
             data = None
         if not isinstance(data, dict):
             raise ApiError(400, "invalid_json", "Send a JSON object.")
+        # a repeat is answered; never an answer with a session, which is not kept (retries.py)
+        await retries.begin(request, pubkey, data)
         from . import device
 
         # the device that joins, for the name of its session (apps.session_name)
@@ -1508,6 +1517,7 @@ def register_join_routes(app: FastAPI) -> None:
         return s, pubkey, data
 
     @app.post("/api/guest/save")
+    @retries.repeatable
     async def guest_save(request: Request) -> JSONResponse:
         """``{"email", "name"?}``: a 6-digit code to that address, for the signed-in guest's key.
         A guest in guest mode (no name yet) must send their name too, here and with the code;
@@ -1515,6 +1525,8 @@ def register_join_routes(app: FastAPI) -> None:
         from .holder_invites import ApiError
 
         s, pubkey, data = await guest_of(request, "/api/guest/save", await request.body())
+        # a repeat sends no second code: the first one stays the one that works
+        await retries.begin(request, pubkey, data)
         email = str(data.get("email") or "").strip()
         if "@" not in email or len(email) > 254:
             raise ApiError(422, "invalid", "That is not an e-mail address.")
@@ -1538,6 +1550,7 @@ def register_join_routes(app: FastAPI) -> None:
         return JSONResponse({"sent": True}, status_code=202)
 
     @app.post("/api/guest/save/verify")
+    @retries.repeatable
     async def guest_save_verify(request: Request) -> JSONResponse:
         """``{"email", "code", "name"?}``: the address (and the name) go on the guest's own
         contact → ``{"saved": true, "joined"}``. ``joined``: they were in guest mode until now;
@@ -1548,6 +1561,8 @@ def register_join_routes(app: FastAPI) -> None:
         from .holder_invites import ApiError
 
         s, pubkey, data = await guest_of(request, "/api/guest/save/verify", await request.body())
+        # a repeat gets the first answer, not "expired" (an answer with a session is not kept)
+        await retries.begin(request, pubkey, data)
         # the device may ask to be signed in as the account the code proves (docs/guests.md
         # "An address that has an account"): a fresh session key of its own, as hex. Checked
         # before the code is spent.

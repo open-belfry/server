@@ -2227,6 +2227,7 @@ async def _signed(request: Request, method: str, path: str) -> tuple[Services, s
 
 
 def register(app: FastAPI) -> None:
+    from . import retries
     from .holder_invites import ApiError
 
     def own(s: Services) -> None:
@@ -2416,6 +2417,7 @@ def register(app: FastAPI) -> None:
         return JSONResponse({"slug": slug, "url": f"{site(s)}/events/{slug}"})
 
     @app.post(API + "/{d}/join")
+    @retries.repeatable
     async def event_join(request: Request, d: str) -> JSONResponse:
         """An open ticket: ``{"ticket"?, "name"?, "email"?}``. An account's key → its ticket; a
         key nobody knows, with a name → a new guest (``bunker_url``: its session)."""
@@ -2428,6 +2430,8 @@ def register(app: FastAPI) -> None:
         _limit(request, d)
         # a website session: its account takes the ticket (never a new guest, never a session)
         caller, _site = await _acting(s, caller)
+        # a repeat is answered; never an answer with a session, which is not kept (retries.py)
+        await retries.begin(request, caller, data)
         ev = await run_in_threadpool(load, s, d)
         if ev is None:
             raise ApiError(404, "not_found", "No such event.")
@@ -2441,6 +2445,7 @@ def register(app: FastAPI) -> None:
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
     @app.post(API + "/{d}/apply")
+    @retries.repeatable
     async def event_apply(request: Request, d: str) -> JSONResponse:
         """An application or a waitlist place: ``{"ticket", "name"?, "email"?, "request"?}``.
         Without an account: the guest identity first (``needs_request``), then the request
@@ -2456,6 +2461,8 @@ def register(app: FastAPI) -> None:
             # an application is the person's own signed request (a 9021): a website session
             # holds no key that signs as them, and gets no signer session here
             raise ApiError(409, "use_chat", "Apply for this ticket in the chat.")
+        # a repeat is answered: the hosts are told once (docs/retries.md)
+        await retries.begin(request, caller, data)
         ev = await run_in_threadpool(load, s, d)
         if ev is None:
             raise ApiError(404, "not_found", "No such event.")
@@ -2469,9 +2476,11 @@ def register(app: FastAPI) -> None:
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
     @app.post(API + "/{d}/decide")
+    @retries.repeatable
     async def event_decide(request: Request, d: str) -> JSONResponse:
         """``{"pubkey", "action": "approve" | "decline", "ticket"?}`` by a host."""
         s, caller, data = await _signed(request, "POST", f"{API}/{d}/decide")
+        await retries.begin(request, caller, data)
         ev = await run_in_threadpool(load, s, d)
         if ev is None:
             raise ApiError(404, "not_found", "No such event.")

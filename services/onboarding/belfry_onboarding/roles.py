@@ -450,6 +450,7 @@ def set_member(svc: Services, caller: str, pubkey: str, role: str) -> dict[str, 
 
 # ── the API ─────────────────────────────────────────────────────────────────────────────────
 def register(app: FastAPI) -> None:
+    from . import retries
     from .holder_invites import ApiError, authenticate
 
     def caller_of(request: Request, method: str, path: str, body: bytes) -> str:
@@ -502,38 +503,46 @@ def register(app: FastAPI) -> None:
         return JSONResponse(await run_in_threadpool(read, s, caller), headers=NO_STORE)
 
     @app.post("/api/roles")
+    @retries.repeatable
     async def roles_create(request: Request) -> JSONResponse:
         s = request.app.state.services
         body = await request.body()
         caller = caller_of(request, "POST", "/api/roles", body)
         data = body_of(body)
+        await retries.begin(request, caller, data)  # a repeat is answered (docs/retries.md)
         await run_in_threadpool(admin_only, s, caller)
         out = await run_in_threadpool(create, s, data)
         return JSONResponse(out, status_code=201, headers=NO_STORE)
 
     @app.post("/api/roles/{rid}")
+    @retries.repeatable
     async def roles_update(request: Request, rid: str) -> JSONResponse:
         s = request.app.state.services
         body = await request.body()
         caller = caller_of(request, "POST", f"/api/roles/{rid}", body)
         data = body_of(body)
+        await retries.begin(request, caller, data)
         await run_in_threadpool(admin_only, s, caller)
         return JSONResponse(await run_in_threadpool(update, s, rid, data), headers=NO_STORE)
 
     @app.post("/api/roles/{rid}/delete")
+    @retries.repeatable
     async def roles_delete(request: Request, rid: str) -> JSONResponse:
         s = request.app.state.services
         body = await request.body()
         caller = caller_of(request, "POST", f"/api/roles/{rid}/delete", body)
+        await retries.begin_raw(request, caller, body)
         await run_in_threadpool(admin_only, s, caller)
         return JSONResponse(await run_in_threadpool(delete, s, rid), headers=NO_STORE)
 
     @app.post("/api/member-roles")
+    @retries.repeatable
     async def member_roles(request: Request) -> JSONResponse:
         s = request.app.state.services
         body = await request.body()
         caller = caller_of(request, "POST", "/api/member-roles", body)
         data = body_of(body)
+        await retries.begin(request, caller, data)
         target = str(data.get("pubkey") or "").lower()
         role = str(data.get("role") or "")
         if not HEX.match(target) or not role:

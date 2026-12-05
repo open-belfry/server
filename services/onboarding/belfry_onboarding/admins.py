@@ -91,9 +91,11 @@ def change(svc: Services, caller: str, target: str, admin: bool) -> list[str]:
 
 
 def register(app: FastAPI) -> None:
+    from . import retries
     from .holder_invites import ApiError, authenticate
 
     @app.post(PATH)
+    @retries.repeatable
     async def set_admin(request: Request) -> JSONResponse:
         s = request.app.state.services
         body = await request.body()
@@ -104,6 +106,7 @@ def register(app: FastAPI) -> None:
             data: Any = json.loads(body or b"{}")
         except ValueError:
             data = None
+        await retries.begin(request, caller, data)  # a repeat is answered (docs/retries.md)
         if not isinstance(data, dict) or not isinstance(data.get("admin"), bool):
             raise ApiError(400, "invalid_json", 'Send {"pubkey": "<hex>", "admin": true|false}.')
         target = str(data.get("pubkey") or "").lower()

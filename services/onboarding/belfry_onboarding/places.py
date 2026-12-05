@@ -163,6 +163,7 @@ def member_key(svc: Services, pubkey: str) -> dict[str, Any] | None:
 
 
 def register(app: FastAPI) -> None:
+    from . import retries
     from .holder_invites import ApiError, authenticate
 
     @app.get("/api/places")
@@ -175,6 +176,7 @@ def register(app: FastAPI) -> None:
         )
 
     @app.post("/api/places")
+    @retries.repeatable
     async def add_place(request: Request) -> JSONResponse:
         from . import invite
 
@@ -198,6 +200,7 @@ def register(app: FastAPI) -> None:
             data = None
         if not isinstance(data, dict):
             raise ApiError(400, "invalid_json", "Send a JSON object.")
+        await retries.begin(request, pubkey, data)  # a repeat is answered (docs/retries.md)
         place = await run_in_threadpool(
             add,
             s,

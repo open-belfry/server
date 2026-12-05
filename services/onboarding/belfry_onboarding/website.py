@@ -1125,7 +1125,10 @@ async def running(app: FastAPI):
 
 # ── routes ──────────────────────────────────────────────────────────────────────────────────
 def register(app: FastAPI) -> None:
+    from . import retries
+
     @app.post("/api/website/publish")
+    @retries.repeatable
     async def api_publish(request: Request) -> JSONResponse:
         from . import console
         from .holder_invites import ApiError, authenticate, holder
@@ -1148,6 +1151,7 @@ def register(app: FastAPI) -> None:
             data = json.loads(body or b"{}")
         except ValueError:
             data = None
+        await retries.begin(request, pubkey, data)  # a repeat: one line in #website
         ref = (
             await run_in_threadpool(parse_ref, str((data or {}).get("ref") or ""), domain(s), s)
             if isinstance(data, dict)

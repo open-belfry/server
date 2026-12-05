@@ -1097,6 +1097,8 @@ def _parse(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def register(app: FastAPI) -> None:
+    from . import retries
+
     async def caller(request: Request, method: str, path: str) -> tuple[Services, str, int, dict]:
         """(services, the account's key, its contact, the JSON body) for a member or admin."""
         s: Services = request.app.state.services
@@ -1135,8 +1137,10 @@ def register(app: FastAPI) -> None:
         return JSONResponse(out, headers=NO_STORE)
 
     @app.post(API)
+    @retries.repeatable
     async def remote_connect(request: Request) -> JSONResponse:
         s, key, partner, body = await caller(request, "POST", API)
+        await retries.begin(request, key, body)  # a repeat: the same id (docs/retries.md)
         uri = _parse(body)
         want = body.get("decrypt", False)
         if not isinstance(want, bool):

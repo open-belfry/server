@@ -158,6 +158,8 @@ UNTICKED = "Please tick each agreement of the charter: joining means agreeing to
 def register(app: FastAPI) -> None:
     """Mount /apply (create_app calls this)."""
 
+    from . import retries
+
     def svc(request: Request) -> Services:
         return request.app.state.services
 
@@ -201,6 +203,7 @@ def register(app: FastAPI) -> None:
         return HTMLResponse(thanks_page())
 
     @app.post(API)
+    @retries.repeatable
     async def apply_api(request: Request) -> JSONResponse:
         """The chat's own form (chat.<domain>/apply; Xavier, 2026-11-18): e-mail, why, the
         charter's ticks. The name is optional: the part of the address before the @ otherwise."""
@@ -224,6 +227,11 @@ def register(app: FastAPI) -> None:
         }
         raw = body.get("agreed")
         ticked = [str(v) for v in raw][:100] if isinstance(raw, list) else []
+        # nobody signs this call: a repeat is one of the same address with the same client_id
+        # (docs/retries.md); the answer says nothing about the address
+        await retries.begin(
+            request, f"apply:{text['email'].lower()}" if text["email"] else "", body
+        )
         if text["website"]:  # the hidden field: only bots fill it in
             log.info("apply: honeypot filled, dropped")
             return JSONResponse({"ok": True})
