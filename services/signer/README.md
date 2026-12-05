@@ -1,10 +1,13 @@
 # belfry-signer
 
 Belfry's signer: the service that holds the members' Nostr keys, written to replace Keycast
-(Divine's fork with 23 Belfry patches). On the `belfry-sh` line it is **not in use yet**: the
-onboarding service runs against Keycast unless `SIGNER=belfry` is set, and no migration of a
-live Keycast has been run (`docs/own-signer.md` has the plan and what a migration must carry
-over; the signer's side of it is `POST /import` and `POST /import/connections`, below).
+(Divine's fork with 23 Belfry patches). It is **the signer of every belfry** since 2026-11-22
+and the default of a new install since 2026-11-23 (`SIGNER=belfry`); Keycast's code stays only
+to migrate a belfry that still runs it (`docs/own-signer.md`; the signer's side of a migration
+is `POST /import` and `POST /import/connections`, below). The endpoints for key export and for
+moving an account to the member's own key are still in the code and described below, but no
+page or app offers them: a private key never leaves the machine that made it (PRIV-30), and
+they are to be removed with the Keycast code.
 First written by Friedger for OSV (PR #7). Rust, about 8,300 lines with tests, on
 [rust-nostr](https://github.com/rust-nostr/nostr) (keys, events, NIP-04, NIP-44 and the relay
 client) and RustCrypto's AES-GCM and HKDF.

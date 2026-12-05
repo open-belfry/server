@@ -1,96 +1,85 @@
-# Collective Belfry
+# Belfry server
 
-Belfry runs access and identity for **Open Source Village**, a week-long gathering. It sells and
-checks passes, gives every participant a login and a Nostr identity, and hosts the community apps
-participants use during the event: chat, calendar, polls, a directory, a marketplace, photos and a
-wallet for village tokens.
+Belfry gives a community its own digital belfry: a server the community runs itself, holding
+its members' identities, channels and direct messages, files, mail, events and website. People
+use it from a web chat and from native iPhone and Android apps. Everything people do is a
+signed Nostr event on the belfry's own relays; the apps work offline first, and private
+conversations are end-to-end encrypted.
 
-Participant-facing pages say "Open Source Village, run by Belfry". Belfry is the operator.
-
-## What a participant does
-
-1. **Gets invited.** A steward sends a single-use invite link.
-2. **Buys a pass** (day, week or full access) on the invite page and pays by card. Odoo issues
-   the invoice; payment goes through Stripe.
-3. **Is set up automatically** once the invoice is paid: an Authentik login (no password), a
-   Nostr key held by Belfry's signer, a name like `osv-0042@<domain>`, access to the community
-   relay, and village tokens in the amount of 50 per pass day. An e-mail brings a one-time
-   sign-in link and a link to add the pass to an EUDI wallet.
-4. **Signs in** with an e-mail link or by presenting the pass from the wallet. The community apps
-   sign in silently once the participant is signed in.
-5. **Shows the pass at the door**, either from the EUDI wallet or as a renewing QR code on the
-   phone (`pass.<domain>/me`).
-
-Refunds, chargebacks and expiry close the pass: the login, the signer, the relay and the pass
-certificate stop working. Participants can take their Nostr key into their own custody at any
-time.
+This repository is the server: the services, the configuration of the relays and the proxy,
+the installer, and the contracts and rules every app follows.
 
 ## Install
 
-On a fresh VM (4 GB RAM at least, 8 GB for real use) with DNS for `<domain>` and `*.<domain>`
-pointing at it:
+On a fresh server (Ubuntu 24.04 / 26.04 or Debian 12 / 13, amd64, 4 GB of RAM at least, 8 GB for
+real use) with DNS for `<domain>` and `*.<domain>` pointing at it:
 
 ```bash
-curl -fsSL https://belfry.sh/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/open-belfry/server/main/install.sh | sudo bash
 ```
 
-It asks for the domain and the community's name, sets up Docker, ufw and Belfry's own proxy
-(Caddy; nginx in front only with `--nginx`) and starts everything. It then prints the setup page
-(`https://belfry.<domain>/setup`): while the belfry has no admin it needs no code, the first
-person to open it becomes the admin, and it asks for the mail provider (`docs/setup.md`; `belfry
-setup-reset` undoes a stranger's claim). Agents ask to join at `https://belfry.<domain>/agents.md`
-(`docs/agents.md`). By default the belfry keeps its own register and runs no Odoo; `--odoo` keeps Odoo
-(billing, paid passes, volunteer shifts; `docs/register.md`). `infra/DEPLOY.md` explains it, and
-the installation by hand.
+It asks for the domain and the community's name, sets up Docker, the firewall and Belfry's
+proxy, and starts everything. Then open `https://belfry.<domain>/setup`: while the belfry has no
+admin, the first person to open it becomes the admin (`belfry setup-reset` undoes a stranger's
+claim). `--dry-run` shows the plan and changes nothing. Agents can do the whole install:
+`skills/belfry-install/SKILL.md`. Updating, settings and backups: `infra/DEPLOY.md`.
 
-## The parts
+## What runs
 
-| Part | What it does | Software |
-| --- | --- | --- |
-| Registry and billing | who holds which pass, invoices, payment links | Odoo 19 Community with the module `odoo/addons/belfry_pass`, Stripe |
-| Onboarding service | turns a paid invoice into accounts; claim, door and pass pages; steward pages; status list | Python, `services/onboarding` |
-| Login | e-mail magic links, sign-in with the pass, single sign-on for the apps | Authentik |
-| Signer | holds participants' Nostr keys, signs for the apps (HTTPS or NIP-46) | Keycast with Belfry's patches, `infra/keycast` |
-| Community relay | Nostr relay that only participants with an active pass can read and write | rnostr, `infra/relay` |
-| Files | photo and file uploads for participants | Blossom, `infra/blossom` |
-| Pass certificates | the pass as an SD-JWT VC in EUDI wallets, door checks | walt.id Issuer2 and Verifier2, `infra/issuer` |
-| Village tokens | tokens without monetary value, passed between participants | Cashu mint (cdk-mintd), `infra/mint` |
-| Community apps | chat, calendar, wallet (patched upstream apps); polls, directory, marketplace, photos (Belfry's own) | `infra/apps/*`, `services/vote`, `services/village` |
-| Proxy | TLS, one hostname per service, rate limits, admin pages only over a private network | Caddy, `infra/proxy` |
+One Docker Compose project on one machine.
 
-Everything runs as one Docker Compose project on one machine.
+| Part | What it does | Where |
+|---|---|---|
+| Onboarding service | the belfry's API (`belfry.<domain>/api/v1`), sign-in by e-mail code, the register, the console, membership and requests, mail handling, push watcher, the website's publishing | `services/onboarding` |
+| Signer | holds every member's identity key and signs for their devices (NIP-46); keys never leave it | `services/signer` |
+| Community relay | members-only Nostr relay (rnostr): profiles, direct messages, encryption keys and device lists, personal settings | `infra/relay` |
+| Groups relay | NIP-29 relay (zooid, with Belfry's patches): channels, groups, event chats | `infra/groups-relay` |
+| Bunker relay | carries the signer's NIP-46 messages | `infra/docker-compose*.yml` |
+| Files | Blossom server for pictures and files, with Belfry's gate | `infra/blossom` |
+| Mail | mail in for members and channels (`mail-in`), mail out through a provider | `services/onboarding`, `docs/mail.md` |
+| Push gateway | sends notifications to the phone apps (runs only on the belfry that publishes the apps) | `services/push-gateway` |
+| Proxy | TLS, one hostname per service, the community's website (an nsite) on the apex | `infra/proxy` |
+| Web chat | the shipped build of the chat, served at `chat.<domain>` | `infra/shipped-apps/chat` (source: open-belfry/chat) |
+| Git | the community's code at `/git` | `infra/git` |
 
-## Repository layout
-
-| Path | What |
-| --- | --- |
-| `infra/` | Compose stack, configuration, patched upstream builds, scripts (`infra/README.md`) |
-| `services/onboarding/` | the onboarding service |
-| `services/vote/` | anonymous polls (Semaphore) |
-| `services/village/` | directory, marketplace and photos |
-| `odoo/addons/belfry_pass/` | Odoo module: passes, invites, pricing, webhooks |
-| `brand/` | the Open Source Village look: colours, fonts, logos, app icons, app bar |
-| `docs/` | how things work, the plan, background research (`docs/README.md`) |
-
-## Run it locally
-
-Needs Docker with Compose v2, `make`, `curl`, `jq`, `python3`, `openssl` and about 6 GB of RAM.
-
-```
-make up            # generate secrets, start the core services (the first run builds the
-                   # patched signer, about 15 minutes)
-make bootstrap     # create databases, users, tokens, policies
-make up-app        # build and start the onboarding service and the apps
-make smoke         # end-to-end test: invite, payment, accounts, apps, pass, door
-```
-
-Details, ports and logins: `infra/README.md`. Running it on a server: `infra/DEPLOY.md`.
+The register (who is a member, roles, requests) is the belfry's own, in SQLite. The phone apps
+are separate repositories: [open-belfry/ios](https://github.com/open-belfry/ios) and
+[opencollective/belfry-android](https://github.com/opencollective/belfry-android).
 
 ## Documentation
 
-`docs/README.md` lists every document. The main entry points:
+- **https://openbelfry.org/docs**: the documentation: principles, requirements, infrastructure,
+  how-tos, every Nostr kind with examples, the HTTP API. *(Not published yet: until then, the
+  files below.)*
+- `docs/requirements/*.md`: the product rules, with ids (`MSG-80`), for every part.
+- `docs/*.md`: the contracts, one per feature (kinds, tags, endpoints).
+- `skills/*/SKILL.md`: instructions for agents, served by every belfry at
+  `https://belfry.<domain>/skills/<name>.md`.
+- `infra/DEPLOY.md`: running a belfry on a server.
 
-- `infra/README.md`: the stack, its services and the scripts.
-- `infra/DEPLOY.md`: a public deployment, the admin network, the custody seed, backups.
-- `docs/pass-sign-in.md`: signing in with the pass from an EUDI wallet.
-- `docs/identity-membership-plan.md`: the plan behind the system.
+When a document and the code disagree, the code is what runs; tell the maintainers so the
+document gets fixed.
+
+## Optional and older parts
+
+Not part of the core; kept for the deployments that use them or for migration.
+
+- **Odoo** (register and invoicing add-on): `install.sh --odoo`. Without it, Odoo does not start.
+- **EUDI wallet pass** (issuer and verifier, `infra/issuer`) and **Cashu tokens** (`infra/mint`):
+  built for the first deployment. *Not verified: the base compose file still starts them on a
+  default install; whether anything uses them there was not checked.*
+- **The first deployment's apps** (calendar, wallet, polls, directory, groups): only with
+  `OSV_APPS=1` or when an admin adds them.
+- **Keycast and Authentik**: replaced by Belfry's own signer and sign-in (the default since
+  2026-11-23). Their code is kept only to migrate a belfry that still runs them
+  (`docs/own-signer.md`).
+
+There is no key export and no "move to your own key": a private key never leaves the machine
+that made it.
+
+## Run it locally
+
+Needs Docker with Compose v2, `make`, `curl`, `jq`, `python3`, `openssl` and about 6 GB of RAM:
+`make up`, `make bootstrap`, `make up-app`, then `make smoke`. Details: `infra/README.md`.
+*(Not verified: whether the local stack and the smoke test still follow the defaults of a
+production install, own signer and own register.)*

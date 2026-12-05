@@ -1,12 +1,59 @@
-# Collective Belfry
+# Belfry server
 
-Belfry (the Collective Bunker) runs access and identity for Open Source Village: EUDI-wallet pass certificates (SD-JWT VC via OpenID4VCI/VP), Nostr-based community apps behind a Keycast signer (Divine's fork), and Odoo as the registry of who holds which pass.
+The server of Belfry: a community's own digital belfry (identities, channels and direct messages, files, mail, events, website), run by the community itself. See `README.md` for the parts.
 
 ## Current status
 
-Plan verified against the real software on 2026-10-22 (spike notes in `docs/research/`); decisions recorded in `docs/NEXT_STEPS.md` §2. Build slice 1 (Phase 1 onboarding: Compose stack, Odoo module `belfry_pass`, onboarding service) is built and green locally; its contract is `docs/slice-1-onboarding.md`. Phase 2 has started: the community relay (rnostr, `infra/relay/`) with a NIP-42 whitelist derived from active passes and kind-0 profiles published at activation, the Keycast fork (patch series in `infra/keycast/build/patches/`) whose login goes through Authentik, and the participants' Authentik login itself, passwordless: a one-time sign-in link mailed by Odoo at activation, then e-mail magic links or the pass on the login page (2026-10-23, §3j). Phase 3 is built locally: walt.id Issuer2 issues the village-pass SD-JWT VC from the claim page, the onboarding service serves the status list, type metadata, a door check and the OpenID4VP-to-OIDC bridge over walt.id Verifier2 that signs participants in to Authentik with the pass (`infra/issuer/README.md`, 2026-10-23). The whole happy path runs locally with a scripted wallet; a first hardening pass (Odoo mail over SMTP, least-privilege service user, master password, issuer certificate pinning, signed verifier requests) is in (§3f), the Keycast fork carries Belfry branding and key export for OIDC-only accounts (patches 0004–0005, image built and verified) and a gated Blossom file server is in the stack (§3h). A public test deployment runs on `belfry.tofauti.net` (`infra/DEPLOY.md`, §3i) with the full smoke test green over TLS; another Claude session shares that VM, coordinate before touching it. Participant-facing surfaces are branded "Open Source Village, run by Belfry" (dark theme, mobile first, shared `brand/` folder served at `/brand` by the onboarding service; §3l, 2026-10-23); stewards use Belfry's own steward pages, not the Odoo UI (§3k). The community chat and calendar sign in with "Sign in with Open Source Village" through Keycast, silently when the participant is already signed in (Keycast patch 0008, §3q); logging out of an app ends the sign-in everywhere (patch 0010, §3r). Every pass brings village tokens (Cashu, no monetary value, 50 per pass day) from Belfry's mint, kept in the wallet at wallet.<domain>, which derives its keys from the participant's Nostr key and sends nutzaps; participants can move to a key of their own (Keycast patch 0012, §3s). Participant keys derive from a custody seed kept under the stewards' YubiKeys, so they can be recovered from the seed and Odoo (Keycast patch 0014, §3t); nightly backups are encrypted to a backup key under the same YubiKeys and go off the VM, with a restore drill (`infra/scripts/backup.sh`, §3t). DIDs are dropped (2026-10-24); the extras are polls, a directory and a marketplace paid in tokens (`services/village`, §3u) and photos. An agent can act for a pass holder through a Keycast bunker URL, with no API key: invites by e-mail at `pass.<domain>/api/invites` (NIP-98), posts, photos and groups as the holder; stewards get a free pass (`add-steward`, `steward-passes`; §3zn, 2026-10-30). The organisation that sells the tickets (XL Collective, Odoo Online) gets each paid ticket booked in its own Odoo as invoice, payment and, on refund, credit note, over Odoo's JSON-2 API; Belfry's invoice stays internal (§3zq, 2026-10-31). Next work is in `docs/NEXT_STEPS.md` §4. Run `make up && make bootstrap && make up-app && make smoke` to see it work.
+Belfry runs four live belfries from `main`, all updated together (`docs/requirements/server.md`
+SRV-10). A default install (`install.sh`) runs Belfry's own signer (`SIGNER=belfry`), Belfry's
+own register in SQLite (`REGISTER=belfry`, no Odoo), the community relay (rnostr), the groups
+relay (zooid, NIP-29), Blossom, mail in and out, the console at `belfry.<domain>`, the web chat
+at `chat.<domain>` and the community's website as an nsite on the apex. The iPhone and Android
+apps are separate repositories and talk to the same API and relays.
 
-## Project plan
+Where to look first:
+- **The rules**: `docs/requirements/*.md`. They are newer than any other document here; when a
+  contract disagrees with a requirement, the newer decision of the owner wins (tell the lead).
+- **The contracts**: `docs/*.md`, one per feature. Some are dated records of how a feature was
+  built; the code is the last word.
+- **Encryption**: format 3, one key per conversation (`docs/encrypted.md`), on every belfry since
+  2026-12-01. `docs/sealed.md` (format 1) is history, still readable; `docs/sealed-v2.md` was
+  never built.
+- **Retries**: every call an app's outbox may repeat takes a `client_id` (`docs/retries.md`).
+- **Deploying**: `infra/DEPLOY.md`, and SRV-10…SRV-22 (one box first, settings as text,
+  fast-forward only).
+- **Public documentation**: https://openbelfry.org/docs (kept by the belfry-docs agent from this
+  repository).
+
+History, not current: `docs/NEXT_STEPS.md`, `slice-1-onboarding.md`, `identity-membership-plan.md`,
+`real-user-test.md`, `plan-user-test-followups.md` and `docs/research/` describe the first
+deployment (Open Source Village: Odoo as the registry, Keycast, Authentik, EUDI pass,
+Cashu tokens). Read them for why things are as they are, never for what runs.
+
+## Key rules
+
+- **Identity and membership stay separate.** A person's Nostr key is their identity; their
+  membership (role, passes) is the belfry's record. Ending a membership never touches the key.
+- **A private key never leaves the machine that made it** (PRIV-30). The signer holds identity
+  keys; each device makes its own key at sign-in; no key export, no import, no "move to my own
+  key". The only place a key travels is the encrypted backup of the signer's volume.
+- **The register is the belfry's own** (SRV-1). Odoo is an optional add-on (`--odoo`) for
+  invoicing; it is never required.
+- **Local and offline first** (UI-71…UI-83): the apps are browsers of a store of events kept on
+  the device; every action records itself first and goes through an outbox; server calls that
+  decide things answer at once and do the work behind the answer (SRV-67).
+- **Wire formats are never invented by one platform** (N-0): a new kind, tag or endpoint is
+  written in a contract with shared vectors before it ships. Prefer an existing NIP (N-00).
+- **API rules** (SRV-40…42): fixed JSON `error` codes, CORS also on errors, `503 relay` instead of
+  an empty 200, NIP-98 on every signed call, idempotent creates.
+- **Privacy** (`docs/requirements/privacy.md`): never render text from the URL; never print
+  secrets or full e-mail addresses; no personal data of members in code, tests, logs or pages.
+- **Names, not ids** (UI-30…35): no npub, key or id is ever shown as text.
+- **No community's look in the code** (SRV-3): one base theme; any other look is a theme folder.
+
+## The first plan (history)
+
+Written for the first deployment; older than the requirements. Read it for why, never for what runs.
 
 - Live plan (source of truth): Claude Doc "Belfry Identity & Membership Plan", https://claude.ai/artifact/VUoFGX4mFvZUCPXqKe2amj
 - Local snapshot: `docs/identity-membership-plan.md` (may be out of date)
@@ -15,12 +62,3 @@ Plan verified against the real software on 2026-10-22 (spike notes in `docs/rese
   - `docs/research/authentik-openid4vp.md`: how to add EUDI pass sign-in to Authentik via an OpenID4VP-to-OIDC bridge
 
 Before relying on details from the snapshot, re-read the live doc with the Claude Docs tools (doc id `e6a176e1-49c1-4710-8453-bf70a5e0957e`, tab body node `d86c921a-66eb`). If it changed, refresh the snapshot and update its rev. Record decisions made while coding back in the doc's "Open decisions and risks" section, not only here.
-
-## Key rules from the plan
-
-- Identity and membership stay separate: the Nostr key belongs to the member (managed, recoverable or self-custodied); membership (Odoo record + signed certificate) belongs to Belfry. Revoking membership never touches the key.
-- Odoo is the single source of truth for passes; the relay whitelist and certificates are derived from it.
-- Payment runs through Odoo's own providers (Stripe, Mollie) and Odoo payment links. Belfry's onboarding glue is idempotent, keyed on the Odoo invoice and the provider's payment reference; Belfry's own Stripe endpoint (disputes only) is keyed on the Stripe event id, Mollie's refunds and chargebacks come through Odoo (`belfry_pass`, keyed on the refund and chargeback ids). Access only after the invoice is paid.
-- One credential type (`vct` `village-pass/v1`) for all tiers; tier and dates are claims. Door checks disclose only tier, validity and status.
-- No DIDs: did:webvh and the id.<domain> endpoint were dropped on 2026-10-24 (Phase 4); the issuer key is published through jwt-vc-issuer metadata and x5c.
-- Event release = Phases 0–3 (governance, onboarding/registry, Collective Bunker, EUDI pass certificates). Self-custody is built already; DIDs are dropped.
