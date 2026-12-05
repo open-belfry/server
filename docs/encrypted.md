@@ -1,6 +1,6 @@
 # Encrypted conversations: one key per conversation
 
-Status: **contract, not built** (2026-11-23). Replaces `docs/sealed.md` (version 1, a letterbox
+Status: **built** and the format in use on every belfry since 2026-12-01 (`belfry.json` `encrypted.format` 3; server, web chat, iPhone and Android read and write it). Written as a contract on 2026-11-23; sections that still read as plans are history. Replaces `docs/sealed.md` (version 1, a letterbox
 key per person) for writing; version 1 stays readable. `docs/sealed-v2.md` (a copy per device)
 was never built and is withdrawn. Teaching page for people: the "How encryption works" explainer.
 Screens: the canvas "Encrypted conversations".

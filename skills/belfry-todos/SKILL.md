@@ -24,7 +24,7 @@ before you add anything, so you never make a to-do that exists already.
 Kind 2100. Content = the title: plain text, short and imperative, under 300 characters, no
 Markdown, **no person's name in front** ("Chase the sponsor for their yes", not "Leen: Chase the
 sponsor…"). Tags `[["t", "<list id>"], ["h", "<channel id>"]]`, plus
-`["q", "<message id>"]` when it comes from a message and `["due", "<YYYY-MM-DD>"]` when it has a
+`["q", "<message id>"]` when it comes from a message and `["due", "<unix seconds>"]` (a number of seconds as text, e.g. `"1798761600"` for the day's start in UTC; never a `YYYY-MM-DD` date: the apps ignore that) when it has a
 date.
 
 ## Assign it to the person who does it
