@@ -162,3 +162,11 @@ Encryption rules are in encryption.md.
   chat; mail threads group by In-Reply-To / References, else subject. → docs/mail.md
 - **MSG-71** [all] A member's own mail into a channel is posted as the member only when it passes
   DKIM or SPF aligned with its From.
+- **MSG-87** [server] [apps] An e-mail sent from the address linked to a member's account to
+  another member (`name@<domain>`) is that member's own message: it shows in the SENDER's
+  Messages too, as the thread with the person they wrote to, like anything else they sent.
+  "I sent an email from [my outside address] to [a member]@[the belfry]. I expect to see a
+  new thread in my messages in the … belfry with it since that email has been sent with the
+  email linked to my account in the bunker." (owner, 2026-12-05). Only for mail proven to
+  come from that address (DKIM / SPF aligned, as for a member's mail to a channel). Not
+  built: today the mail reaches the recipient only. To confirm: the wire.
