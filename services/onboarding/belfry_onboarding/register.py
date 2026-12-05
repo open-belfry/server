@@ -2237,6 +2237,36 @@ class Register(OdooApi):
             )
         return app_id
 
+    def applicant_contact(self, name: str, email: str) -> dict[str, Any]:
+        """The contact of someone who asks to join with the proven address EMAIL
+        (joinrequests.py): the one that has it, else a new one with NAME. No pass: they are
+        nobody here until they are accepted (``application_pass`` opens the membership on it).
+        ``{"partner_id", "new"}``."""
+        email = email.strip().lower()
+        if not EMAIL.match(email):
+            raise _user_error("Please enter a valid e-mail address.")
+        with self._lock:
+            person = self._partner_by_email(email)
+            if person:
+                return {"partner_id": int(person["id"]), "new": False}
+            pid = self._create(
+                "res.partner", {"name": (name or "").strip()[:100] or email, "email": email}
+            )
+            return {"partner_id": pid, "new": True}
+
+    def application_drop(self, app_id: int) -> bool:
+        """Forget a request that could not be posted as a message (joinrequests.py): only one
+        that still waits and has no message."""
+        with self._lock:
+            row = self._get("belfry.application", int(app_id))
+            if row is None or row.get("state") != "new" or row.get("request_event"):
+                return False
+            self._db.execute(
+                "DELETE FROM records WHERE model = ? AND id = ?",
+                ("belfry.application", int(app_id)),
+            )
+            return True
+
     def application_pass(self, app_id: int) -> dict[str, Any]:
         """The person and the membership of an application whose address is proven
         (applyverified.py): their contact (the one that has the address, else a new one with the
@@ -2247,7 +2277,10 @@ class Register(OdooApi):
             row = self._get("belfry.application", int(app_id))
             if row is None or not row.get("verified") or not EMAIL.match(row.get("email") or ""):
                 raise _user_error("No such application.")
-            person = self._partner_by_email(row["email"])
+            # the contact that signed their request (joinrequests.py): the same key from then on
+            person = self._get("res.partner", int(row.get("applicant_partner") or 0))
+            if not person or (person.get("email") or "").lower() != row["email"].lower():
+                person = self._partner_by_email(row["email"])
             pid = (
                 person["id"]
                 if person

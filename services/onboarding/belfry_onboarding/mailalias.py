@@ -179,7 +179,10 @@ def api(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]:
     channel = str(data.get("channel") or "").strip()
     if not mailforward.GROUP_RE.match(channel):
         raise ApiError(422, "invalid", 'Send {"channel"}.')
-    if not mail.channel_exists(svc, channel):
+    from . import joinrequests
+
+    # the requests to join have no address
+    if joinrequests.hidden(channel) or not mail.channel_exists(svc, channel):
         raise ApiError(404, "unknown_channel", "No such channel.")
     # Reading the address is for every member (their app writes to it and answers from it;
     # the lead's change, 2026-11-22). A check tells which names are taken: the channel's admins.

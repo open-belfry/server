@@ -189,7 +189,7 @@ def _top_channels(svc: Services) -> list[tuple[str, str]]:
         relay, sign = got
         for e in relay.query([{"kinds": [39000], "limit": 1000}], sign):
             d = tag(e, "d")
-            if d:
+            if d and d != "joining":  # the requests to join have no address (joinrequests.GROUP)
                 found.append((d, tag(e, "name") or d))
     with _lock:
         _cache["channels:"] = (time.monotonic(), found)
@@ -265,10 +265,12 @@ def _makers(svc: Services) -> dict[str, str]:
 def channel_id(svc: Services, local: str) -> str | None:
     """The channel LOCAL@ reaches: the one a belfry admin gave that address (mailalias.py; it
     wins over a name another channel merely derives), its id itself, or its plain slug."""
-    from . import mailalias
+    from . import joinrequests, mailalias
 
+    if joinrequests.hidden(local):  # the requests to join take no mail
+        return None
     chosen = mailalias.channel_of(svc, local)
-    if chosen and channel_exists(svc, chosen):
+    if chosen and not joinrequests.hidden(chosen) and channel_exists(svc, chosen):
         return chosen
     if channel_exists(svc, local):
         return local

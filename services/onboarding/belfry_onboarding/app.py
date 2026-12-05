@@ -69,6 +69,7 @@ from . import (
     holder_invites,
     homepage,
     invite,
+    joinrequests,
     linkpreview,
     mail,
     mailalias,
@@ -398,6 +399,7 @@ def create_app(services: Services | None = None) -> FastAPI:
     signin.register(app)  # /signin, /welcome: one-time sign-in links, the page after paying
     apply.register(app)  # /apply: applications to join (apply.py)
     applyverified.register(app)  # /api/apply/*, /api/login/*: the chat's own form and log-in
+    joinrequests.register(app)  # /api/apply/comment: the applicant's side of their thread
     villagers.register(app)  # /api/villagers: a profile page per person (villagers.py)
     sitesessions.register(app)  # /api/site/*: the website's own accounts (sitesessions.py)
     sessionnames.register(app)  # POST /api/sessions/device (docs/encrypted.md §29)

@@ -125,6 +125,11 @@ def submit(svc: Services, vals: dict[str, Any]) -> int:
         # Odoo's UserError text is meant for the applicant (missing name, bad address)
         raise ApplyError(mypass._odoo_message(exc)) from exc
     log.info("application %s (%s)", app_id, vals.get("kind"))
+    from . import joinrequests
+
+    # the members see it as a message in the group ``joining`` too (best effort: nobody proved
+    # this address, so the groups key posts it; docs/join-requests.md §2)
+    joinrequests.post_form(svc, int(app_id))
     return int(app_id)
 
 

@@ -64,7 +64,7 @@ TITLE_MAX, ABOUT_MAX, NAME_MAX = 80, 500, 100
 PARENT = "general"  # where a new group is announced
 # ids with a meaning of their own in the chat: never a topic's hashtag
 TYPE_PREFIXES = ("pod-", "ev-", "ws-", "prop-")
-OWN_IDS = frozenset({"general", "charter", "website"})
+OWN_IDS = frozenset({"general", "charter", "website", "joining"})
 NO_STORE = {"Cache-Control": "no-store"}
 # paths the community's website and its previews never call (discovery._chat_only): starting a
 # group hands out a session, and published sites run on the apex

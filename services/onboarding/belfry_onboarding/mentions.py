@@ -249,6 +249,8 @@ def collect(
     wanted = set(keys)
     for e in sorted(events, key=lambda x: x["created_at"]):
         channel = _tag(e, "h")
+        if channel == "joining":  # the requests to join (joinrequests.GROUP): not in a digest
+            continue
         for t in e.get("tags", []):
             if t[0] != "p" or len(t) < 2 or t[1] not in wanted or t[1] == e["pubkey"]:
                 continue

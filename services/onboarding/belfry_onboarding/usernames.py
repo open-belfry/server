@@ -47,6 +47,7 @@ MAX = 30
 VALID = re.compile(r"^[a-z0-9](?:[a-z0-9._-]{0,28}[a-z0-9])?$")
 # addresses with a meaning of their own (mail.py, nostr.json) or that could pass for the belfry
 RESERVED = {
+    "joining",  # the group of the requests to join (joinrequests.py): never an address
     "postmaster",
     "abuse",
     "admin",

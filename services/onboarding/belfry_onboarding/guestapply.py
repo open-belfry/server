@@ -187,7 +187,9 @@ def body(svc: Services, row: dict[str, Any] | None, pubkey: str) -> dict[str, An
     s = membership.settings(svc)
     app: dict[str, Any] | None = None
     if row is not None:
-        vouched = membership._counted(svc, row.get("vouched_by"))
+        from . import joinrequests
+
+        vouched = [k for k, _ in joinrequests.vouches(svc, row)]
         who = names(svc, vouched)
         app = {
             "id": row["id"],
@@ -246,6 +248,17 @@ def apply(svc: Services, caller: str, data: Any) -> dict[str, Any]:
                 "handled_by": False,
             },
         )
+        # the request is a message in the members' group, signed as the guest
+        # (joinrequests.py); not posted: nothing is stored (503 relay / signer)
+        from . import joinrequests
+
+        try:
+            posted = joinrequests.post_guest(svc, aid, membership._get(svc, aid))
+        except BaseException:
+            svc.odoo.application_drop(aid)
+            raise
+        if posted:
+            svc.odoo.write("belfry.application", [aid], posted)
     log.info("membership: guest %s… asks to become a member (request %s)", caller[:8], aid)
     row = membership._get(svc, aid)
     try:

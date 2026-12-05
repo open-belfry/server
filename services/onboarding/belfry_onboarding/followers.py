@@ -679,6 +679,8 @@ def send_summaries(svc: Services, frequency: str, until: int) -> dict[str, int]:
         by_channel.setdefault(f.get("channel") or GENERAL, []).append(f)
     sent = total = 0
     for channel, fs in by_channel.items():
+        if channel == "joining":  # the requests to join (joinrequests.GROUP): no summary
+            continue
         since = max(floor, min(int(f.get("since") or 0) for f in fs))
         try:
             tags = _meta_tags(svc, channel)
@@ -735,6 +737,10 @@ def follow(svc: Services, partner: int, channel: str, choice: str = DEFAULT) -> 
     """PARTNER (whose address is proven) follows CHANNEL by e-mail at CHOICE. Best effort: the
     card or the guest account it comes with is made either way."""
     if choice not in CHOICES or not CHANNEL.match(channel or ""):
+        return False
+    from . import joinrequests
+
+    if joinrequests.hidden(channel):  # the requests to join are never mailed as a digest
         return False
     try:
         odoo(svc, "belfry_follow_member_set", int(partner), channel, choice)
@@ -827,11 +833,15 @@ def membership_round(svc: Services) -> None:
     work(svc)  # admins' decisions whose work failed before (membership.decide)
     watch(svc)
     settle(svc)
+    from . import joinrequests
+
+    joinrequests.round(svc)  # outcomes on the messages, members' replies mailed
 
 
 def tick(svc: Services) -> None:
     from .drops import ensure_profile
     from .events import watch as events_watch
+    from .joinrequests import ensure_quietly as ensure_joining
     from .mailcheck import tick as mailcheck
     from .mailopened import tick as mail_opened
     from .sales import tick as sales_tick
@@ -840,6 +850,7 @@ def tick(svc: Services) -> None:
     for job in (
         expire_passes,
         ensure_channels,
+        ensure_joining,  # the group of the requests to join (joinrequests.py)
         ensure_profile,
         soon,
         morning,
@@ -1068,7 +1079,11 @@ def register(app: FastAPI) -> None:
         if not isinstance(data, dict):
             raise ApiError(400, "invalid_json", "Send a JSON object.")
         channel, choice = str(data.get("channel") or ""), str(data.get("frequency") or DEFAULT)
-        if not CHANNEL.match(channel) or choice not in (*CHOICES, "stop"):
+        if (
+            not CHANNEL.match(channel)
+            or choice not in (*CHOICES, "stop")
+            or (channel == "joining" and choice != "stop")  # joinrequests.GROUP: no digest
+        ):
             raise ApiError(
                 422, "invalid", "channel: a group id; frequency: asap, weekly, monthly or stop"
             )

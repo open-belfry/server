@@ -20,6 +20,11 @@ Requests to join the belfry are the applications of ``/apply`` (apply.py; regist
 A vouch is kept on the application (``vouched_by``: member keys); only the keys that are members
 now count (not guests, not agents), so a vouch from someone who left stops counting.
 
+Since 2026-12-05 a waiting request is also a message in the members' group ``joining``
+(joinrequests.py, docs/join-requests.md): a 👍 on it by a member is a vouch, counted with the
+kept ones; ``vouch`` publishes or deletes that 👍 as the member (kept on the application only
+when it can't); list rows carry ``event``, the message's id; the outcome is a label on it.
+
 Stored in the register param ``belfry.membership`` (JSON ``{"invite", "accept", "vouches"}``).
 Needs the belfry's own register (REGISTER=belfry); with Odoo the read answers the defaults and
 every change or request call answers 409 ``unsupported`` (OSV answers applications on its
@@ -204,6 +209,11 @@ FIELDS = [
     "client",
     "member_partner",
     "username",  # the one they asked for; after the acceptance, the one they got
+    # the request as a message in the group ``joining`` (joinrequests.py)
+    "request_event",
+    "request_author",
+    "applicant_partner",
+    "handled_at",
 ]
 
 
@@ -219,18 +229,22 @@ def _counted(svc: Services, keys: Any) -> list[str]:
     return seen
 
 
-def _vouches_by(svc: Services, r: dict[str, Any], vouched: list[str]) -> list[dict[str, Any]]:
+def _vouches_by(svc: Services, vouches: list[tuple[str, int]]) -> list[dict[str, Any]]:
     from . import guestapply
 
-    if not vouched:
+    if not vouches:
         return []
-    at = r.get("vouched_at") if isinstance(r.get("vouched_at"), dict) else {}
-    who = guestapply.names(svc, vouched)
-    return [{"pubkey": k, "name": who.get(k, ""), "at": int(at.get(k) or 0)} for k in vouched]
+    who = guestapply.names(svc, [k for k, _ in vouches])
+    return [{"pubkey": k, "name": who.get(k, ""), "at": at} for k, at in vouches]
 
 
 def _row(svc: Services, r: dict[str, Any], caller: str, admin: bool) -> dict[str, Any]:
-    vouched = _counted(svc, r.get("vouched_by"))
+    from . import joinrequests
+
+    # the vouches kept on the row and the 👍 on the request's message (one read of the relay
+    # for every row, kept a moment; without the relay, the kept ones)
+    vouches = joinrequests.vouches(svc, r)
+    vouched = [k for k, _ in vouches]
     out = {
         "id": r["id"],
         "name": r.get("name") or "",
@@ -242,7 +256,7 @@ def _row(svc: Services, r: dict[str, Any], caller: str, admin: bool) -> dict[str
         "vouched": caller in vouched,
         # who vouched and when, for the 👍 chip's "who reacted" (ONB-84); `at` is 0 for a vouch
         # made before the times were kept
-        "vouches_by": _vouches_by(svc, r, vouched),
+        "vouches_by": _vouches_by(svc, vouches),
         # the stewards' card: "Guest in #garden since …, invited by Ana" (guestapply.py)
         "channels": [c for c in r.get("channels") or [] if isinstance(c, str)],
         "inviter": _inviter_name(svc, r.get("inviter")),
@@ -256,6 +270,8 @@ def _row(svc: Services, r: dict[str, Any], caller: str, admin: bool) -> dict[str
         else:  # decided; the work behind it is still running
             out["state"] = "accepted" if d.get("approve") else "declined"
             out["working"] = True
+    if r.get("request_event"):  # the request's message in the group ``joining``
+        out["event"] = r["request_event"]
     if r.get("verified"):
         out["username"] = r.get("username") or ""
     if r.get("kind") == "guest":
@@ -344,7 +360,9 @@ def _deciding(r: dict[str, Any]) -> dict[str, Any] | None:
     return d if isinstance(d, dict) and d else None
 
 
-def decide(svc: Services, aid: int, approve: bool, by_email: str, by_name: str = "") -> None:
+def decide(
+    svc: Services, aid: int, approve: bool, by_email: str, by_name: str = "", by_key: str = ""
+) -> None:
     """Write an admin's decision down; `work` carries it out. Raises 409 ``decided`` when the
     request has another answer already."""
     from .holder_invites import ApiError
@@ -366,6 +384,7 @@ def decide(svc: Services, aid: int, approve: bool, by_email: str, by_name: str =
                     "approve": approve,
                     "by": by_email,
                     "name": by_name,
+                    "key": by_key,  # for the outcome written on the request's message
                     "at": int(time.time()),
                     "tries": 0,
                     "next": 0,
@@ -379,6 +398,7 @@ def work(svc: Services, only: int | None = None) -> list[int]:
     """Carry out the decisions that wait: ONLY at once, the others when their next try is due.
     A failure is tried again (DECIDE_AFTER); after DECIDE_TRIES the request is back with the
     admins, marked failed. Returns the requests that are done."""
+    from . import joinrequests
     from .holder_invites import ApiError
 
     done: list[int] = []
@@ -408,6 +428,8 @@ def work(svc: Services, only: int | None = None) -> list[int]:
             if state != "new":  # done (or answered another way meanwhile)
                 svc.odoo.write("belfry.application", [r["id"]], {"deciding": False})
                 done.append(r["id"])
+                # the outcome, on the request's message (best effort; the round tries again)
+                joinrequests.decided(svc, r["id"], str(d.get("key") or ""))
                 continue
             tries = int(d.get("tries") or 0) + 1
             failed = tries >= DECIDE_TRIES
@@ -445,12 +467,14 @@ def settle(svc: Services) -> list[int]:
     s = settings(svc)
     if s["accept"] != "vouches":
         return []
+    from . import joinrequests
+
     done: list[int] = []
     with _lock:
         for r in svc.odoo.search_read("belfry.application", [["state", "=", "new"]], FIELDS):
             if _deciding(r):  # an admin answered it (decide)
                 continue
-            n = len(_counted(svc, r.get("vouched_by")))
+            n = len(joinrequests.vouches(svc, r))  # kept ones and the 👍 on its message
             if n < s["vouches"]:
                 continue
             try:
@@ -460,6 +484,7 @@ def settle(svc: Services) -> list[int]:
                 continue
             log.info("membership: request %s accepted by %d vouches", r["id"], n)
             done.append(r["id"])
+            joinrequests.decided(svc, r["id"], BY_VOUCHES)
     return done
 
 
@@ -492,7 +517,7 @@ def applications(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, 
             raise ApiError(422, "invalid", 'Send {"decide": <id>, "approve": true|false}.')
         r = _get(svc, data["decide"])
         email, name = _admin_email(svc, caller)
-        decide(svc, r["id"], data["approve"], email, name)
+        decide(svc, r["id"], data["approve"], email, name, caller)
         log.info("membership: request %s %s by %s…", r["id"], data["approve"], caller[:8])
         # the work behind the answer; what fails is tried again by the service's round
         t = threading.Thread(target=_work_quietly, args=(svc, r["id"]), daemon=True)
@@ -514,12 +539,17 @@ def applications(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, 
             if r.get("state") != "new" or (_deciding(r) and not _deciding(r).get("failed")):
                 raise ApiError(409, "decided", "This request was answered already.")
             keys = [k for k in (r.get("vouched_by") or []) if isinstance(k, str)]
-            if on and caller not in keys:
+            # the vouch is a 👍 on the request's message, signed as the member; kept on the
+            # row instead when it can't be (no message, their own key, the relay or signer down)
+            from . import joinrequests
+
+            if on and caller not in keys and not joinrequests.react(svc, caller, r):
                 keys.append(caller)
             elif not on:
+                joinrequests.unreact(svc, caller, r)
                 keys = [k for k in keys if k != caller]
             at = dict(r.get("vouched_at") or {}) if isinstance(r.get("vouched_at"), dict) else {}
-            if on:
+            if on and caller in keys:
                 at.setdefault(caller, int(time.time()))
             else:
                 at.pop(caller, None)

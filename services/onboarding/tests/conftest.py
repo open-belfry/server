@@ -59,6 +59,18 @@ def _decisions_are_waited_for(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_kept_join_requests():
+    """joinrequests.py keeps what it read of the group ``joining`` for a moment, and counts an
+    applicant's replies per hour: neither carries over from one test to the next."""
+    from belfry_onboarding import joinrequests
+
+    joinrequests.forget()
+    joinrequests.COMMENTS._seen.clear()
+    yield
+    joinrequests.forget()
+
+
+@pytest.fixture(autouse=True)
 def _no_shared_reads(monkeypatch):
     """events.py shares a relay answer between requests for a moment; tests change the fake
     relay behind its back, so they read it fresh every time (test_events covers the sharing)."""

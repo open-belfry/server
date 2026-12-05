@@ -278,7 +278,9 @@ def test_a_declined_request_says_so_and_they_may_ask_again(belfry):
         r = call(c, ada, "/applications", {"decide": row["id"], "approve": False})
         assert r.json()["application"]["state"] == "declined"
         assert subjects(NORA) == [f"Your request to join {rsvc.settings.community_name}"]
-        assert call(c, nora, "/apply/status", {}).json() == {"state": "declined"}
+        # declined, with the thread of their request for a week (docs/join-requests.md §5)
+        got = call(c, nora, "/apply/status", {}).json()
+        assert got["state"] == "declined" and set(got) <= {"state", "thread"}
         assert not rsvc.odoo.search_read("belfry.pass", [["partner_id.email", "=", NORA]], ["id"])
         assert apply(c, nora, rule).json() == {"state": "pending"}
         assert call(c, nora, "/apply/status", {}).json()["state"] == "pending"
@@ -442,7 +444,9 @@ def test_applying_with_a_name_and_a_username(belfry):
         assert r.json() == {"state": "pending"}
         [row] = rsvc.odoo.search_read("belfry.application", [], ["name", "username"])
         assert (row["name"], row["username"]) == ("Nora New", "nora")
-        assert call(c, nora, "/apply/status", {}).json() == {
+        got = call(c, nora, "/apply/status", {}).json()
+        got.pop("thread")  # the thread of their request (test_join_requests.py)
+        assert got == {
             "state": "pending",
             "name": "Nora New",
             "username": "nora",

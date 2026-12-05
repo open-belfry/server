@@ -172,3 +172,12 @@ docs/website-accounts.md, docs/setup.md, docs/agents.md. Canvas: onboarding, inv
   join like a request on opensourcevillage.org/requests". (owner, 2026-12-05) →
   groups/request-post, groups/request-thread, home/members-request-post. To confirm: who sees
   a request and its thread (the group's members only, or everyone in the belfry); the wire.
+- **ONB-86** [server] The request to join is posted in the group `joining` ("Requests to
+  join": members only, never public, no mail address, no digest, no page), as a kind 9 signed
+  as the person asking, once their address is proven. A 👍 (or `+`) on it by someone who is a
+  member now is a vouch; members reply in its thread; the person asking reads and writes that
+  thread through the belfry with the key that made the request (`/apply/status`,
+  `/apply/comment`), and gets members' replies by e-mail, at most one mail an hour. The
+  outcome is written on the message (kind 1985, `belfry/request`, `accepted` | `declined`).
+  A person who is not a member is never left standing in the group: the belfry puts their
+  key in for each write and takes it out again. (lead, 2026-12-05) → docs/join-requests.md

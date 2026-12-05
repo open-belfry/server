@@ -17,6 +17,10 @@ only ever bound to the key that signed the request.
 - ``POST /api/apply/status`` ``{}`` → ``{"state": "none" | "pending" | "declined" |
   "approved"}``; pending: also ``name``, ``username``, ``email``, ``motivation`` (their own,
   shown back to them); approved: a session on the new member's key, bound to the applicant key.
+  Pending, and declined for a week: also ``thread``, the replies and reactions on their
+  request (joinrequests.py; ``POST /api/apply/comment`` answers in it). The request is a
+  message in the members' group ``joining`` from the moment it is stored; when it can't be
+  posted, verify answers 503 with a ``proof`` and stores nothing (docs/join-requests.md).
 - ``POST /api/login/start`` ``{"email"}`` → a code to any address, 202 ``{"sent": true}``.
   ``email`` may be ``<username>@<this belfry's domain>``: the code then goes to that member's
   own e-mail address (``verify`` takes the same words); a username nobody has is an address
@@ -176,6 +180,8 @@ def take_over(svc: Services, email: str, key: str, verified_only: bool = False) 
 def store(svc: Services, email: str, key: str, form: dict[str, Any]) -> dict[str, Any]:
     """The application of a proven address: stored once, the admins told once. A request that
     waits already for this key or this address is the answer (no duplicate, no second mail)."""
+    from . import joinrequests
+
     with _lock:
         waiting = _waiting(svc)
         if any(r.get("client") == key and r.get("verified") for r in waiting):
@@ -186,12 +192,17 @@ def store(svc: Services, email: str, key: str, form: dict[str, Any]) -> dict[str
         if mine is not None:
             vals: dict[str, Any] = {"client": key, "verified": True}
             if not mine.get("verified"):
-                # asked before on the old form, unproven: the proven person's words stand
+                # asked before on the old form, unproven: the proven person's words stand,
+                # in a message of their own (503 before anything changes when it can't be posted)
+                posted = joinrequests.post_applicant(svc, mine["id"], email, form)
+                if posted.get("request_event"):
+                    joinrequests.retire(svc, mine)
                 vals.update(
                     name=form["name"],
                     motivation=form["motivation"],
                     agreed=form["agreed"],
                     username=form.get("username") or False,
+                    **posted,
                 )
             svc.odoo.write("belfry.application", [mine["id"]], vals)
             return {"state": "pending"}
@@ -212,6 +223,15 @@ def store(svc: Services, email: str, key: str, form: dict[str, Any]) -> dict[str
                 "username": form.get("username") or False,
             },
         )
+        # the request is a message in the members' group, signed as them (joinrequests.py):
+        # part of what makes it a waiting request. Not posted: nothing is stored.
+        try:
+            posted = joinrequests.post_applicant(svc, aid, email, form)
+        except BaseException:
+            svc.odoo.application_drop(aid)
+            raise
+        if posted:
+            svc.odoo.write("belfry.application", [aid], posted)
     log.info("apply: request %s from %s (key %s…)", aid, masked([email]), key[:8])
     try:
         notify(svc, {"id": aid, "email": email, **form})
@@ -252,8 +272,16 @@ def notify(svc: Services, row: dict[str, Any]) -> None:
 
 def proven(svc: Services, email: str, key: str, form: dict[str, Any], client: str) -> dict:
     """What applying ends in once the address is proven: signed in (it has an account), or the
-    application waits."""
-    return sign_in(svc, email, key, client) or store(svc, email, key, form)
+    application waits. When the request could not be posted as a message (503 ``relay`` /
+    ``signer``; nothing is stored) the answer carries a ``proof``: the code is used, so the
+    browser sends the form again to ``/api/apply/start`` with it instead of asking for a second
+    code."""
+    try:
+        return sign_in(svc, email, key, client) or store(svc, email, key, form)
+    except ApiError as exc:
+        if exc.status == 503 and exc.error in ("relay", "signer"):
+            exc.extra["proof"] = make_proof(svc, email, key)
+        raise
 
 
 # ── the form ────────────────────────────────────────────────────────────────────────────────
@@ -417,7 +445,7 @@ def login_verify(svc: Services, key: str, body: dict[str, Any], agent: str = "")
 def status(svc: Services, key: str, client: str = "") -> dict[str, Any]:
     """One register lookup while the request waits; the session is made on the first call after
     the acceptance, once."""
-    from . import guests, membership
+    from . import guests, joinrequests, membership
 
     rows = svc.odoo.search_read(
         "belfry.application",
@@ -427,9 +455,13 @@ def status(svc: Services, key: str, client: str = "") -> dict[str, Any]:
         order="id desc",
     )
     if not rows:
-        return {"state": "none"}
+        # a saved guest who asked from the app, with their own key (docs/join-requests.md §4)
+        return joinrequests.guest_status(svc, key) or {"state": "none"}
     row = rows[0]
     state = row.get("state")
+    # the thread of their request: members' replies and reactions, by name (joinrequests.py)
+    thread = joinrequests.thread(svc, row)
+    more = {"thread": thread} if thread is not None else {}
     if state == "new":
         # their own words, shown back to the browser that holds the applicant key
         return {
@@ -438,9 +470,10 @@ def status(svc: Services, key: str, client: str = "") -> dict[str, Any]:
             "username": row.get("username") or "",
             "email": row.get("email") or "",
             "motivation": row.get("motivation") or "",
+            **more,
         }
     if state == "declined":
-        return {"state": "declined"}
+        return {"state": "declined", **more}
     pid = row.get("member_partner")
     if state != "accepted" or not pid:
         return {"state": "none"}

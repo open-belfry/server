@@ -178,6 +178,8 @@ def _read_sites(svc: Services, relay: Any, sign: Any) -> dict[str, dict[str, Any
         channel = _tag(e, "h")
         if not d.startswith(D_PREFIX) or d[len(D_PREFIX) :] != channel or not channel:
             continue
+        if channel == "joining":  # the requests to join are never a page (joinrequests.GROUP)
+            continue
         latest.setdefault(channel, {})[e["pubkey"]] = e
     if not latest:
         return {}
