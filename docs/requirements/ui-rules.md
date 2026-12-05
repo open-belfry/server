@@ -236,3 +236,14 @@ screen and every review starts from these rules; UI-71 is their first statement.
   (empty) when there is no error, so nothing on the screen moves when it appears. "Error
   message needs to be below the buttons. Avoid make the UI jump. So make sure there is enough
   space reserved for such error message." (owner, 2026-12-05, on home/members-failed)
+- **UI-78** [apps] A list never repeats big primary buttons on every row. The row opens the
+  item and the actions live there; a swipe on the row is the shortcut (a join request: right
+  = Accept, left = Decline, done at once with Undo). On a laptop, where there is no swipe,
+  the row opens the request. "Let's remove the accept decline buttons from this list.
+  Instead they should be once we open the actual request and we should have the classic
+  swipe the row left or right to accept or decline as a shortcut. It simplifies things. It's
+  never a good idea to have big primary buttons that are repeated." (owner, 2026-12-05) →
+  home/members-request-open, home/members-request-swipe
+- **UI-79** [canvas] [apps] A new screen is made of the components that exist (the reaction
+  chips with the smiley-plus, the feed's "N replies" chip, the thread screen) before
+  anything new is drawn or built. (owner, 2026-12-05, as recorded by the canvas)
