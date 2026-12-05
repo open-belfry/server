@@ -232,3 +232,7 @@ screen and every review starts from these rules; UI-71 is their first statement.
   "there is no such thing" when the cause is no connection. Every call has a timeout. The
   server answers a repeated call the same way, so the outbox may send it again. (lead,
   2026-12-05, from the three apps' audits)
+- **UI-77** [apps] An error line sits BELOW the buttons it belongs to, and its space is kept
+  (empty) when there is no error, so nothing on the screen moves when it appears. "Error
+  message needs to be below the buttons. Avoid make the UI jump. So make sure there is enough
+  space reserved for such error message." (owner, 2026-12-05, on home/members-failed)

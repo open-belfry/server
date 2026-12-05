@@ -156,3 +156,10 @@ docs/website-accounts.md, docs/setup.md, docs/agents.md. Canvas: onboarding, inv
 - **ONB-83** [all] Messages that arrive through a share of earlier messages, or that are dated
   before this device signed in to the account, are never unread and never notify.
   (owner, 2026-12-03) → docs/encrypted.md
+- **ONB-84** [apps] [server] A vouch is shown and behaves as a 👍 reaction on the request: a
+  chip with the count; tapping it vouches (or takes the vouch back); a long press shows who
+  vouched and when, as for a message's reactions (MSG-23). There is no separate "Vouch"
+  button. "When showing existing vouches, show them like 👍. In fact they should be simply
+  emoji reactions and behave like those so that I can long press to reveal who and when
+  reacted that way." (owner, 2026-12-05) → home/members-vouch-who. To confirm: whether only
+  👍 counts as a vouch; the wire (the server keeps who vouched, not yet when).
