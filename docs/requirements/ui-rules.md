@@ -224,12 +224,15 @@ screen and every review starts from these rules; UI-71 is their first statement.
   an extra space and move the ui if there is an error so that we can retry. Same for
   changing username." (owner, 2026-12-05) → local/pattern. Changed on 2026-12-05: was "the
   new value shows UNDER the one it replaces until confirmed" (his first idea the same day).
-- **UI-75** [apps] The app keeps a log of every event it received or sent, with each one's
-  sync state (waiting, sent, confirmed, refused and why), and lets a person try one again or
-  cancel it. It is reached from a discreet row in the settings (About / Diagnostics), not
-  from the main screens. Cancelling something not yet confirmed undoes what the screen
-  showed. No secrets and no message text of encrypted conversations in the log. (owner,
-  2026-12-05) → canvas "Local first"
+- **UI-75** [apps] The app has an **Outbox**: the list of what this device sent and what still
+  waits, each with its sync state (waiting, sent, confirmed, refused and why), where a person
+  can try one again or cancel it. Cancelling something not yet confirmed undoes what the
+  screen showed. A visible place counts the items that wait or failed and opens it. No
+  secrets and no message text of encrypted conversations in it. (owner, 2026-12-05) →
+  canvas "Local first". Changed on 2026-12-05: first drawn as a "Sync log" hidden at the end
+  of the settings that also listed what was received; "Outbox" is his word, and it lists
+  only what was sent. To confirm: where the count sits (drawn on the person's own picture,
+  top right of Today, which reverses "no own face top right" of 2026-11-16).
 - **UI-76** [apps] [server] What only the belfry can make (a sign-in code, an invite link, a
   ticket for a guest) is still asked for at once and shown as waiting with the same marks;
   it fails fast with a plain reason, never with the browser's own words, and never says
@@ -263,3 +266,11 @@ screen and every review starts from these rules; UI-71 is their first statement.
   Continue stays locked. The line's space is reserved (UI-77). Changing the username later,
   in Edit profile, stays local first (UI-74). "At sign up it's ok to wait for the response
   of the belfry." (owner, 2026-12-05) → local/signup-checking, -free, -taken
+- **UI-82** [apps] Online and offline are two separate flows for a value the belfry checks
+  (a username is the model). Online: the name is checked as it is typed, with throttled
+  requests; a green check means "free, not saved yet"; Save is then immediate. Offline: no
+  check is possible; Save puts the change in the Outbox, and the profile, reopened, shows
+  the new values with the clock. The username always travels as its own update, apart from
+  the other profile fields, so a refused name never blocks the rest. Back online, a refused
+  name looks exactly like the online "taken" state, and a red ! sits on the person's picture
+  until they fix it. (owner, 2026-12-05, as recorded by the canvas) → Local first, section B
