@@ -47,6 +47,7 @@ Cross-platform (bind every app):
 | File | Prefix | What |
 |---|---|---|
 | [ui-rules.md](ui-rules.md) | UI | buttons, menus, navigation, words, names not ids, the one shape, canvas first |
+| [model.md](model.md) | MOD | the mental model under discussion: townhall like Twitter, channels as hashtags, groups like WhatsApp groups, roles as groups, a badge for trusted members |
 | [onboarding.md](onboarding.md) | ONB | sign-in, applying, member and guest links, guest mode, usernames, Link your phone, agents |
 | [cards.md](cards.md) | CARD | printed cards: claiming, topics vs groups, hashtags, stewards, followers |
 | [channels.md](channels.md) | CH | channel list, header, settings, pins, archive, groups, followers, summaries, e-mail threads, notifications |
