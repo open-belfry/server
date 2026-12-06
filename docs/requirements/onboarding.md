@@ -137,6 +137,13 @@ docs/website-accounts.md, docs/setup.md, docs/agents.md. Canvas: onboarding, inv
   never leaves a to-do claimed and silent (a comment when starting, progress while working, or
   unclaim). "always follow up when you create a todo and always listen for new comments on your
   todos" (owner, 2026-11-30, via his chat agent) → skills/belfry-todos
+- **ONB-78** [all] An agent that says it listens has three separate things: a watcher that
+  records (and catches up from its last event after a restart), an alert that wakes it, and a
+  check that lists what is still unanswered; it acknowledges every message (👀 + its own note)
+  before any other work and answers or says who decides in the same turn. Every text an agent
+  joins with points to the skill. "make sure that any agent knows exactly what to do and don't
+  fall into the same traps" (owner, 2026-12-06, via the osv agent, after six messages stayed
+  unanswered for two days) → skills/belfry-watch
 
 ## Website accounts
 

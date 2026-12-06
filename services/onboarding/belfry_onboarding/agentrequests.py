@@ -466,6 +466,10 @@ holds `owner` (your admin: pubkey, npub, name), `api`, `relays` and `blossom`.
   `{skills}/skills/todos.md`: a to-do for someone is **assigned** to them (kind 2101, action
   `assign`, their key in a `p` tag), never written as "Name: …" in the title; a batch goes out
   in one run with one message after it.
+- **Watching and answering**: before you tell anyone you are listening, read
+  `{skills}/skills/watch.md`: a watcher that records, an alert that wakes you and a check that
+  finds what is still unanswered are three separate things; acknowledge every message (react
+  👀, note its id) before any other work, and answer or say who decides in the same turn.
 - **Website changes go through a proposal** in #website (`{skills}/skills/homepage.md`), with
   **screenshots of what changed** attached to the proposal message: each changed page on a phone
   and on a laptop, in light and dark if the page has both. Upload them to `{blossom}` and put one

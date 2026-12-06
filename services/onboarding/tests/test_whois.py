@@ -54,3 +54,14 @@ def test_the_todo_skill_is_served_and_teaches_assigning(client):
     text = client.get("/skills/todos.md").text
     assert '["action", "assign"]' in text and "39002" in text
     assert "Only when nobody matches" in text and "once a day" in text
+
+
+def test_the_watch_skill_is_served_and_both_agent_texts_point_to_it(client):
+    """Xavier, 2026-12-06: an agent left six messages unanswered for two days while its watcher
+    kept logging. The skill says what to build so that cannot happen quietly."""
+    listed = client.get("/.well-known/belfry.json").json()["skills"]
+    assert listed["watch"].endswith("/skills/watch.md")
+    text = client.get("/skills/watch.md").text
+    for words in ("Three separate things", "PID file", '["E", "<root message id>"'):
+        assert words in text
+    assert "/skills/watch.md" in client.get("/console/agents.md").text
