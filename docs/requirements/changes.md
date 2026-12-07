@@ -53,6 +53,15 @@ Nothing in this chapter is built unless a line says so; the contract will be `do
   then reopened) is hidden from the timeline by default, with one faint line to show it.
   "Make sure that changes undone within a minute are hidden by default to reduce noise."
   (owner, 2026-12-07, on the canvas) The events stay; only the display hides them.
+- **CHG-9** [server] [apps] The header of an issue or a proposal shows who took part in the
+  conversation so far and how many comments there are; a tap jumps there. The proposal and
+  every comment can be collapsed and expanded, and the choice is remembered for that version:
+  a new version of the proposal or an edit of a comment shows it expanded again. "The header
+  should show who participated so far in the conversation and how many comments so that we can
+  easily click on tap to jump right there. We should also be able to easily collapse the
+  proposal or any comment and expand and remember that for a given version. So if new version
+  or edit of a comment it goes back to default expanded." (owner, 2026-12-07, on the canvas)
+  → board proposals/one-phone-dark. Remembered on the device (lead, to confirm).
 
 ## Proposals
 
