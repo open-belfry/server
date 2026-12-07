@@ -74,6 +74,15 @@ Nothing in this chapter is built unless a line says so; the contract will be `do
 - **CHG-15** [team] The owner's requests become proposals only for big changes, written by the
   agent from his words; small changes ship as before. "for now only do it for big changes.
   Still need to optimize for speed at this stage." (owner, 2026-12-07)
+- **CHG-19** [server] [apps] Proposals look and behave like issues (and like requests): the same
+  rows, the same thread. Both lists have one line of filters only: first a dropdown chip for
+  the state ("State: …"), then the tags. A proposal's states are Draft, Open, Passed, Closed
+  (issues: Open, Closed); a proposal that was carried out stays Passed and shows what changed,
+  a declined one is Closed; there is no separate "Done". "Proposals need to look quite similar
+  to /issues or /requests. It's the fundamental same idea and needs to feel familiar. I'd have
+  one line of filters only with first based on state (all, draft, open, passed, closed) then
+  tags. So maybe the first chip is like a dropdown chip to show: state: $state." (owner,
+  2026-12-07, on the canvas) → boards proposals/list-laptop, issues/list-laptop
 
 ## Learn at home first, then contribute back
 
