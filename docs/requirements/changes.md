@@ -49,6 +49,10 @@ Nothing in this chapter is built unless a line says so; the contract will be `do
   added as tags by themselves. "Add a tags picker component based on most recently used tags
   with ability to add new tags with autocomplete. Automatically add tags based on hashtags in
   the text if any." (owner, 2026-12-07, on the canvas) → board issues/new-member-laptop
+- **CHG-8** [server] [apps] A change undone within a minute (a tag added then removed, closed
+  then reopened) is hidden from the timeline by default, with one faint line to show it.
+  "Make sure that changes undone within a minute are hidden by default to reduce noise."
+  (owner, 2026-12-07, on the canvas) The events stay; only the display hides them.
 
 ## Proposals
 
