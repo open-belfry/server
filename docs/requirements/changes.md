@@ -69,9 +69,11 @@ Nothing in this chapter is built unless a line says so; the contract will be `do
   requests. "a public /proposals as an equivalent to pull requests which should define the
   scope" (owner, 2026-12-07) Reading is public; proposing and voting stay with members (lead,
   to confirm).
-- **CHG-11** [all] A proposal states its scope, as one or more hashtags: "#website,
-  #permissions, #roles, #apps, #ios #android, ..." (owner, 2026-12-07) Stored as topic tags
-  (`t`) on the proposal; the list of scopes is the stewards' (lead, to confirm).
+- **CHG-11** [all] A proposal can state its scope as hashtags: "#website, #permissions, #roles,
+  #apps, #ios #android, ..." (owner, 2026-12-07) The scope is always optional: nothing is
+  required and nothing is said when it is empty. "Always optional. So no need to require
+  anything or say anything." (owner, 2026-12-07, on the canvas) Stored as topic tags (`t`) on
+  the proposal, the same tags as CHG-5.
 - **CHG-12** [all] A proposal is decided by one steward by default; a proposal can change that
   rule. "Default is one steward but a proposal can change that." (owner, 2026-12-07)
 - **CHG-13** [all] A proposal records the intention behind a change and, once it is carried
