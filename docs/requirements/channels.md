@@ -195,6 +195,14 @@ home.
   `belfry/inbox`, `l assigned`, `e` = the thread's root, `p` = who has it; latest wins).
   "Reuse the same assignment mechanism for new inbound emails in a group or channel" (owner,
   2026-11-30) → docs/mail.md
+- **CH-96** [all] (Owner, 2026-12-07, relayed; not built) An e-mail to a channel from a sender who
+  is not verified never shows directly in the channel: "when sender is unverified it doesn't show
+  directly but only within another menu 'Unverified senders'". For all belfries. Verified = the
+  proof used for forwarding (SRV-54: DKIM or SPF aligned with the From domain) or a member's own
+  proven address. To confirm by the owner: unverified threads are out of the timeline, out of
+  "E-mails N open", raise no notification or unread mark; the row "Unverified senders" (with a
+  count) sits in the channel's menu; who sees it and what can be done there (move to the channel,
+  delete).
 - **CH-94** [ios] A shared inbox's e-mail thread in the channel feed swipes: left = Close, and at
   the full swipe Delete; right = "Me", then "Someone else…" (the people list), the labels of CH-92. Delete shows
   only to the channel's stewards and belfry admins, always asks first, and removes the thread for
