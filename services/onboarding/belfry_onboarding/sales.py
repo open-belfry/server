@@ -2738,11 +2738,12 @@ def _read_invoices(svc: Services) -> None:
 # is public, then a card in the channel tagged ["offer", id] with buttons for the belfry's
 # admins (docs/actions.md, belfry:offer-decide). A decision is a public reply in the thread;
 # the personal code goes only in the private mail to the requester.
-# What may be asked for and what a card's buttons offer (owner, 2026-12-05: 20, 40 and 60, and
-# 100 for volunteering and hosting). 50 and 75 are the steps of before: an offer made at one
-# of them is still approved at it, and old callers that send them are not refused.
-OFFER_PERCENTS = (20, 40, 60, 100)
-OFFER_PERCENTS_BEFORE = (50, 75)
+# What may be asked for and what a card's buttons offer (owner, 2026-12-07: 25, 50, 75 and
+# 100, one step per volunteer shift). 20, 40 and 60 (the rule of 2026-12-05) are the steps of
+# before: an offer made at one of them is still approved at it, and callers that send them
+# are not refused.
+OFFER_PERCENTS = (25, 50, 75, 100)
+OFFER_PERCENTS_BEFORE = (20, 40, 60)
 OFFER_ASKED = tuple(sorted(OFFER_PERCENTS + OFFER_PERCENTS_BEFORE))
 ASKED_WORDS = "percent: " + ", ".join(str(n) for n in OFFER_PERCENTS) + "."
 

@@ -134,4 +134,11 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   same way a message to a private group is encrypted: for a public key, never by sharing a
   secret. The belfry carries them and can never read them. The hosts' group is not deleted
   after the event. People can apply until the event ends, and perhaps up to two days after.
+- **EV-68** [server] (owner, 2026-12-07, said to the lead) An offer in kind asks for 25, 50, 75
+  or 100 % off (one step per volunteer shift: 1 shift 25 %, 4 shifts a free pass). This
+  replaces 20, 40, 60, 100 (2026-12-05); offers made at an older step are approved at it.
+  (docs/sales.md §12)
+- **EV-69** [server] (owner, 2026-12-07, said to the lead) The reward for offering a place to
+  stay is measured in person-nights (two people for one night count like one person for two
+  nights). The steps and what each gives are not decided yet.
 

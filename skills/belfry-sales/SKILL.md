@@ -43,7 +43,7 @@ an agent building the website's checkout, or helping an admin.
    Belfry adds `?order=<id>`.
    A card order has no invoice until it is paid (`invoice: null`); to switch, `POST
    /checkout/<order>/pay {"pay": "invoice" | "card"}` with the same key (card → invoice makes
-   the invoice then). Offer forms: in kind (`POST /offers`) asks for 20, 40, 60 or 100% (`percent`; `label` volunteer, stay, food, workshop or other).
+   the invoice then). Offer forms: in kind (`POST /offers`) asks for 25, 50, 75 or 100% (`percent`; `label` volunteer, stay, food, workshop or other).
    State `confirm` (a free product without a code): tell the buyer to open the link mailed to
    their address; the pass opens then (no `bunker_url`: they sign in with an e-mail code).
    `email_mismatch`: this browser's account waits for another address to be confirmed.

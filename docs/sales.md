@@ -905,12 +905,13 @@ booking payments in a journal, noticing a refund by its credit note.
 now sold as soon as a Stripe key or the bank details are set (`GET /products` → `can_sell:
 true`). Nothing changes for an environment with an Odoo connected.
 
-## 12. The steps of an offer in kind (2026-12-05)
+## 12. The steps of an offer in kind (2026-12-07)
 
-`POST /offers` `percent` is one of **20, 40, 60, 100** (the owner: "20, 40, and 60% discount.
-Those are the only discounts that people should be able to ask for", and 100 for volunteering
-and hosting). 50 and 75, the steps of before, are still accepted, and an offer made at one of
-them is approved at it. Anything else: 422 `invalid`. Without `percent` an old caller gets 50.
+`POST /offers` `percent` is one of **25, 50, 75, 100** (the owner, 2026-12-07: one step per
+volunteer shift, 1 shift 25 % up to 4 shifts a free pass; this replaces 20, 40, 60, 100, the
+rule of 2026-12-05). 20, 40 and 60, the steps of before, are still accepted, and an offer made
+at one of them is approved at it. Anything else: 422 `invalid`. Without `percent` an old
+caller gets 50.
 The card's buttons in the chat are what was asked (primary), the two steps nearest to it, and
 Decline (ids `offer-<n>`, `offer-no`); the console and `POST /offers/<id>/decide` take 0 or
 any amount from 20 to 100. `label` also takes `stay` (a place to stay offered to a villager),
