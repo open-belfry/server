@@ -145,7 +145,13 @@ home.
 - **CH-81** [all] A to-do in #issues is "Working on now" when claimed and "Up next" when assigned
   (to confirm: proposed to the owner 2026-11-19).
 - **CH-82** [all] A proposal channel shows the proposal on top like an event: status, text, vote
-  buttons, folding to one bar with Vote. (owner, round 6)
+  buttons, folding to one bar with Vote. (owner, round 6) Its tabs are Chat · Files · Votes;
+  the middle tab reads Photos when the attachments are pictures. There is no Versions tab:
+  with more than one version the header line shows the version number, which opens the list of
+  versions; with one version no number shows. "Instead of versions it should be Files or
+  Photos based on attachments. If there is more than one version just show version number in
+  the header which would link to the list of versions." (owner, 2026-12-07, on the canvas)
+  Changed on 2026-12-07: was tabs Chat · Versions · Votes (what the apps show today).
 - **CH-83** [all] The charter is a list of agreements each person ticks for themselves; a changed
   agreement asks everyone again for that rule only; a new rule never blocks posting (a Home
   reminder only). (owner, 2026-11-16) → docs/charter.md
