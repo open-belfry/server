@@ -37,6 +37,12 @@ Nothing in this chapter is built unless a line says so; the contract will be `do
   there is always a timeline item who and when added or removed that hashtag." (owner,
   2026-12-07, on the canvas) → board issues/tags-laptop. A proposal's scope (CHG-11) is such
   tags, from the stewards' list.
+- **CHG-6** [server] The thread of an issue or a proposal is a timeline: only comments are open
+  by default; everything else (a to-do made, a tag added or removed, closed or reopened) is one
+  line that can be expanded. The to-dos made from it are also listed on the right, open or
+  done. "I'd keep the todos on the right but here in the timeline I'd just have a line item not
+  a full [row] (but could be expanded). So that we have more a timeline view. Only the comments
+  are expanded by default." (owner, 2026-12-07, on the canvas)
 
 ## Proposals
 
