@@ -31,6 +31,13 @@ Teaching page: the "How encryption works" explainer (private preview).
 - **ENC-13** [all] For earlier messages a new device asks; my other devices show ONE card: the
   addition, with "Share earlier messages" (the button) or "Remove this device". No hand-over by
   the other person's devices in v1. (owner, 2026-11-23)
+- **ENC-18** [all] (Owner, 2026-12-07; replaces the "Earlier messages… Ask for them" line; not
+  built) A new device says one thing about what it cannot open: "N earlier messages can't be
+  decrypted" (in a conversation: that conversation's count), then where to go: with one other
+  device, "Open Belfry on <that device> to share the encryption key with this device."; with
+  several, "…on one of your other devices…", linking to Devices. No "Ask for them" button: the
+  new device asks by itself at sign-in, and the count is what the device can count itself
+  (messages addressed to it whose key it does not hold).
 - **ENC-14** [all] Withdrawn on 2026-11-24: the "These devices can read your messages" first screen
   / card after sign-in. Instead, Notes to myself's header carries the subline "Encrypted for your N
   devices"; tapping the header opens Who can read this. "I'd just remove this message altogether.
