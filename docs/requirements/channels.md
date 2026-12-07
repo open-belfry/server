@@ -203,6 +203,11 @@ home.
   "E-mails N open", raise no notification or unread mark; the row "Unverified senders" (with a
   count) sits in the channel's menu; who sees it and what can be done there (move to the channel,
   delete).
+- **CH-97** [apps] (Owner, 2026-12-07) Inbound e-mail has ONE design, on its own canvas, with
+  reused components: one e-mail preview (how a mail looks when it lands in a channel or group)
+  and one e-mail thread view, the same everywhere. The thread makes clear what is the internal
+  conversation about the mail and what is the proper response to its sender. No duplicate design
+  for the same thing (UI-79).
 - **CH-94** [ios] A shared inbox's e-mail thread in the channel feed swipes: left = Close, and at
   the full swipe Delete; right = "Me", then "Someone else…" (the people list), the labels of CH-92. Delete shows
   only to the channel's stewards and belfry admins, always asks first, and removes the thread for

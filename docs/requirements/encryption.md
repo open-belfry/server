@@ -30,7 +30,9 @@ Teaching page: the "How encryption works" explainer (private preview).
   (owner, 2026-11-23)
 - **ENC-13** [all] For earlier messages a new device asks; my other devices show ONE card: the
   addition, with "Share earlier messages" (the button) or "Remove this device". No hand-over by
-  the other person's devices in v1. (owner, 2026-11-23)
+  the other person's devices in v1. (owner, 2026-11-23) Changed by the owner on 2026-12-07 (not built): the
+  card has a third choice, "No need": it closes the card on every device of mine and the new
+  device keeps only new messages. Order: Share earlier messages / No need / Remove this device.
 - **ENC-18** [all] (Owner, 2026-12-07; replaces the "Earlier messages… Ask for them" line; not
   built) A new device says one thing about what it cannot open: "N earlier messages can't be
   decrypted" (in a conversation: that conversation's count), then where to go: with one other
