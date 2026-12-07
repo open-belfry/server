@@ -129,4 +129,9 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   The whole thing is documented so that anyone can build their own interface for applicants.
   The only new screen in the Belfry apps is the list of pending requests to review, if it does
   not already exist. First use: one event's family sign-up on a community website.
+- **EV-67** [all] (owner, 2026-12-07, said to the lead; not built) Answers for the hosts only
+  are encrypted by the applicant's own client (the browser or app holds a key), end to end, the
+  same way a message to a private group is encrypted: for a public key, never by sharing a
+  secret. The belfry carries them and can never read them. The hosts' group is not deleted
+  after the event. People can apply until the event ends, and perhaps up to two days after.
 
