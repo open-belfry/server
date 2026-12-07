@@ -184,12 +184,13 @@ cmd_run() {
   for f in "${FILES[@]}"; do [[ -e "$ROOT/$f" ]] && present+=("$f"); done
   tar -C "$ROOT" --exclude='infra/secrets/custody' -czf "$work/b/files.tar.gz" "${present[@]}"
   (cd "$ROOT" && git ls-files -co --exclude-standard -z | tar --null -T - -czf "$work/b/code.tar.gz")
-  local sums; sums=$(cd "$ROOT" && tar -tzf "$work/b/files.tar.gz" | grep -v '/$' | xargs -d '\n' sha256sum)
+  # In a file, not an argument: one argument holds at most 128 kB, and the list outgrew it.
+  (cd "$ROOT" && tar -tzf "$work/b/files.tar.gz" | grep -v '/$' | xargs -d '\n' sha256sum) > "$work/sums.txt"
 
   jq -n --arg host "$(hostname -f)" --arg at "$stamp" --arg proj "$proj" \
     --arg rev "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo none)" \
     --arg dirty "$(git -C "$ROOT" status --porcelain 2>/dev/null | wc -l)" \
-    --slurpfile counts "$work/counts.json" --argjson volumes "$vols" --arg sums "$sums" \
+    --slurpfile counts "$work/counts.json" --argjson volumes "$vols" --rawfile sums "$work/sums.txt" \
     '{host:$host, created:$at, project:$proj, git:{rev:$rev, changed_files:($dirty|tonumber)},
       databases:$counts[0], volumes:$volumes,
       files:($sums | split("\n") | map(select(length>0) | capture("^(?<h>[0-9a-f]+)  (?<p>.*)$") | {(.p): .h}) | add // {})}' \
