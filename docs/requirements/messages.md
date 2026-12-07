@@ -170,3 +170,17 @@ Encryption rules are in encryption.md.
   email linked to my account in the bunker." (owner, 2026-12-05). Only for mail proven to
   come from that address (DKIM / SPF aligned, as for a member's mail to a channel). Not
   built: today the mail reaches the recipient only. To confirm: the wire.
+
+## Owner's canvas comments of 2026-12-07 (boards drawn, not built)
+
+- **MSG-88** [apps] In groups and channels the sender's small avatar shows beside other people's
+  messages.
+- **MSG-89** [apps] A reply that left by e-mail is a green bubble with "· by e-mail" after the
+  time.
+- **MSG-90** [apps] The failed-message sheet says "Attempts" (not "Tries", MSG-82) and has a
+  "Belfry status" row that opens the belfry's status page. Server note: the status page is at
+  belfry.<domain>/status today; <domain>/status does not exist.
+- **MSG-91** [apps] One short card for a device that cannot open messages, reused everywhere: "N
+  earlier messages can't be decrypted · Open Belfry on one of your other devices…" (ENC-18). It
+  replaces the long waiting banners and lists, and also covers an older device that lacks the
+  newest key. "Too long… avoid duplication. Reuse."
