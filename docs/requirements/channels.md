@@ -222,3 +222,8 @@ home.
   so that agents know how to add a note with markdown. The note should have a small preview and
   then on click we should see it directly in a nice reading focus mode." (owner, 2026-11-30)
   → docs/notes.md, the Notes canvas
+- **CH-98** [apps] (Owner, 2026-12-07; changes CH-94's Delete question) Swipes on an e-mail
+  thread: a label never wraps; Delete asks no question and the row slides out to the left;
+  Close changes the status in place and the list does not move; the person stays on the same
+  view. Lead's addition, to confirm by the owner: Delete shows "Undo" for 8 seconds and is only
+  sent when that ends (UI-78), because it removes the thread for the whole team.
