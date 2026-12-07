@@ -43,6 +43,12 @@ Nothing in this chapter is built unless a line says so; the contract will be `do
   done. "I'd keep the todos on the right but here in the timeline I'd just have a line item not
   a full [row] (but could be expanded). So that we have more a timeline view. Only the comments
   are expanded by default." (owner, 2026-12-07, on the canvas)
+- **CHG-7** [server] [apps] Tags are chosen with one tags picker, the same wherever tags are set
+  (new issue, editing tags, the guest form): the most recently used tags one tap away, typing
+  autocompletes existing tags, and a new tag can be created. Hashtags written in the text are
+  added as tags by themselves. "Add a tags picker component based on most recently used tags
+  with ability to add new tags with autocomplete. Automatically add tags based on hashtags in
+  the text if any." (owner, 2026-12-07, on the canvas) → board issues/new-member-laptop
 
 ## Proposals
 
