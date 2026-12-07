@@ -69,6 +69,22 @@ Teaching page: the "How encryption works" explainer (private preview).
   (owner, 2026-11-23)
 - **ENC-24** [all] Buttons keep working in private groups; the belfry never learns file keys.
 
+- **ENC-25** [apps] (Owner, 2026-12-07) A message is always sealed: no "Not sealed" mark under a
+  message and no unsealed state to show ("In which scenario would that happen? I don't see any.
+  It should always be sealed. So remove that."). To confirm by the owner: whether the "Not
+  encrypted" mark of a conversation that cannot be encrypted (ENC-60, guests) and the unsealed
+  Notes line go too.
+- **ENC-26** [apps] (Owner, 2026-12-07) A one-to-one conversation shows nothing about the other
+  person's devices: no "signed in on a new device" line, no offer to share history with them
+  ("That's the problem of the other person. Not yours."). Their earlier messages are their own
+  devices' business (ENC-13).
+- **ENC-27** [all] (Owner, 2026-12-07; under discussion, boards are drafts, not built) In a private
+  group a new member sees only the messages from when they joined (the default since
+  2026-11-23); a member can share the earlier ones with them, and everyone in the group is told
+  who shared. Open: any member or stewards only; everything or a range; a line in the group or
+  also a notification. The contract needs a manual history share for groups before any app
+  builds this.
+
 ## Never decide by absence, never fall back
 
 - **ENC-30** [all] Never decide by absence: no list known for a person = Held, whatever the wait;
