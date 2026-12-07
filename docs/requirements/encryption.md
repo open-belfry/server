@@ -119,6 +119,10 @@ Teaching page: the "How encryption works" explainer (private preview).
   asks "No other device?": Start fresh is titled "No more access to your other devices?", lists
   them with the trash icon, and offers to remove the ones I can't reach any more.
 
+- **ENC-33** [apps] (Owner, 2026-12-07) Wherever the app says "your devices" it gives the number:
+  with more than one, "your 2 devices", linking to the list of devices; with only one, it names
+  the device ("Only this iPhone"). Notes to myself: "Encrypted for your 2 devices."
+
 ## Never decide by absence, never fall back
 
 - **ENC-30** [all] Never decide by absence: no list known for a person = Held, whatever the wait;
