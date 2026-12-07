@@ -46,6 +46,21 @@ Nothing in this chapter is built unless a line says so; the contract will be `do
   agent from his words; small changes ship as before. "for now only do it for big changes.
   Still need to optimize for speed at this stage." (owner, 2026-12-07)
 
+## Learn at home first, then contribute back
+
+- **CHG-16** [all] A community learns with itself first before something is released to other
+  belfries, and what proved itself is contributed back to the core. This holds for every
+  community, Belfry included. "we learn first with ourselves before releasing to other belfries
+  (which btw goes for everyone, like the /requests app on osv tested in that community and now
+  being ported to the core). So that's a general principal for all communities to contribute
+  back to the core" (owner, 2026-12-07) Example: the requests pages were built and tried by
+  Open Source Village on its own website, and become the core's `/issues` (CHG-1).
+- **CHG-17** [team] The public docs have a section on how to contribute to Belfry, and CHG-16 is
+  part of it. "We should btw have a section on how to contribute to openbelfry and this should
+  be part of it." (owner, 2026-12-07)
+- **CHG-18** [team] Versions and branches (CHG-20) are tried on Belfry itself, on
+  openbelfry.org, before they are offered to communities. (owner, 2026-12-07, by CHG-16)
+
 ## Versions, branches, change log (under discussion)
 
 - **CHG-20** [all] A community keeps versions and branches with a change log: branches to
