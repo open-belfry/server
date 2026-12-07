@@ -94,6 +94,27 @@ Teaching page: the "How encryption works" explainer (private preview).
   also a notification. The contract needs a manual history share for groups before any app
   builds this.
 
+- **ENC-28** [all] (Owner, 2026-12-07; not built) A newly added device cannot remove other
+  devices for 24 hours: only a device added more than 24 hours ago shows the trash icon and
+  "Sign out every other device". To confirm by the owner: the person whose only other device is
+  lost or stolen (they would wait 24 hours to remove it).
+- **ENC-29** [apps] (Owner, 2026-12-07) The person never sees the internals of encryption ("to
+  check how to lock it", "new device isn't ready", "can't check them like others"): only what
+  matters to them, e.g. "Not sent yet: the belfry can't be reached." Permission actions (Allow
+  and the like) are instant for the person; waiting on the belfry is never shown as "not allowed
+  yet" (UI-71).
+- **ENC-30** [all] (Owner, 2026-12-07) A message goes to whichever devices of the recipient are
+  ready; a device that is not ready yet is not the sender's problem and never holds the message.
+- **ENC-31** [all] (Owner, 2026-12-07; the second way is not built and changes ENC-13's "no
+  hand-over by the other person's devices") When a conversation's key changed, the line offers
+  both ways: "Open Belfry on <my other device> to share the new key with this device, or wait
+  for <the other person> to share it with you" (a group: anyone in the conversation), with a
+  "Why?" that explains when keys change. The same for history after losing every device: the
+  people I chatted with can share it.
+- **ENC-32** [apps] (Owner, 2026-12-07) The app knows whether I have other devices, so it never
+  asks "No other device?": Start fresh is titled "No more access to your other devices?", lists
+  them with the trash icon, and offers to remove the ones I can't reach any more.
+
 ## Never decide by absence, never fall back
 
 - **ENC-30** [all] Never decide by absence: no list known for a person = Held, whatever the wait;
