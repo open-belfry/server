@@ -118,7 +118,7 @@ Prefix `SRV`. The belfry server (`open-belfry/server`, branch `main`; until 2026
 - **SRV-60** [server] Mail to `name@<another domain of the belfry>` is mail to `name@<domain>`:
   the same members, channels and aliases. A domain receives once its MX points at the belfry.
   Answers leave from the primary's address. (owner, 2026-12-03: "Make sure that I'm reachable at
-  xavier@openbelfry.org and that there is an email hello@openbelfry.org")
+  <my name>@openbelfry.org and that there is an email hello@openbelfry.org")
 - **SRV-61** [server] A belfry moves to a new domain with one command on the server
   (`belfry domains primary NAME`), and back with the same command. The new name is the primary
   and "should just work"; the old one is "still there for existing users": apps, agents, relays,

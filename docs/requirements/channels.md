@@ -100,7 +100,7 @@ home.
   at the top of its channel by itself (nobody pins it). Once a person has seen it, it leaves
   the top for that person; it stays in the feed with its own look. "An announcement should have
   a different look and feel and be automatically featured at the top. Once seen, it can
-  disappear from the top." (owner, 2026-12-01) Boards: to draw, DRAFT FOR XAVIER. Not built.
+  disappear from the top." (owner, 2026-12-01) Boards: to draw, DRAFT FOR THE OWNER. Not built.
 - **CH-54** [all] Every mail has the frequency, the two others and unsubscribe as links to a page
   with a button, and one-click List-Unsubscribe.
 
