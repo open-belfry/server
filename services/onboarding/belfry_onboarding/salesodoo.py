@@ -384,6 +384,17 @@ def make_invoice(svc: Services, o: dict[str, Any]) -> None:
             untaxed = not tax and not float(o.get("vat_rate") or 0)
         if not product or not (tax or untaxed):
             raise sales.Refused("no Odoo product or tax picked for this product")
+        unit = o["unit"] / 100
+        if tax and not org:
+            # A person's price includes VAT. When the tax picked for people is one Odoo adds on
+            # top (the same tax picked twice, say), the line carries the price before VAT, or
+            # Odoo would add the VAT a second time.
+            rows_t = remote.search_read(
+                "account.tax", [["id", "=", int(tax)]], ["id", "amount", "price_include"], limit=1
+            )
+            rate = float(rows_t[0].get("amount") or 0) if rows_t else 0.0
+            if rows_t and rate and not rows_t[0].get("price_include"):
+                unit = round(o["unit"] / (100 + rate), 2)
         vals: dict[str, Any] = {
             "move_type": "out_invoice",
             "partner_id": _partner(svc, remote, o, st["company"]),
@@ -396,7 +407,7 @@ def make_invoice(svc: Services, o: dict[str, Any]) -> None:
                         "product_id": int(product),
                         "name": o["product_name"],
                         "quantity": 1,
-                        "price_unit": o["unit"] / 100,
+                        "price_unit": unit,
                         "discount": float(o["total"]["percent_off"]),
                         "tax_ids": [[6, 0, [int(tax)] if tax else []]],
                     },

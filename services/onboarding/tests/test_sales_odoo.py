@@ -360,3 +360,18 @@ def test_a_person_pays_the_price_with_vat_in_it(seller):
     assert move["invoice_line_ids"][0][2]["tax_ids"] == [[6, 0, [10]]]  # tax_included
     partner = fake.records["res.partner"][move["partner_id"]]
     assert partner["street2"] == "bte 3" and partner["city"] == "Brabant"
+
+
+def test_a_person_is_not_charged_vat_twice_when_the_tax_picked_is_added_on_top(seller):
+    """Both picks on the same tax, one Odoo adds on top (what a belfry had in production): the
+    person's invoice still totals the price they paid."""
+    rsvc, fake, _v = seller
+    sales.save_settings(rsvc, {"tax_included": 11})
+    with TestClient(create_app(rsvc)) as c:
+        r = buy(c, PrivateKey(), pay="invoice", billing={"kind": "person", "country": "GB"})
+        assert r.status_code == 201, r.text
+        assert r.json()["total"]["gross"] == 200.0
+    move = fake.records["account.move"][1]
+    line = move["invoice_line_ids"][0][2]
+    assert line["tax_ids"] == [[6, 0, [11]]] and line["price_unit"] == round(200 / 1.21, 2)
+    assert move["amount_total"] == 200.0

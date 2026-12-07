@@ -1714,6 +1714,10 @@ class FakeSellerOdoo:
         self.add("res.country", code="BE", name="Belgium")
         self.add("res.currency", name="EUR")
         self.add("product.product", display_name="Festival ticket", sale_ok=True)
+        self.records["account.tax"] = {
+            i: {"id": i, "name": str(int(r)), "amount": r, "price_include": inc, "type_tax_use": "sale"}
+            for i, (r, inc) in self.TAXES.items()
+        }
 
     def add(self, model: str, **vals: Any) -> int:
         table = self.records.setdefault(model, {})
