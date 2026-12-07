@@ -170,3 +170,10 @@ Prefix `SRV`. The belfry server (`open-belfry/server`, branch `main`; until 2026
   did not arrive. To confirm by the owner: what a row shows (time, recipient, kind, the
   provider's answer, the delivery state where the provider gives one; never a code or the body
   of a code mail), how long rows are kept, and that the record survives a restart.
+
+## Invoices
+
+- **SRV-71** [server] An invoice that was sent is never edited: it is corrected by a credit note
+  and a new invoice. The buyer is mailed both, with one line saying why; an example of that mail
+  goes to an admin first, and the buyer's only once an admin sends it. → docs/sales.md §14
+  (owner, 2026-12-07, after three invoices that charged VAT twice)

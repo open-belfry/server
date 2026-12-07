@@ -537,6 +537,7 @@ Everything above runs against fakes in the tests. Unproven until tried live:
   `company_id` works and leaves archived products out; an invoice line with an empty
   `tax_ids` staying untaxed (no default tax put back by Odoo).
 - The browser key binding (Keycast patch 0022) and an EPC QR read by real banking apps.
+- Reissuing an invoice (§14): see "What the fakes cannot prove" there.
 
 ## 9. Testing with testers: the test environment (2026-11-18)
 
@@ -927,3 +928,95 @@ it), and approved its author becomes a member and the steward of a private group
 the place. A code may now be for a set of tickets (`tickets` on the code's row): only a
 host's reward makes one.
 
+
+## 14. Reissuing an invoice (2026-12-07)
+
+An invoice that was sent is never edited. When one is wrong, an admin reissues it: Odoo gets a
+credit note that cancels it and a new invoice, and the buyer is mailed both, after the admin has
+seen an example of that mail (SRV-71). First use: three invoices of people that charged VAT
+twice (the line carried the price with VAT in it and the tax picked was one Odoo adds on top:
+73.21 invoiced for 60.50 paid; new invoices are right since e1a6563).
+
+**In the console** (belfry.<domain>/sales, the order's row; admins only, csrf, fixed messages):
+
+1. **Reissue invoice…** opens what it will do (a credit note and a new invoice in Odoo, no mail
+   yet) and asks what was wrong: "VAT was charged twice" or "Another mistake". The form names
+   the invoice it is about: sent twice, the second is refused (`reissue_changed`).
+2. After it ran, the row shows `replaces <old> → credit note <cn> → <new>` and two buttons.
+   **Send me an example** mails the signed-in admin's own address, as often as wanted.
+   **Send to the buyer** is disabled, and refused by the server, until an example of THIS
+   order's mail has left; it asks to confirm, and works once.
+3. When a step failed half-way the row says how far it got and offers **Continue the reissue**.
+
+`POST /console/sales/reissue` with `id`, `do` = `run` | `example` | `buyer`, and for `run` the
+invoice's `number` and `why` (`vat_twice` | `mistake`).
+
+**In Odoo** (`salesodoo.reissue(svc, order, notify=, by=, why=, expect=)`), for an order that is
+`invoiced` (not paid yet) or `active`, of either environment (a test order: the test Odoo):
+
+1. Odoo is asked about the current invoice. It must be posted, have no credit note, and have
+   **no payment on it** (`payment_state` `not_paid` and nothing reconciled). Otherwise nothing
+   is made and nothing is written.
+2. A full credit note through Odoo's reversal wizard, reason "Replaced by a corrected invoice",
+   posted. It must close the invoice: Odoo reconciles the two when it posts the credit note;
+   when it did not, Belfry reconciles their open receivable lines; when the invoice is still
+   open after that, the reissue stops (`not_reconciled`) until an admin reconciles them in Odoo.
+3. The order's invoice round goes up by one, the old invoice goes to `history` (`credited`),
+   and the new invoice is made and posted by the same code as any invoice today, with the
+   round's ref (`<prefix><order>-<round>`) and for the same Odoo contact as the old one.
+4. The order points to the new invoice (`invoice`: move, number, communication) and records
+   `reissued`: a list of `{at, by, why, round, old_number, credit_number, new_number,
+   old_move_id, credit_move_id, new_move_id, old_gross, new_gross}`, and later the mails:
+   `examples_asked`, `example_asked`, `example_by`, `example_sent`, `buyer_asked`, `buyer_by`,
+   `buyer_sent`. No address is kept there. `odoo_total` is cleared when the new total is what
+   was paid (a paid order; its `total` never changes) or what Belfry computes for the order (an
+   unpaid one, whose `total` follows the new invoice as it followed the old).
+5. A paid order (by card, or marked by an admin) has its payment booked on the NEW invoice by
+   the usual step (`register_payment`: the journal picked for cards or for the rest; retried by
+   the tick), or stays flagged `payment_not_booked` when no journal is picked. An unpaid order
+   keeps waiting for its transfer, now for the new invoice; its open card link, which named the
+   old invoice and its amount, is expired.
+
+The tick leaves an order alone while its invoice is being replaced: the credit note closes no
+pass and takes nobody out of an event.
+
+**The mail** (kind `invoice_reissued`, through the outbox): subject `Corrected invoice <new>:
+<product>`, one paragraph ("Your invoice <old> charged VAT twice by our mistake. The amount you
+paid was right. Attached: the credit note <cn> that cancels it and the corrected invoice <new>.
+Nothing to pay."; for `mistake`: "had a mistake"; not paid yet: "To pay: <amount>." and how,
+instead of the last sentence), with both PDFs attached. Never without both: while Odoo has no
+PDF of one of them the mail waits and is tried again, like `invoice_pdf`. The example is the
+same mail with `[Example] ` before the subject, to the admin's address only
+(`notify="admin:<address>"`); the buyer's goes to where the order's invoices go
+(`notify="buyer"`). A test order's are marked `[TEST]` as its other mails. Mailing is a step
+of its own (`salesmail.reissue_notify`): it never redoes anything in Odoo.
+
+**Idempotent.** What is under way is on the order (`reissue`: the old invoice, the step, then
+the credit note); each step first looks for what it made (the credit note by the invoice it
+reverses, the new invoice by its ref). A run that stopped anywhere is continued by the next one
+and never makes a second credit note or a second new invoice; a repeat after it is done makes
+nothing. Odoo not answering changes nothing that the next run does not pick up.
+
+**Refused**, with nothing made: an order without Odoo (`books: none`), one with no posted
+invoice, one that ended or whose pass closed, an invoice with a credit note already, and an
+invoice with a payment on it in Odoo, in full or in part. That last one is never guessed: an
+admin first takes the payment off the invoice in Odoo (and deletes it, or books it on the new
+invoice by hand afterwards: a payment left "outstanding" in Odoo plus the one Belfry books on
+the new invoice would count the money twice).
+
+**What the fakes cannot prove** (not run against a real Odoo):
+- `account.move.reversal` created with `reason` and `journal_id` and the context
+  `active_model` / `active_ids` / `active_id`, then `refund_moves`, answering an action whose
+  `res_id` is the draft credit note (else it is found by `reversed_entry_id`); `action_post`
+  on it. The same calls as the credit note of an order that ended unpaid.
+- That posting a credit note made this way reconciles it with its invoice (Odoo 17 and later
+  do, in `_post`), leaving the invoice `payment_state: reversed` with `amount_residual` 0. The
+  fallback: `account.move.line` searched by `move_id in [invoice, credit note]`,
+  `account_id.account_type = asset_receivable`, `reconciled = false`, then `reconcile` on those
+  ids over JSON-2 (and that its answer can be returned).
+- That an invoice with part of a payment says `payment_state: partial` (or `in_payment` /
+  `paid`) and a lower `amount_residual`, which is what the refusal reads.
+- The credit note's PDF: fetched like an invoice's (`invoice_pdf_report_id`, made by
+  `account.move.send.wizard` with `sending_methods: []` for the credit note's move).
+- `partner_id` read from the old invoice as `[id, name]`.
+- `account.payment.register` on the new invoice, as for any invoice.
