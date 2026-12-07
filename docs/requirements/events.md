@@ -120,3 +120,13 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
 - **EV-50** [server] A checkout that offers "erase my data after the event" must have the
   export-and-erase run built before that event ends (OSV 2027: before 5 Feb 2027). (lead,
   2026-11-18; to confirm whether built)
+
+## Applying with questions (owner, 2026-12-07, relayed; not built)
+
+- **EV-66** [all] The hosts of an event can define questions to ask of people who apply, and for
+  each question who sees the answer: all attendees, or only the hosts / stewards. Answers for
+  the hosts only are sent, encrypted, to a group of the event's co-hosts, created if needed.
+  The whole thing is documented so that anyone can build their own interface for applicants.
+  The only new screen in the Belfry apps is the list of pending requests to review, if it does
+  not already exist. First use: one event's family sign-up on a community website.
+
