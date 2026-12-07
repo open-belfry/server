@@ -184,3 +184,11 @@ Encryption rules are in encryption.md.
   earlier messages can't be decrypted · Open Belfry on one of your other devices…" (ENC-18). It
   replaces the long waiting banners and lists, and also covers an older device that lacks the
   newest key. "Too long… avoid duplication. Reuse."
+- **MSG-92** [apps] A long message (over about 600 characters or 12 lines) that this device has
+  already shown opens shortened to 8 lines with "Show more" / "Show less"; the first time it is
+  seen it shows whole. Kept per device; channels, threads and conversations between people;
+  e-mails are untouched. (Xavier to the iPhone agent, 2026-12-07: "Make sure that long messages
+  are shortened with show more unless it's the first time we see it." Built on iPhone; web and
+  Android to follow on his word.)
+- **MSG-93** [apps] Scrolling a conversation up puts the keyboard away, in a thread as in a
+  channel. (Xavier, 2026-12-07; built on iPhone.)
