@@ -164,3 +164,9 @@ Prefix `SRV`. The belfry server (`open-belfry/server`, branch `main`; until 2026
   answers a repeat with the first answer (`X-Belfry-Replayed: 1`): nothing is made, mailed or
   decided twice. Kept 24 hours, for the key that signed; an answer that carries a session is
   never kept. → docs/retries.md (lead, 2026-12-05)
+
+- **SRV-70** [server] (Owner, 2026-12-07, relayed; not built) The console offers the belfry's
+  admins, and only them, a way to monitor every e-mail the belfry sends, to debug a mail that
+  did not arrive. To confirm by the owner: what a row shows (time, recipient, kind, the
+  provider's answer, the delivery state where the provider gives one; never a code or the body
+  of a code mail), how long rows are kept, and that the record survives a restart.
