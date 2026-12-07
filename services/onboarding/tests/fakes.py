@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -1696,7 +1697,11 @@ def flash_of(response) -> str:
 class FakeSellerOdoo:
     """The seller's Odoo over JSON-2 (salesodoo.py): partners, invoices posted with a number and a
     structured communication, payments, credit notes. ``down``: every call fails as a network
-    error; ``refuse``: Odoo answers 422."""
+    error; ``refuse``: Odoo answers 422. A credit note made by the reversal wizard closes its
+    invoice when it is posted (``no_auto_reconcile``: it does not, and the two stay open until
+    their receivable lines are reconciled); a payment of less than what is open leaves the
+    invoice ``partial``. ``fail_at``: the call (its place in ``calls``, from 1) that fails once
+    as a network error; ``no_pdf_for``: moves Odoo makes no PDF of."""
 
     TAXES = {10: (21.0, True), 11: (21.0, False)}  # id → (rate, price includes it)
 
@@ -1708,6 +1713,10 @@ class FakeSellerOdoo:
         self.batch_fails = False  # reading several invoices at once fails
         self.unreadable: set[int] = set()  # invoices that can't be read
         self.no_pdf = False
+        self.no_pdf_for: set[int] = set()
+        self.no_auto_reconcile = False
+        self.refuse_reconcile = False
+        self.fail_at: int | None = None
         self.refuse_partner_fields: set[str] = set()  # res.partner fields Odoo refuses (422)
         self.refuse_create: set[str] = set()  # models Odoo refuses to create a record of (403)
         self.add("res.company", name="XL Collective")
@@ -1731,6 +1740,9 @@ class FakeSellerOdoo:
             raise httpx.ConnectError("odoo down")
         if self.refuse:
             raise OdooError(f"{model}.{method}: refused", {"status": 422})
+        if self.fail_at is not None and len(self.calls) == self.fail_at:
+            self.fail_at = None
+            raise httpx.ConnectError("odoo down")
 
     @staticmethod
     def _ok(rec: dict[str, Any], domain: list[Any]) -> bool:
@@ -1774,11 +1786,11 @@ class FakeSellerOdoo:
                 taxes = line["tax_ids"][0][2]
                 rate, included = self.TAXES[taxes[0]] if taxes else (0.0, True)
                 if included:
-                    net = round(price / (1 + rate / 100), 2)
-                    untaxed, total = untaxed + net, total + round(price, 2)
-                else:
-                    gross = round(price * (1 + rate / 100), 2)
-                    untaxed, total = untaxed + round(price, 2), total + gross
+                    net = self._cents(price / (1 + rate / 100))
+                    untaxed, total = untaxed + net, total + self._cents(price)
+                else:  # half up, as Odoo rounds (60.50 + 21% is 73.21, not 73.20)
+                    gross = self._cents(self._cents(price) * (100 + rate) / 100)
+                    untaxed, total = untaxed + self._cents(price), total + gross
             vals.update(
                 state="draft",
                 name="/",
@@ -1787,6 +1799,7 @@ class FakeSellerOdoo:
                 amount_untaxed=round(untaxed, 2),
                 amount_tax=round(total - untaxed, 2),
                 amount_total=round(total, 2),
+                amount_residual=round(total, 2),
                 journal_id=[1, "Customer Invoices"],
                 move_type=vals.get("move_type", "out_invoice"),
             )
@@ -1816,6 +1829,23 @@ class FakeSellerOdoo:
                     m.update(state="posted", name=f"{prefix}/2026/{n:04d}")
                     if prefix == "INV":
                         m["payment_reference"] = f"+++000/0000/{n:05d}+++"
+                    self.add(
+                        "account.move.line",
+                        move_id=[i, m["name"]],
+                        reconciled=False,
+                        **{"account_id.account_type": "asset_receivable"},
+                    )
+                    orig = moves.get(m.get("reversed_entry_id") or 0)
+                    if prefix == "RINV" and orig and not self.no_auto_reconcile:
+                        self._reconcile(orig, m)
+            return True
+        if model == "account.move.line" and method == "reconcile":
+            if self.refuse_reconcile:
+                raise OdooError("account.move.line.reconcile: refused", {"status": 422})
+            lines = [self.records[model][i] for i in ids]
+            touched = [moves[line["move_id"][0]] for line in lines]
+            credit = next(m for m in touched if m.get("move_type") == "out_refund")
+            self._reconcile(next(m for m in touched if m is not credit), credit)
             return True
         if model == "account.move" and method == "button_cancel":
             for i in ids:
@@ -1825,8 +1855,12 @@ class FakeSellerOdoo:
             return f"/my/invoices/{ids[0]}?access_token=t"
         if model == "account.payment.register" and method == "action_create_payments":
             wiz = self.records[model][ids[0]]
-            moves[wiz["context"]["active_id"]]["payment_state"] = "paid"
-            moves[wiz["context"]["active_id"]]["paid_journal"] = wiz["journal_id"]
+            move = moves[wiz["context"]["active_id"]]
+            open_ = move.get("amount_residual", move.get("amount_total", 0.0))
+            left = round(open_ - float(wiz.get("amount") or open_), 2)
+            move["amount_residual"] = max(left, 0.0)
+            move["payment_state"] = "paid" if left <= 0 else "partial"
+            move["paid_journal"] = wiz["journal_id"]
             return True
         if model == "account.move.reversal" and method == "refund_moves":
             wiz = self.records[model][ids[0]]
@@ -1838,19 +1872,36 @@ class FakeSellerOdoo:
                 state="draft",
                 name="/",
                 payment_state="not_paid",
+                partner_id=orig.get("partner_id"),
+                ref=f"Reversal of: {orig['name']}, {wiz.get('reason') or ''}",
+                amount_untaxed=orig.get("amount_untaxed"),
+                amount_tax=orig.get("amount_tax"),
                 amount_total=orig["amount_total"],
+                amount_residual=orig["amount_total"],
             )
-            orig["payment_state"] = "reversed"
             return {"res_id": rid}
         if method == "action_send_and_print":
             wiz = self.records[model][ids[0]]
-            if not self.no_pdf:
+            if not self.no_pdf and wiz["context"]["active_id"] not in self.no_pdf_for:
                 import base64
 
                 att = self.add("ir.attachment", datas=base64.b64encode(b"%PDF-1.4 fake").decode())
                 moves[wiz["context"]["active_id"]]["invoice_pdf_report_id"] = [att, "inv.pdf"]
             return True
         raise AssertionError(f"unexpected {model}.{method}")
+
+    @staticmethod
+    def _cents(x: float) -> float:
+        """Rounded to cents, half up (floats: 73.205 is stored just under it)."""
+        return float(Decimal(repr(round(x, 6))).quantize(Decimal("0.01"), ROUND_HALF_UP))
+
+    def _reconcile(self, invoice: dict[str, Any], credit: dict[str, Any]) -> None:
+        """A credit note for the invoice's whole amount: both close at zero."""
+        invoice.update(payment_state="reversed", amount_residual=0.0)
+        credit.update(payment_state="paid", amount_residual=0.0)
+        for line in self.records.get("account.move.line", {}).values():
+            if line["move_id"][0] in (invoice["id"], credit["id"]):
+                line["reconciled"] = True
 
 
 class _RegisterMembers:

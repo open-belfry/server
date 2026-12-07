@@ -356,6 +356,16 @@ def make_invoice(svc: Services, o: dict[str, Any]) -> None:
     """The order's posted invoice: its number, communication and totals read back."""
     from . import sales
 
+    _post_invoice(svc, o)
+    sales.after_invoice(svc, sales.store(svc).order(o["id"]) or o)
+
+
+def _post_invoice(svc: Services, o: dict[str, Any], partner: int | None = None) -> dict[str, int]:
+    """The order's invoice of its current round, found by its ref or made, posted, and written
+    on the order; Odoo's totals are returned. PARTNER: the Odoo contact to invoice (a reissue
+    keeps the contact of the invoice it replaces); else the buyer's (``_partner``)."""
+    from . import sales
+
     env = sales.env_of(o)
     st = sales.settings(svc, env)
     remote = client_for(svc, env)
@@ -397,7 +407,7 @@ def make_invoice(svc: Services, o: dict[str, Any]) -> None:
                 unit = round(o["unit"] / (100 + rate), 2)
         vals: dict[str, Any] = {
             "move_type": "out_invoice",
-            "partner_id": _partner(svc, remote, o, st["company"]),
+            "partner_id": partner or _partner(svc, remote, o, st["company"]),
             "ref": ref,
             "invoice_line_ids": [
                 [
@@ -469,7 +479,7 @@ def make_invoice(svc: Services, o: dict[str, Any]) -> None:
     else:
         sales.store(svc).update(o["id"], invoice=invoice, total=total, flags=flags)
     log.info("sales: order %s invoiced as %s", o["id"], move["name"])
-    sales.after_invoice(svc, sales.store(svc).order(o["id"]) or o)
+    return total
 
 
 @_guard
@@ -588,22 +598,37 @@ def credit_note(svc: Services, o: dict[str, Any]) -> bool:
         return False  # paid after all: not credited
     if move["state"] != "posted" or move["payment_state"] == "reversed":
         return True  # cancelled, or credited already
+    _reverse(remote, move, f"Order {o['id']} not paid in time")
+    log.info("sales: order %s: invoice %s credited", o["id"], move["name"])
+    return True
+
+
+def _credit_of(remote: Json2Client, move_id: int) -> dict[str, Any] | None:
+    """The credit note made against the invoice (not a cancelled one), or None."""
     rows = remote.search_read(
         "account.move",
-        [["move_type", "=", "out_refund"], ["reversed_entry_id", "=", move["id"]]],
+        [
+            ["move_type", "=", "out_refund"],
+            ["reversed_entry_id", "=", move_id],
+            ["state", "!=", "cancel"],
+        ],
         ["id", "state"],
         limit=1,
     )
-    if rows:
-        credit_id = rows[0]["id"]
-        state = rows[0]["state"]
+    return rows[0] if rows else None
+
+
+def _reverse(remote: Json2Client, move: dict[str, Any], reason: str) -> int:
+    """The posted credit note of a posted invoice, in full: the one that exists, else a new one
+    through Odoo's reversal wizard. Its id."""
+    found = _credit_of(remote, move["id"])
+    if found:
+        credit_id = found["id"]
+        state = found["state"]
     else:
         wizard = remote.create(
             "account.move.reversal",
-            {
-                "reason": f"Order {o['id']} not paid in time",
-                "journal_id": (move.get("journal_id") or [False])[0],
-            },
+            {"reason": reason, "journal_id": (move.get("journal_id") or [False])[0]},
             context=_ctx(move["id"]),
         )
         action = remote.call(
@@ -611,20 +636,272 @@ def credit_note(svc: Services, o: dict[str, Any]) -> bool:
         )
         credit_id = action.get("res_id") if isinstance(action, dict) else None
         if not credit_id:
-            found = remote.search_read(
-                "account.move",
-                [["move_type", "=", "out_refund"], ["reversed_entry_id", "=", move["id"]]],
-                ["id"],
-                limit=1,
-            )
+            found = _credit_of(remote, move["id"])
             if not found:
                 raise OdooError("no credit note made", {"status": 500})
-            credit_id = found[0]["id"]
+            credit_id = found["id"]
         state = (remote.read_one("account.move", credit_id, ["state"]) or {}).get("state")
     if state == "draft":
         remote.call("account.move", "action_post", ids=[credit_id])
-    log.info("sales: order %s: invoice %s credited", o["id"], move["name"])
-    return True
+    return int(credit_id)
+
+
+# ── reissuing an invoice (docs/sales.md §14) ────────────────────────────────────────────────
+REISSUE_REASON = "Replaced by a corrected invoice"
+REISSUE_WHY = ("vat_twice", "mistake")  # what the buyer's mail says was wrong (salesmail)
+
+
+def _no(code: str, text: str) -> Exception:
+    """A reissue that is refused: ``sales.Refused`` with a fixed ``code`` (the console's
+    message is chosen by it)."""
+    from . import sales
+
+    exc = sales.Refused(text)
+    exc.code = code  # type: ignore[attr-defined]
+    return exc
+
+
+def reissued(o: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The record of the reissue that made the order's CURRENT invoice, or None."""
+    o = o or {}
+    rows = o.get("reissued") or []
+    move_id = (o.get("invoice") or {}).get("move_id")
+    if o.get("reissue") or not rows or not move_id or rows[-1].get("new_move_id") != move_id:
+        return None
+    return rows[-1]
+
+
+def can_reissue(o: dict[str, Any]) -> bool:
+    """Whether the order has an invoice that could be replaced (what Odoo says of it is asked
+    only when it is tried)."""
+    from . import sales
+
+    inv = o.get("invoice") or {}
+    return bool(
+        sales.booked(o)
+        and o["state"] in ("invoiced", "active")
+        and not o.get("closed")
+        and inv.get("move_id")
+        and inv.get("number")
+    )
+
+
+def _settled(remote: Json2Client, move_id: int) -> bool:
+    move = _move(remote, move_id)
+    return move["payment_state"] == "reversed" or (
+        move["state"] == "posted" and _cents(move.get("amount_residual", 1)) == 0
+    )
+
+
+def _reconcile(remote: Json2Client, move_id: int, credit_id: int) -> None:
+    """The invoice and its credit note close each other at zero. Odoo does it when it posts a
+    credit note made by the reversal wizard; when it did not, their open receivable lines are
+    reconciled here. Still open after that: refused (an admin reconciles them in Odoo, then
+    the reissue is run again)."""
+    if _settled(remote, move_id):
+        return
+    lines = remote.search_read(
+        "account.move.line",
+        [
+            ["move_id", "in", [move_id, credit_id]],
+            ["account_id.account_type", "=", "asset_receivable"],
+            ["reconciled", "=", False],
+        ],
+        ["id"],
+    )
+    if len(lines) >= 2:
+        try:
+            remote.call("account.move.line", "reconcile", ids=[r["id"] for r in lines])
+        except OdooError as exc:
+            if not _refused(exc):
+                raise
+            log.warning("sales: Odoo refused to reconcile a credit note with its invoice")
+    if not _settled(remote, move_id):
+        raise _no(
+            "not_reconciled",
+            "the credit note is posted but not reconciled with the invoice it cancels",
+        )
+
+
+@_guard
+def reissue(
+    svc: Services,
+    o: dict[str, Any],
+    *,
+    notify: str = "none",
+    by: str = "",
+    why: str = "vat_twice",
+    expect: str | None = None,
+) -> dict[str, Any]:
+    """Replace the order's posted invoice by a corrected one (docs/sales.md §14): a full credit
+    note on it, reconciled with it, then a new invoice of the order's next round, made by
+    ``_post_invoice`` as any invoice is today. The order then points to the new invoice and
+    keeps what happened in ``reissued``; a paid order's payment is booked on the new invoice
+    (or flagged ``payment_not_booked``). Nobody is mailed by this.
+
+    Refused (``sales.Refused`` with a ``code``), and nothing made: ``no_books`` (an order
+    without Odoo), ``state`` (not invoiced or active, or closed), ``no_invoice``,
+    ``not_posted``, ``paid`` (Odoo has a payment on the invoice, in full or in part),
+    ``credited`` (it has a credit note already), ``changed`` (EXPECT is not the current
+    invoice's number: it was reissued meanwhile), ``why``. ``not_reconciled``: the credit note
+    exists but did not close the invoice; run again once they are reconciled in Odoo.
+
+    Idempotent: what is under way is on the order (``reissue``), each step looks for what it
+    made before making it (the credit note by the invoice it reverses, the new invoice by its
+    ref), and a run that stopped is continued by the next one. Odoo not answering raises as it
+    is. A repeat after it is done makes nothing: an invoice that itself came from a reissue is
+    replaced again only when EXPECT names it.
+
+    NOTIFY: ``"none"``; ``"admin:<address>"`` mails the example to that address only;
+    ``"buyer"`` mails the buyer (salesmail.reissue_notify). With a NOTIFY, an order whose
+    current invoice already comes from a reissue is only mailed: nothing is redone in Odoo."""
+    from . import sales, salesmail
+
+    st = sales.store(svc)
+    oid = o["id"]
+    with sales._order_lock(oid):
+        o = st.order(oid)
+        if o is None:
+            raise KeyError(oid)
+        done = reissued(o)
+        number = (o.get("invoice") or {}).get("number")
+        if done is None or (notify == "none" and expect and expect == number):
+            _reissue(svc, o, by, why, expect)
+        elif notify == "none" and expect:
+            raise _no("changed", "this order's invoice is not that one any more")
+        elif o.get("step") == "register_payment":
+            sales.advance(svc, oid)  # a repeat: only what the books still owe
+    if notify != "none":
+        salesmail.reissue_notify(svc, oid, notify, by)
+    return st.order(oid) or o
+
+
+def _reissue(svc: Services, o: dict[str, Any], by: str, why: str, expect: str | None) -> None:
+    from . import sales
+
+    st = sales.store(svc)
+    oid, env = o["id"], sales.env_of(o)
+    run = o.get("reissue")
+    if not sales.booked(o):
+        raise _no("no_books", "this order has no invoice in Odoo")
+    if o["state"] not in ("invoiced", "active") or o.get("closed"):
+        raise _no("state", "only an open invoiced order or an active one is reissued")
+    if run is None:
+        inv = o.get("invoice") or {}
+        if not inv.get("move_id") or not inv.get("number"):
+            raise _no("no_invoice", "this order has no posted invoice")
+        if expect and inv["number"] != expect:
+            raise _no("changed", "this order's invoice is not that one any more")
+        if why not in REISSUE_WHY:
+            raise _no("why", "unknown reason")
+    remote = client_for(svc, env)
+    if run is None or run["step"] == "credit":
+        old_id = int(run["old"]["move_id"] if run else o["invoice"]["move_id"])
+        move = _move(remote, old_id)
+        credit = _credit_of(remote, old_id)
+        if run is None:
+            # nothing is written or made before Odoo says the invoice is posted and untouched
+            if move["state"] != "posted":
+                raise _no("not_posted", "the invoice is not posted in Odoo")
+            if credit or move["payment_state"] == "reversed":
+                raise _no("credited", "the invoice has a credit note in Odoo already")
+        if not credit and (
+            move["payment_state"] != "not_paid"
+            or _cents(move.get("amount_residual", move["amount_total"]))
+            != _cents(move["amount_total"])
+        ):
+            # never guessed: an admin takes the payment off the invoice in Odoo first
+            raise _no("paid", "the invoice has a payment on it in Odoo")
+        if run is None:
+            partner = (remote.read_one("account.move", old_id, ["partner_id"]) or {}).get(
+                "partner_id"
+            )
+            run = {
+                "step": "credit",
+                "old": {"move_id": old_id, "number": move["name"]},
+                "old_gross": _cents(move["amount_total"]),
+                "partner": partner[0] if isinstance(partner, list | tuple) else partner or None,
+                "charged": o["total"]["gross"],
+                "why": why,
+                "by": by[:100],
+                "at": sales.iso(sales.now()),
+            }
+            st.update(oid, reissue=run)
+        credit_id = _reverse(remote, move, REISSUE_REASON)
+        _reconcile(remote, old_id, credit_id)
+        number = _move(remote, credit_id)["name"]
+        o = st.order(oid) or o
+        run = {**run, "step": "invoice", "credit": {"move_id": credit_id, "number": number}}
+        # one write: the old invoice goes to the history and the next round starts
+        o = st.update(
+            oid,
+            reissue=run,
+            history=[*(o.get("history") or []), {**(o.get("invoice") or {}), "credited": True}],
+            invoice={},
+            invoice_round=int(o.get("invoice_round") or 1) + 1,
+        )
+        log.info("sales: order %s: invoice %s credited to be replaced", oid, run["old"]["number"])
+    total = _post_invoice(svc, o, int(run["partner"]) if run.get("partner") else None)
+    o = st.order(oid) or o
+    inv = o["invoice"]
+    paid = o["state"] == "active"
+    if paid:
+        charged = int(run["charged"])  # what was paid stands
+    else:
+        b = o.get("billing") or {}
+        charged = sales.split(
+            o["unit"], o.get("vat_rate") or 0, o["total"]["percent_off"], b.get("kind") or "person"
+        )["gross"]
+    drop = {"invoice_pdf_missing", "odoo_read_failed"}
+    if total["gross"] == charged:
+        drop.add("odoo_total")
+    vals: dict[str, Any] = {
+        "reissue": None,
+        "flags": [f for f in o.get("flags") or [] if f not in drop],
+        "reissued": [
+            *(o.get("reissued") or []),
+            {
+                "at": sales.iso(sales.now()),
+                "by": run.get("by") or "",
+                "why": run.get("why") or REISSUE_WHY[0],
+                "round": int(o.get("invoice_round") or 1),
+                "old_number": run["old"]["number"],
+                "credit_number": run["credit"]["number"],
+                "new_number": inv["number"],
+                "old_move_id": run["old"]["move_id"],
+                "credit_move_id": run["credit"]["move_id"],
+                "new_move_id": inv["move_id"],
+                "old_gross": run.get("old_gross"),
+                "new_gross": total["gross"],
+            },
+        ],
+    }
+    stripe = o.get("stripe") or {}
+    if not paid and stripe.get("id") and not stripe.get("expired"):
+        # the card link of the replaced invoice (its number, its amount) can't be paid any more
+        import contextlib
+
+        from . import salesstripe
+
+        with contextlib.suppress(Exception):
+            salesstripe.expire_session(svc, o)
+        vals["stripe"] = {**stripe, "expired": True, "url": None, "expires_at": 0}
+    how = (o.get("paid") or {}).get("how")
+    if paid and how in ("card", "hand") and total["gross"] > 0:
+        # the money that came goes on the new invoice (register_payment: in its journal, or
+        # flagged for the admins when none is picked); the tick tries again if Odoo is down
+        vals.update(step="register_payment", payment_due=True)
+        vals["flags"] = [f for f in vals["flags"] if f != "payment_not_booked"]
+    st.update(oid, **vals)
+    log.info(
+        "sales: order %s: invoice %s replaced by %s (credit note %s)",
+        oid,
+        run["old"]["number"],
+        inv["number"],
+        run["credit"]["number"],
+    )
+    if vals.get("step") == "register_payment":
+        sales.advance(svc, oid)
 
 
 def read_open_invoices(svc: Services, env: str = "live") -> dict[str, int]:
@@ -640,8 +917,8 @@ def read_open_invoices(svc: Services, env: str = "live") -> dict[str, int]:
         if sales.env_of(o) != env:
             continue  # the other environment's invoices are in the other Odoo
         inv = o.get("invoice") or {}
-        if not inv.get("move_id") or o.get("closed"):
-            continue
+        if not inv.get("move_id") or o.get("closed") or o.get("reissue"):
+            continue  # (an invoice being replaced is credited on purpose: its pass stays)
         if o["state"] in ("cancelled", "expired") and (inv.get("credited") or o.get("reopened")):
             continue
         watch[int(inv["move_id"])] = o

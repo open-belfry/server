@@ -4,7 +4,8 @@ provider took it. The tick retries what failed (MAIL_TRIES at most). At most
 MAILS_PER_ADDRESS_DAY sales mails a day go to one address; the others wait (MAIL_DAYS at most).
 
 To an address that is not proven yet only these go: the receipt (with its confirmation link),
-the order's confirmation (a free order), the invoice and its reminder, an offer's answer.
+the order's confirmation (a free order), the invoice and its reminder, a corrected invoice
+(only when an admin sends it), an offer's answer.
 A confirmation link is only ever mailed to the address it confirms.
 """
 
@@ -139,6 +140,8 @@ def _deliver(svc: Services, m: dict[str, Any]) -> bool:
         st.mail_done(m["id"], "sent")
         if m["kind"] in CANCEL_KINDS:
             _cancel_mailed(svc, m)
+        if m["kind"] == "invoice_reissued":
+            _reissue_mailed(svc, m)
         return True
     if old:
         st.mail_done(m["id"], "failed")
@@ -162,6 +165,7 @@ def _mark_test(svc: Services, m: dict[str, Any], built: Mail) -> Mail:
         "order_confirm",
         "invoice",
         "invoice_pdf",
+        "invoice_reissued",
         "transfer",
         "reminder",
     ):
@@ -554,7 +558,140 @@ def _stay_house(svc: Services, ref: str, address: str) -> Mail | None:
     )
 
 
+# ── a corrected invoice (docs/sales.md §14) ─────────────────────────────────────────────────
+# What was wrong with the invoice that is replaced, by the key an admin picked (fixed texts).
+REISSUE_WHY = {
+    "vat_twice": "charged VAT twice by our mistake",
+    "mistake": "had a mistake",
+}
+EXAMPLE = "[Example] "
+
+
+def _reissue_of(o: dict[str, Any] | None, ref: str) -> dict[str, Any] | None:
+    """The reissue a mail's reference (``<order>:<round>[:x<n>]``) is about, when it is still
+    the one that made the order's current invoice."""
+    from . import salesodoo
+
+    rec = salesodoo.reissued(o)
+    parts = ref.split(":")
+    if rec is None or len(parts) < 2 or parts[1] != str(rec.get("round")):
+        return None
+    return rec
+
+
+def _invoice_reissued(svc: Services, ref: str, address: str) -> Mail | None:
+    """The corrected invoice: one paragraph, and both PDFs (the credit note that cancels the
+    old invoice, and the new invoice). Never without both: not written (NotYet, tried again)
+    while Odoo lacks one. The example an admin asks for (a reference ending in ``:x<n>``) is
+    this very mail, its subject marked."""
+    from . import sales, salesodoo
+
+    o = _order(svc, ref)
+    rec = _reissue_of(o, ref)
+    if o is None or rec is None:
+        return None
+    env = sales.env_of(o)
+    files = []
+    for number, move_id in (
+        (rec["credit_number"], rec["credit_move_id"]),
+        (rec["new_number"], rec["new_move_id"]),
+    ):
+        pdf = salesodoo.invoice_pdf(svc, int(move_id), env)
+        if not pdf:
+            raise NotYet(ref)
+        files.append((f"{number.replace('/', '-')}.pdf", pdf, "application/pdf"))
+    paid = o["state"] in ("paid", "active")
+    wrong = REISSUE_WHY.get(rec.get("why") or "", REISSUE_WHY["mistake"])
+    text = f"Your invoice {rec['old_number']} {wrong}. "
+    if paid and rec.get("new_gross") == o["total"]["gross"]:
+        text += "The amount you paid was right. "
+    text += (
+        f"Attached: the credit note {rec['credit_number']} that cancels it and the corrected "
+        f"invoice {rec['new_number']}. "
+    )
+    button = None
+    lines = [f"Hello {_first(o['name'])},"]
+    if paid:
+        lines.append(text + "Nothing to pay.")
+    else:
+        lines.append(text + f"To pay: {_money(o['total']['gross'])}.")
+        inv = o.get("invoice") or {}
+        if sales.bank_ready(svc):
+            lines.append(
+                "To pay by bank transfer, use the communication "
+                f"{inv.get('communication') or inv['number']}. " + _held(o)
+            )
+            button = (sales.pay_url(svc, o["id"]), "How to pay")
+        else:
+            lines.append(_held(o))
+    example = EXAMPLE if len(ref.split(":")) > 2 else ""
+    return (
+        f"{example}Corrected invoice {rec['new_number']}: {o['product_name']}",
+        lines,
+        button,
+        files,
+    )
+
+
+def reissue_notify(svc: Services, oid: str, notify: str, by: str = "") -> None:
+    """Mail the corrected invoice of an order whose invoice was reissued (salesodoo.reissue).
+    ``admin:<address>``: the example, to that address only, as often as asked. ``buyer``: to
+    the address the invoices go to, once, and only after an example of this order's mail was
+    sent. Refused with a ``code`` (``sales.Refused``): ``none`` (no reissue to mail),
+    ``address``, ``no_example``, ``already``."""
+    from . import sales, salesodoo
+
+    st = sales.store(svc)
+    with sales._order_lock(oid):
+        o = st.order(oid)
+        rec = salesodoo.reissued(o)
+        if o is None or rec is None:
+            raise salesodoo._no("none", "this order's invoice was not reissued")
+        base = f"{oid}:{rec['round']}"
+        when = sales.iso(sales.now())
+        if notify.startswith("admin:"):
+            address = notify[len("admin:") :].strip().lower()
+            if not sales.EMAIL.match(address):
+                raise salesodoo._no("address", "no address to send the example to")
+            n = int(rec.get("examples_asked") or 0) + 1
+            ref = f"{base}:x{n}"
+            rec = {**rec, "examples_asked": n, "example_by": by[:100], "example_asked": when}
+        elif notify == "buyer":
+            if not rec.get("example_sent"):
+                raise salesodoo._no("no_example", "send an example of this mail first")
+            if rec.get("buyer_asked") or st.mail_state("invoice_reissued", base) is not None:
+                raise salesodoo._no("already", "the buyer was mailed already")
+            address, ref = sales.invoice_address(o), base
+            rec = {**rec, "buyer_by": by[:100], "buyer_asked": when}
+        else:
+            raise ValueError("unknown notify")
+        st.update(oid, reissued=[*o["reissued"][:-1], rec])
+    log.info(
+        "sales: order %s: the corrected invoice %s",
+        oid,
+        "goes to the buyer" if notify == "buyer" else "goes to an admin as an example",
+    )
+    queue(svc, "invoice_reissued", ref, address)
+
+
+def _reissue_mailed(svc: Services, m: dict[str, Any]) -> None:
+    """The mail left: the order says so (an example sent is what opens "Send to the buyer")."""
+    from . import sales
+
+    st = sales.store(svc)
+    oid = m["ref"].split(":")[0]
+    with sales._order_lock(oid):
+        o = st.order(oid)
+        rec = _reissue_of(o, m["ref"])
+        if o is None or rec is None:
+            return
+        key = "example_sent" if len(m["ref"].split(":")) > 2 else "buyer_sent"
+        rec = {**rec, key: sales.iso(sales.now())}
+        st.update(oid, reissued=[*o["reissued"][:-1], rec])
+
+
 BUILD = {
+    "invoice_reissued": _invoice_reissued,
     "stay_house": _stay_house,
     "receipt": _receipt,
     "order_confirm": _order_confirm,

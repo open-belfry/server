@@ -109,6 +109,30 @@ MSG = {
     "percent 20 to 100).",
     "stay_reward_unknown": "A ticket or the product of that rule does not exist here.",
     "stay_reward_unread": "The tickets could not be read just now, so nothing changed. Try again.",
+    "reissued": "Done: the credit note and the corrected invoice are in Odoo. Nobody was "
+    "mailed. Send yourself an example next.",
+    "reissue_example": "An example is on its way to your own address. Nothing went to the buyer.",
+    "reissue_buyer": "The corrected invoice, with the credit note, is on its way to the buyer.",
+    "reissue_no_books": "This order has no invoice in Odoo.",
+    "reissue_state": "Only an invoiced order that is still open, or an active one, can have "
+    "its invoice reissued.",
+    "reissue_no_invoice": "This order has no posted invoice.",
+    "reissue_not_posted": "That invoice is not posted in Odoo, so nothing changed.",
+    "reissue_changed": "This order's invoice was reissued already: look at its row.",
+    "reissue_why": "Pick what was wrong with the invoice.",
+    "reissue_paid": "Odoo has a payment on that invoice (in full or in part), so nothing "
+    "changed. Take the payment off the invoice in Odoo first, then reissue it.",
+    "reissue_credited": "That invoice has a credit note in Odoo already, so nothing changed.",
+    "reissue_not_reconciled": "The credit note is posted, but Odoo did not reconcile it with "
+    "the invoice. Reconcile the two in Odoo, then press Continue on this order.",
+    "reissue_refused": "Odoo refused a step. Nothing was mailed; the order's row shows how far "
+    "it got, and Continue takes it from there.",
+    "reissue_wait": "Odoo did not answer. Nobody was mailed. Try again in a moment: it takes "
+    "up where it stopped.",
+    "reissue_none": "This order's invoice was not reissued.",
+    "reissue_address": "Your account has no e-mail address to send the example to.",
+    "reissue_no_example": "Send yourself an example of this order's mail first.",
+    "reissue_already": "The buyer was mailed already.",
     "checkout_url_bad": "That address can't be used: https, on this belfry's own domain, with "
     "only {link} and {id} as placeholders.",
 }
@@ -203,6 +227,70 @@ def _change_form(csrf: str, o: dict[str, Any]) -> str:
 <label>Reason <input type="text" name="reason" required></label>
 <div class="actions"><button class="btn" type="submit" name="do" value="paid">Mark paid</button>
 <button class="btn ghost" type="submit" name="do" value="cancel">Cancel the order</button></div></form></details>"""
+
+
+REISSUE_WHY = {  # what was wrong, as the admin picks it (the buyer's words: salesmail)
+    "vat_twice": "VAT was charged twice",
+    "mistake": "Another mistake",
+}
+
+
+def _when(iso: str | None) -> str:
+    return E((iso or "")[:16].replace("T", " "))
+
+
+def reissue_html(csrf: str, o: dict[str, Any]) -> tuple[str, str]:
+    """An order's reissue (docs/sales.md §14): what shows under its invoice number, and its
+    forms. Before: "Reissue invoice…" with what it will do. Under way (a step failed):
+    Continue. After: old → credit note → new, "Send me an example", and "Send to the buyer"
+    once an example of this order's mail was sent."""
+    from . import salesodoo
+
+    hidden = (
+        f'<input type="hidden" name="csrf" value="{csrf}">'
+        f'<input type="hidden" name="id" value="{E(o["id"])}">'
+    )
+    run, rec = o.get("reissue"), salesodoo.reissued(o)
+    if run:
+        credit = (run.get("credit") or {}).get("number")
+        note = f"<br><span class=flags>Being reissued: {E(run['old']['number'])}" + (
+            f" → credit note {E(credit)}" if credit else ""
+        )
+        note += " → the corrected invoice is not made yet</span>"
+        act = f"""<form method="post" action="{PATH}/reissue">{hidden}
+<button class="btn ghost" type="submit" name="do" value="run">Continue the reissue</button></form>"""
+        return note, act
+    if rec:
+        note = (
+            f"<br><span class=hint>replaces {E(rec['old_number'])} → credit note "
+            f"{E(rec['credit_number'])} → {E(rec['new_number'])}"
+        )
+        if rec.get("example_sent"):
+            note += f"<br>example sent {_when(rec['example_sent'])}"
+        if rec.get("buyer_sent"):
+            note += f"<br>sent to the buyer {_when(rec['buyer_sent'])}"
+        elif rec.get("buyer_asked"):
+            note += "<br>the buyer's mail is waiting to leave"
+        note += "</span>"
+        act = f"""<form method="post" action="{PATH}/reissue">{hidden}
+<button class="btn ghost" type="submit" name="do" value="example">Send me an example</button></form>"""
+        if not rec.get("buyer_asked"):
+            ready = bool(rec.get("example_sent"))
+            act += f"""<form method="post" action="{PATH}/reissue" onsubmit="return confirm('Mail the credit note and the corrected invoice to the buyer?')">{hidden}
+<button class="btn ghost" type="submit" name="do" value="buyer"{"" if ready else " disabled"}>Send to the buyer</button></form>"""
+            if not ready:
+                act += '<p class="hint">Send yourself an example first.</p>'
+        return note, act
+    if not salesodoo.can_reissue(o):
+        return "", ""
+    number = (o.get("invoice") or {}).get("number") or ""
+    why = "".join(_opt(k, v, "vat_twice") for k, v in REISSUE_WHY.items())
+    act = f"""<details><summary>Reissue invoice…</summary><form method="post" action="{PATH}/reissue" class="f">{hidden}
+<input type="hidden" name="number" value="{E(number)}">
+<p class="hint">In Odoo: a credit note cancels invoice {E(number)} in full, and a new invoice is made and posted for this order as invoices are computed today. The order then shows the new invoice. No mail is sent yet: you send yourself an example first, then the buyer gets both documents. Refused when Odoo has a payment on the invoice.</p>
+<label>What was wrong <select name="why">{why}</select></label>
+<div class="actions"><button class="btn" type="submit" name="do" value="run">Make the credit note and the new invoice</button></div></form></details>"""
+    return "", act
 
 
 def waiting_html(svc: Services, csrf: str) -> str:
@@ -498,10 +586,12 @@ def page_html(svc: Services, who: dict[str, Any], msg: str, err: str) -> str:
 <input type="hidden" name="csrf" value="{csrf}"><input type="hidden" name="id" value="{E(o["id"])}">
 <label>Reason <input type="text" name="reason" required placeholder="they asked to keep their account"></label>
 <div class="actions"><button class="btn ghost" type="submit" name="do" value="keep_data">Clear</button></div></form></details>"""
+        renote, react = reissue_html(csrf, o)
+        act += react
         row = (
             f"<tr><td>{E(o['created'][:10])}{'<br><span class=test-mark>TEST</span>' if test else ''}</td><td>{E(o['name'])}<br><span class='hint'>{E(o['email'])}</span>"
             f"{f'<br><span class=hint>{bl}</span>' if (bl := billing_line(o.get('billing'))) else ''}</td>"
-            f"<td>{E(o['product_name'] if o.get('ticket') else o['product'])}</td><td>{_money(o['total']['gross'])}</td><td>{'invoice ' + E(inv) if inv else E(o.get('reference') or '')}</td>"
+            f"<td>{E(o['product_name'] if o.get('ticket') else o['product'])}</td><td>{_money(o['total']['gross'])}</td><td>{'invoice ' + E(inv) if inv else E(o.get('reference') or '')}{renote}</td>"
             f"<td>{E(o['state'])}{f'<br><span class=flags>{E(flags)}</span>' if flags else ''}{erase}</td><td>{act}</td></tr>"
         )
         if test:
@@ -735,6 +825,44 @@ def register(app: FastAPI) -> None:
         except ApiError as exc:
             return back(request, err=exc.message, at="offers")
         return back(request, msg=CLOSES[do] if changed else "request_same", at="offers")
+
+    @app.post("/console/sales/reissue")
+    @admin_only
+    async def reissue(request: Request, me: dict[str, Any], form: Any):
+        """Reissue an order's invoice (docs/sales.md §14): ``run`` makes the credit note and
+        the new invoice in Odoo and mails nobody; ``example`` mails the signed-in admin's own
+        address; ``buyer`` mails the buyer, once an example was sent."""
+        from . import salesmail, salesodoo
+
+        s = svc(request)
+        oid, do = str(form.get("id") or ""), str(form.get("do") or "")
+        o = sales.store(s).order(oid) if sales.ORDER_RE.match(oid) else None
+        if o is None or do not in ("run", "example", "buyer"):
+            return back(request, err="expired")
+        by = me["name"] or "an admin"
+        try:
+            if do == "run":
+                await run_in_threadpool(
+                    lambda: salesodoo.reissue(
+                        s,
+                        o,
+                        by=by,
+                        why=str(form.get("why") or "vat_twice"),
+                        expect=str(form.get("number") or "") or None,
+                    )
+                )
+            else:
+                notify = "buyer" if do == "buyer" else f"admin:{me['email']}"
+                await run_in_threadpool(salesmail.reissue_notify, s, oid, notify, by)
+        except sales.Refused as exc:
+            code = "reissue_" + str(getattr(exc, "code", "refused"))
+            log.warning("sales: order %s: reissue (%s) refused: %s", oid, do, code)
+            return back(request, err=code if code in MSG else "reissue_refused")
+        except Exception as exc:  # noqa: BLE001 — Odoo did not answer: run again later
+            log.warning("sales: order %s: reissue waits: %s", oid, type(exc).__name__)
+            return back(request, err="reissue_wait")
+        log.info("sales: order %s: reissue (%s) by an admin", oid, do)
+        return back(request, msg={"run": "reissued"}.get(do, f"reissue_{do}"))
 
     @app.post("/console/sales/order")
     @admin_only
