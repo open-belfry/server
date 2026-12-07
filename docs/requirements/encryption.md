@@ -33,6 +33,10 @@ Teaching page: the "How encryption works" explainer (private preview).
   the other person's devices in v1. (owner, 2026-11-23) Changed by the owner on 2026-12-07 (not built): the
   card has a third choice, "No need": it closes the card on every device of mine and the new
   device keeps only new messages. Order: Share earlier messages / No need / Remove this device.
+  Wording by the owner the same day: body "It can only read new conversations. If this wasn't
+  you, remove it."; the button reads "Share previous conversations". To confirm by the owner:
+  the new device also reads new messages in conversations that already exist, so "new
+  messages" may be the truer word.
 - **ENC-18** [all] (Owner, 2026-12-07; replaces the "Earlier messages… Ask for them" line; not
   built) A new device says one thing about what it cannot open: "N earlier messages can't be
   decrypted" (in a conversation: that conversation's count), then where to go: with one other
