@@ -150,11 +150,11 @@ home.
   agreement asks everyone again for that rule only; a new rule never blocks posting (a Home
   reminder only). (owner, 2026-11-16) → docs/charter.md
 - **CH-84** [all] A to-do for someone is assigned to them (kind 2101 `assign` + `p`), by people
-  and by agents alike: it is the to-do's @mention. A name in front of the title ("Leen: …") is
+  and by agents alike: it is the to-do's @mention. A name in front of the title ("Lina: …") is
   only for a person who can't be found in the belfry. "Prefixing should only be done when they
   cannot find the user" (owner, 2026-11-29) → skills/belfry-todos
 - **CH-85** [all] A run of similar activity lines by one author folds into one line that opens
-  on a tap: "Leen's agent made 27 to-dos", "Friedger marked 4 to-dos done", join lines the same.
+  on a tap: "Lina's agent made 27 to-dos", "Tom marked 4 to-dos done", join lines the same.
   Folded from FOUR in a row: "when there is only one two or three no need to batch" (owner,
   2026-11-30); nothing between them but lines of the same kind. The only control is the caret
   at the start of the run, which opens and folds it; no "Fold the N lines" button at the
