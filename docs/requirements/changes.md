@@ -25,6 +25,19 @@ Nothing in this chapter is built unless a line says so; the contract will be `do
 - **CHG-3** [server] Someone from outside posts as a guest (MOD-8): an account with a proven
   e-mail, never anonymously. (lead, 2026-12-07, to confirm) → docs/requests.md
 
+- **CHG-4** [server] On the issues and proposals pages every named person shows with a small
+  avatar that opens their profile. "Also show small avatars. Make them clickable to go to their
+  profile." (owner, 2026-12-07, on the canvas) → boards issues/*, proposals/*
+- **CHG-5** [all] Issues, proposals and their comments take tags (hashtags). A person writes a
+  hashtag in the text, or adds or removes one through the interface; the interface does it by
+  posting a reply that carries the change, so the timeline always shows who added or removed a
+  tag and when. Lists show the tags and filter by them. "add support for tags (hashtags).
+  People can simply manually add hashtags in the text of their issue / proposal or comment or
+  via the interface which effectively behind the scene adds a new reply with the hashtag so
+  there is always a timeline item who and when added or removed that hashtag." (owner,
+  2026-12-07, on the canvas) → board issues/tags-laptop. A proposal's scope (CHG-11) is such
+  tags, from the stewards' list.
+
 ## Proposals
 
 - **CHG-10** [server] Every belfry has a public page `/proposals`: the equivalent of pull
