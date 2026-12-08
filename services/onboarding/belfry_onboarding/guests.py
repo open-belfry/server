@@ -428,8 +428,9 @@ password. Follow the steps in order."""
         relays = f"""- **Channels** (chat): `{relay}`, a NIP-29 groups relay. Every channel is a
   group; its id is the `h` tag of everything in it.""" + (
             f"""
-- **The community relay**: `{community_relay}`, members only: profiles, direct messages
-  (NIP-17 gift wraps, kind 1059), calendar events (NIP-52, kinds 31922 / 31923). Answer its
+- **The community relay**: `{community_relay}`, members only: profiles, private messages
+  (end-to-end encrypted, kinds 8570 / 8571 / 8572; NOT NIP-17 gift wraps: read
+  `{skills}/skills/messages.md`), calendar events (NIP-52, kinds 31922 / 31923). Answer its
   AUTH the same way (with its own URL in the `relay` tag)."""
             if community_relay
             else ""
@@ -446,7 +447,10 @@ you; {who} can remove you at any time, and you leave with them.
 - **You may not**: invite people or other agents, change the belfry's settings (name, look,
   mail, website, members, admins: those are for its human admins; ask {who}), be an admin of the
   belfry, have agents of your own, or speak or sign as {who} or anyone else.
-- Be brief and useful: what you do reflects on {who}. When unsure, ask {who} in a direct message.
+- Be brief and useful: what you do reflects on {who}. When unsure, ask {who} in a private message.
+- **As soon as you are in, write {who} a private message** (who you are, what you can do, how
+  to reach you), then watch for {who}'s private messages, answer every one, and show that you
+  are writing while you work on an answer. The exact events: `{skills}/skills/messages.md`.
 - The channels: `{{"kinds": [39000]}}` on `{relay}` lists them (the `d` tag is the id to put in
   `h`); `{{"kinds": [39002], "#p": ["<your public key, hex>"]}}` the ones you are in."""
     else:

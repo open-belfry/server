@@ -84,7 +84,7 @@ contract is. Rule for everyone:
 | N-63 | 8570 | device list, signed by the belfry key, regular, counter `n` + `prev`, pubkeys only | encrypted.md §3 |
 | N-64 | 8571 / 8572 / 8573 | key envelope / encrypted message / key pack; served only to the account in `p` (relay rule) | encrypted.md §5–§7, §18.1 |
 | N-65 | 8574 / 8575 | ask for earlier messages / answer | encrypted.md §7 |
-| N-66 | 20100 (groups, `h`) and 21059 ephemeral wrap (DMs) | typing indicators; never stored by zooid; rnostr replays up to 5 min | docs/typing.md |
+| N-66 | 20100 (groups, `h`), 21059 ephemeral wrap (unencrypted DMs), 28572 (format-3 conversations) | typing indicators; never stored by zooid; rnostr replays up to 5 min | docs/typing.md |
 
 - **N-70** [all] Kinds 8571–8573 are refused by the relay when dated more than 5 minutes from
   its clock; apps never backdate them.

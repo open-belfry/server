@@ -65,3 +65,16 @@ def test_the_watch_skill_is_served_and_both_agent_texts_point_to_it(client):
     for words in ("Three separate things", "PID file", '["E", "<root message id>"'):
         assert words in text
     assert "/skills/watch.md" in client.get("/console/agents.md").text
+
+
+def test_the_messages_skill_is_served_and_both_agent_texts_point_to_it(client):
+    """Xavier, 2026-12-08: an agent writes its owner when it joins, watches for their private
+    messages, answers, and shows that it is writing."""
+    listed = client.get("/.well-known/belfry.json").json()["skills"]
+    assert listed["messages"].endswith("/skills/messages.md")
+    text = client.get("/skills/messages.md").text
+    for words in ("agents[me]", "kind 28572", '"kinds": [8572, 8571]', "NOT NIP-17"):
+        assert words in text
+    assert "/skills/messages.md" in client.get("/console/agents.md").text
+    watch = client.get("/skills/watch.md").text
+    assert "skills/messages.md" in watch and "20100" in watch

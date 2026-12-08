@@ -39,9 +39,9 @@ of a live signal can't be hidden anyway.
 
     {"kinds": [21059], "#p": ["<my pubkey>"], "since": <now - 5>}
 
-The conversation is the set of the rumor's `p` tags plus its author, as for kind 14. A sealed
-conversation (docs/sealed.md, not shipped) would seal with the device key and wrap to the
-letterboxes, as its messages do; until then, sealed conversations send no typing events.
+The conversation is the set of the rumor's `p` tags plus its author, as for kind 14. This form is
+only for a conversation that is not encrypted (today: one with a guest). An encrypted
+conversation uses §7.
 
 ## 2. When to send
 
@@ -99,3 +99,59 @@ if a relay refuses one (rate limited), stop sending typing events to it for 30 s
 | community (rnostr) | 20100 with `p` | yes | yes | up to 5 min (not used: DMs go wrapped) |
 
 Not checked: a member's (not the groups key's) 20100 in a closed group, a guest's.
+
+## 7. Encrypted conversations (format 3): kind 28572
+
+Asked by Xavier on 2026-12-08 for agents ("send the proper event for reporting when it is
+currently writing"); the same event serves people. Until then encrypted conversations sent no
+typing events (MSG-43 and ENC-41 as first written).
+
+A typing event in an encrypted conversation is the kind 20100 rumor of §1, sent exactly as a
+message of that conversation is (docs/encrypted.md §6), with the outer kind **28572** in place
+of 8572. The kind is ephemeral: relays forward it and don't keep it (rnostr up to 5 minutes).
+
+People conversation, community relay, one copy per OTHER person (none to oneself):
+
+```
+rumor: {"kind": 20100, "pubkey": <my account>, "created_at": <now>, "content": "",
+        "tags": [["p", <other account>]…, ["status","stop"]?]}
+seal:  kind 13 signed by the sending device, content = nip44(conv(device secret, K), rumor JSON)
+kind 28572, pubkey = a one-time key, created_at = now (real, not backdated)
+tags: ["p", <account>], ["d", <alias of K for that account>]
+content: nip44(conv(one-time secret, K), seal JSON)
+```
+
+Private group, groups relay, one event:
+
+```
+rumor: {"kind": 20100, "pubkey": <my account>, "created_at": <now>, "content": "",
+        "tags": [["h", <group id>], ["e", <thread root>]?, ["status","stop"]?]}
+kind 28572, pubkey = my account (through the signer), created_at = now
+tags: ["h", <group id>], ["d", <K>]
+content: the seal JSON
+```
+
+Rules, on top of §2 and §3:
+
+- **Never a key for typing.** `K` is a key this device already holds for exactly this
+  conversation and would use for a message now (docs/encrypted.md §5). No such key (first
+  message not sent yet, lists changed, key older than 30 days): no typing event. A typing event
+  never makes a key, never publishes an envelope, never waits for a list.
+- Readers ask `{"kinds": [28572], "#p": [<me>], "since": <now - 5>}` on the community relay
+  while Messages or a conversation is open, and `{"kinds": [28572], "#h": [<group>],
+  "since": <now - 5>}` while a private group is open. A reader that does not hold `K` drops the
+  event: it never fetches an envelope for a typing event.
+- Accepted exactly as a message is (seal signed by a device of `rumor.pubkey`, people equal the
+  key's, group equals the key's, outer `pubkey` = `rumor.pubkey` in a group), plus the 10 s rule
+  of §3 on the rumor's `created_at`. Anything else is dropped without a trace: never kept for a
+  retry, never shown as "can't be read".
+- Not in Notes to myself. Never pushed, never counted, never in a share of earlier messages.
+- An app that does not know kind 28572 never asks for it: nothing changes for it.
+
+What a member of the relay can see: that an account receives a typing event now (the `p` tag),
+not from whom (one-time key, alias). In a private group: who types, as for its messages.
+
+Relay check (openbelfry.org, 2026-12-08, the lead's agent key, content "probe"): rnostr accepts
+and forwards a 28572 with `p` + `d`; zooid accepts ("handled internally") and forwards one with
+`h` + `d`. Not checked: an app showing one; vectors (to be written by the first platform that
+builds it, N-0).

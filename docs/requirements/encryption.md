@@ -151,8 +151,12 @@ Teaching page: the "How encryption works" explainer (private preview).
   built by the sender's phone (it fetches the page itself) and attached inside the message with
   the picture AES-GCM encrypted; readers never fetch; the web sends none there (a browser can't
   fetch the page). → docs/link-previews-v2.md (lead's ruling, 2026-11-24)
-- **ENC-41** [all] No typing indicators in encrypted conversations, version 1 and format 3
-  (docs/encrypted.md §6).
+- **ENC-41** [all] Typing in a format-3 conversation is itself encrypted: the ephemeral kind
+  28572, framed as a message, only ever with a conversation key the device already holds (never
+  a new key, never an envelope for it). None in version-1 sealed conversations or Notes. (owner,
+  2026-12-08, asking that agents report when they are writing; replaces the lead's "no typing in
+  encrypted conversations" of 2026-11-21) → docs/typing.md §7. Agents send it now; the apps show
+  and send it when the owner says so.
 - **ENC-42** [all] Events, tickets, check-in and proposals exist only outside private groups in
   this version; announcements by e-mail and mention digests don't exist for a private group.
 

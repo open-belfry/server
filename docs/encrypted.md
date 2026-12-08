@@ -183,7 +183,8 @@ In a private group the relay no longer orders or replaces anything by kind: the 
 
 Reading: `{kinds:[8572, 8571], "#p":[me]}` and, per private group, `{kinds:[8572, 8571], "#h":[group]}`.
 
-No typing indicators in encrypted conversations in this version.
+Typing indicators: the same framing with the ephemeral outer kind 28572 and a kind 20100 rumor,
+only with a key already held (docs/typing.md §7, 2026-12-08). Before that date: none.
 
 ## 7. A new device
 
@@ -299,6 +300,7 @@ Messages list. An e-mail shows "By e-mail"; the header lock explains.
 | 8571 | conversation key envelope | one-time key (people) / the maker's account (group) |
 | 8572 | encrypted message | one-time key (people) / the sender's account (group) |
 | 8573 | key pack for a new device | one-time key |
+| 28572 | typing in an encrypted conversation (ephemeral, docs/typing.md §7) | as 8572 |
 | 8574 | ask for earlier messages | the device |
 | 8575 | answer to an ask | the device |
 

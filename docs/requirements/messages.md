@@ -81,9 +81,10 @@ Encryption rules are in encryption.md.
 - **MSG-41** [apps] Sent at most every 4 s, shown for 6 s, best effort (never queued, never
   retried, never delays a message); never a notification, sound or unread count.
 - **MSG-42** [apps] A device setting "Show others when I'm typing", on by default.
-- **MSG-43** [apps] No typing events in Notes or in end-to-end encrypted conversations (v1 sealed
-  and format 3, docs/encrypted.md §6), not in archived channels, not from
-  reading guests.
+- **MSG-43** [apps] No typing events in Notes, in version-1 sealed conversations, in archived
+  channels or from reading guests. In a format-3 conversation typing travels encrypted (ENC-41,
+  docs/typing.md §7); an app that has not built that sends and shows none there, and never
+  sends the clear kind 20100 into a private group.
 
 ## Link previews
 

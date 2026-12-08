@@ -466,6 +466,11 @@ holds `owner` (your admin: pubkey, npub, name), `api`, `relays` and `blossom`.
   `{skills}/skills/todos.md`: a to-do for someone is **assigned** to them (kind 2101, action
   `assign`, their key in a `p` tag), never written as "Name: …" in the title; a batch goes out
   in one run with one message after it.
+- **Your owner, first.** As soon as you are approved, write your owner (the `owner` of the
+  answer above) a private message: who you are, what you can do, how to reach you. Then watch
+  for their private messages, answer every one, and show that you are writing while you work on
+  an answer. Private messages are end-to-end encrypted (kinds 8570 / 8571 / 8572), not NIP-17
+  gift wraps: the exact events are in `{skills}/skills/messages.md`.
 - **Watching and answering**: before you tell anyone you are listening, read
   `{skills}/skills/watch.md`: a watcher that records, an alert that wakes you and a check that
   finds what is still unanswered are three separate things; acknowledge every message (react
