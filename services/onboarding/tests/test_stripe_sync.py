@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import urllib.parse
 
 import httpx
@@ -45,6 +46,27 @@ class SyncOdoo(FakeSellerOdoo):
         self.refuse_ids: set[str] = set()
         self.down_at_create = 0  # the Nth creation of lines fails once as a network error
         self.creates = 0
+
+    def search_read(self, model, domain, fields, limit=None):
+        """``=ilike`` as Odoo's: ``%`` and ``_`` are wildcards unless escaped with a backslash."""
+        likes = [d for d in domain if d[1] == "=ilike"]
+        if model != "res.partner" or not likes:
+            return super().search_read(model, domain, fields, limit)
+        self._fail(model, "search_read")
+        out = []
+        for r in self.records.get(model, {}).values():
+            for field, _op, pattern in likes:
+                rx = re.sub(
+                    r"\\(.)|(%)|(_)|(.)",
+                    lambda m: (
+                        re.escape(m[1] or m[4]) if (m[1] or m[4]) else (".*" if m[2] else ".")
+                    ),
+                    pattern,
+                    flags=re.S,
+                )
+                if re.fullmatch(rx, str(r.get(field) or ""), flags=re.I | re.S):
+                    out.append(dict(r))
+        return out
 
     def create(self, model, vals, context=None):
         if model == "account.journal":
@@ -230,6 +252,31 @@ def test_contacts_by_the_order_then_by_address_never_by_name(world_):
     stripesync.run(rsvc, "live")
     assert "partner_id" not in by_id(fake)["stripe:acct_1own:txn_007"]
     assert len(partners) == before + 2
+
+
+def test_an_underscore_in_an_address_matches_nobody_else(world_):
+    rsvc, fake, state, _a = world_
+    # Odoo reads "_" and "%" in =ilike as wildcards: these two are other people
+    other = fake.add("res.partner", name="A B", email="a.b@example.org")
+    wide = fake.add("res.partner", name="Any", email="anyone@example.org")
+    state["bts"] = [
+        bt(1, source={"billing_details": {"name": "A_B", "email": "a_b@example.org"}}),
+        bt(2, source={"billing_details": {"name": "Pct", "email": "%@example.org"}}),
+        bt(3, source={"billing_details": {"name": "Ab", "email": "A.B@Example.org"}}),
+    ]
+    stripesync.preview(rsvc, "live")
+    assert run(rsvc)["contacts"] == 2
+    got = by_id(fake)
+    partners = fake.records["res.partner"]
+    mine = got["stripe:acct_1own:txn_001"]["partner_id"]
+    assert mine not in (other, wide) and partners[mine]["email"] == "a_b@example.org"
+    pct = got["stripe:acct_1own:txn_002"]["partner_id"]
+    assert pct not in (other, wide, mine) and partners[pct]["email"] == "%@example.org"
+    assert got["stripe:acct_1own:txn_003"]["partner_id"] == other  # the case is ignored
+    # a second run finds the ones it made: no third contact
+    state["bts"].append(bt(4, source={"billing_details": {"email": "a_b@example.org"}}))
+    assert stripesync.run(rsvc, "live")["contacts"] == 0
+    assert by_id(fake)["stripe:acct_1own:txn_004"]["partner_id"] == mine
 
 
 def test_a_belfry_order_keeps_its_own_contact(world_, keycast):

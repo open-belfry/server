@@ -648,6 +648,17 @@ def _create(remote: Any, rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any
     return made, refused
 
 
+def _by_email(remote: Any, email: str) -> int | None:
+    """The oldest contact whose address is exactly EMAIL, case ignored. ``=ilike`` reads ``%``
+    and ``_`` as wildcards (and ``_`` is common in addresses), so they are escaped, and what
+    Odoo returns is compared again here: a contact with another address is never used."""
+    want = email.strip().casefold()
+    pattern = email.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    got = _odoo(remote.search_read, "res.partner", [["email", "=ilike", pattern]], ["id", "email"])
+    same = [int(r["id"]) for r in got if str(r.get("email") or "").strip().casefold() == want]
+    return min(same, default=None)
+
+
 def _contacts(svc: Services, env: str, remote: Any, rows: list[dict[str, Any]]) -> int:
     """Give each payment's line its contact in Odoo (``partner_id``): the belfry order's own
     when it has one, else the oldest contact with exactly that e-mail address, else a new one
@@ -671,10 +682,7 @@ def _contacts(svc: Services, env: str, remote: Any, rows: list[dict[str, Any]]) 
                 if o and sales.env_of(o) == env and o.get("odoo_partner"):
                     found = int(o["odoo_partner"])
                 if found is None and email:
-                    got = _odoo(
-                        remote.search_read, "res.partner", [["email", "=ilike", email]], ["id"]
-                    )
-                    found = min((int(r["id"]) for r in got), default=None)
+                    found = _by_email(remote, email)
                     if found is None:
                         shown = name or email.split("@")[0].replace(".", " ").title()
                         found = int(
