@@ -1087,15 +1087,23 @@ turns the switch off and forgets the account and the preview.
 **The journal is the one that was picked, or nothing is written.** A journal's id means nothing
 in another database. Before every preview and run the journal is read again: when the Odoo
 connection is another database than at the pick (`stripe_odoo`), or the journal under that id
-is gone, is no bank journal any more, or has another name, the pick is forgotten (the switch
-off, the preview and "first run done" cleared) and the page says to pick the journal again
-(`odoo_changed`). Saving another URL or database on Plugins → Odoo forgets the pick at once.
+is gone or is no bank journal any more, the pick is forgotten (the switch off, the preview and
+"first run done" cleared). The reason is kept in the Store (`forgotten`) and shown on the sync
+page and on the summary ("Needs attention: turned off, pick the journal again") until a
+journal is picked again, and the admins are mailed once when the switch was on
+(`odoo_changed`). The same journal renamed in Odoo, or with another code, is not a change: its
+new name is kept and the sync carries on. Saving another URL or database on Plugins → Odoo
+forgets the pick at once, with the same notice on the page.
 `card_journal` is left as it is in both cases. A pick waiting for its confirmation is
 confirmed only while that journal still has that id and that name in that database.
 
 **One run at a time.** A run takes its environment's row in the Store's `stripe_sync_runs`
-(one statement; a run older than 30 minutes is taken for dead). A second press, the tick, or a
-journal change meanwhile answers "A sync is running" at once.
+(one statement) with a token of its own, and gives a sign of life before every lot. A second
+press, the tick, or a journal change meanwhile answers "A sync is running" at once, and the
+page shows "A sync is running since …". Only a run that gave no sign of life for 30 minutes is
+taken for dead (after a restart the page can say "running" that long). A run that finds it
+lost its row to another one stops at once, writes no state, and frees nothing: only the owner
+gives the row back.
 
 **What a run does in Odoo** (standard records over JSON-2, no module):
 
@@ -1128,8 +1136,9 @@ journal change meanwhile answers "A sync is running" at once.
 5. Before anything is made, every import id is looked up in Odoo (200 at a time). One that
    exists is left as it is (never rewritten, never deleted); one that exists in another journal
    is counted ("already in another journal"). Each lot is looked up **again right before it is
-   made**: the sync does not rely on Odoo refusing a second line with the same id (the tests'
-   Odoo accepts duplicates, and none is made).
+   made**, after its contacts and after the run's sign of life: the sync does not rely on Odoo
+   refusing a second line with the same id (the tests' Odoo accepts duplicates, and none is
+   made).
 6. A line dated on or before the company's lock date (`fiscalyear_lock_date`, `hard_lock_date`)
    is not made and is counted; the cutoff does not move, so it is due again when the accountant
    reopens.
@@ -1137,7 +1146,11 @@ journal change meanwhile answers "A sync is running" at once.
    refused ones are counted. Until Odoo has taken a first line they go one at a time, and
    contacts are made lot by lot for the lines about to be made: an Odoo that refuses every
    line stops the run after three (`odoo_refused`: a failed run, the first-run box is asked
-   again, at most three contacts were made). Odoo not answering stops the run, and nothing
+   again, at most three contacts were made). A line Odoo refuses while others go in, or that
+   is the only one left, is **that line's failure, not the run's**: the run succeeds, the line
+   is counted and named by Stripe's transaction id in the last run ("Refused by Odoo, tried
+   again at each sync"), and it stays due. The tick tries it again for 35 days after the
+   newest transaction; a press always does. Odoo not answering stops the run, and nothing
    more is made for ten minutes (`settling`): Odoo may still be writing the lot it did not
    answer for. More than 50,000 transactions since the cutoff is refused (`too_many`), never
    cut.
@@ -1154,11 +1167,12 @@ and `charge.refunded` to the same webhook at Stripe (the environment's page says
 The mark is set after the event was handled and can never change the hook's answer (an error
 there is logged by its type only). A webhook heard while a run is going keeps its mark.
 A failure is kept as a cause shown on the page with "Try again". What passes by itself (Stripe
-or Odoo not answering, a run still going) is tried again at the next tick. A refusal (the
-key's rights, another account, the journal changed, Odoo refusing) is tried once more at the
-next tick, then every 6 hours. The admins are mailed by the tick only (a press mails nothing),
-when the same cause was met at **two tries in a row**, and at most **once a day per cause**: one
-timeout, or a connection that comes and goes, mails nobody. An unexpected error is shown and
+or Odoo not answering, a run still going, the ten minutes after Odoo went silent) is tried
+again at the next tick, then after 30 minutes, then every hour. A refusal (the key's rights,
+another account, Odoo refusing) is tried once more at the next tick, then every 6 hours. The
+admins are mailed by the tick only (a press mails nothing), when the same cause was met at
+**two tries in a row**, and at most **once a day per cause**: one timeout, or a connection that
+comes and goes, mails nobody. "A sync is running" and the ten minutes' wait are never mailed. An unexpected error is shown and
 logged in fixed words and by its type, never with its message.
 
 **The Stripe key.** Checkout needs Checkout Sessions: Write, as before. The sync also needs

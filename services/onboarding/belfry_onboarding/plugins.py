@@ -283,6 +283,8 @@ def sync_state(svc: Services, env: str) -> tuple[str, str]:
     if not sales.odoo_ready(svc, env):
         return "Odoo is not connected", ""
     if not st["stripe_journal"]:
+        if state.get("forgotten") in stripesync.CAUSES:
+            return "Needs attention: turned off, pick the journal again", "warn"
         return "Off: no journal picked", ""
     name = st["stripe_journal_name"] or "the journal picked"
     if state.get("error"):
@@ -456,8 +458,22 @@ def _sync_section(svc: Services, csrf: str, env: str) -> str:
 If a journal has that name already, it is picked.</p>
 <div class="actions"><button class="btn ghost" type="submit">Create the journal</button></div></form></details>"""
     if not picked:
+        why = state.get("forgotten")
+        if why in stripesync.CAUSES:
+            # the pick was dropped by the sync itself: said here until a journal is picked again
+            out = (
+                f'<div class="preview"><p class="st warn">{E(stripesync.CAUSES[why])}</p></div>'
+                + out
+            )
         return out + "</section>"
-    failed = state.get("error") in stripesync.CAUSES
+    since_ = sales.store(svc).sync_running(env, stripesync.RUN_MAX)
+    if since_:
+        at = dt.datetime.fromtimestamp(since_, dt.UTC).strftime("%H:%M")
+        out += f"""<div class="preview"><p><strong>A sync is running since {at} UTC.</strong> Reload this page to see it end.</p>
+<p class="hint">If the belfry was restarted meanwhile, this can show for up to 30 minutes; then a sync can run again.</p></div>"""
+    failed = state.get("error") in stripesync.CAUSES and not (
+        since_ and state["error"] == "running"
+    )
     if failed:
         out += f"""<div class="preview"><p class="st warn">{E(stripesync.CAUSES[state["error"]])}</p>
 <div class="actions">{button("preview", "Try again")}</div></div>"""
@@ -491,13 +507,20 @@ total {_money(int(seen["total"]), str(seen.get("currency") or ""))}.</p><ul clas
     else:
         out += f"""<div class="actions">{button("preview", "Preview", "btn")}{button("run", "Sync now", "btn ghost", True)}</div>"""
     if last:
+        ids = ", ".join(E(str(x)) for x in last.get("refused") or [])
+        again = (
+            f"<li>Refused by Odoo, tried again at each sync: <code>{ids}</code>. Look for the transaction in Stripe "
+            "and for what Odoo objects to (a locked period, a rule on the journal).</li>"
+            if ids
+            else ""
+        )
         made = (
             f" · {_n(last['contacts'], 'contact', 'contacts')} created"
             if last.get("contacts")
             else ""
         )
         out += f"""<p><strong>Last sync:</strong> {E(last["at"][:16].replace("T", " "))} UTC · {_n(last["added"], "line", "lines")} added{_kinds(last.get("kinds") or {})}{made}.</p>
-<ul class="missing">{_skips(last.get("skipped") or {})}</ul>"""
+<ul class="missing">{_skips(last.get("skipped") or {})}{again}</ul>"""
     on = st["stripe_sync"]
     more = f'<input type="hidden" name="on" value="{"" if on else "1"}">'
     out += f"""<p><strong>Keep in sync:</strong> {"on. Every hour, and after each payment or payout." if on else "off. Lines are added only when you press Sync now."}</p>

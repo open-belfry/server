@@ -484,7 +484,7 @@ def test_a_key_without_rights_is_mailed_once_after_two_tries(world_):
     assert st.sync("live")["error"] == "rights" and len(sync_mails()) == 1
 
 
-def test_a_timeout_mails_nobody_and_is_tried_at_the_next_tick(world_):
+def test_a_timeout_is_tried_at_the_next_tick_and_backs_off(world_):
     rsvc, fake, state, _a = world_
     state["bts"] = [bt(1)]
     stripesync.preview(rsvc, "live")
@@ -495,10 +495,22 @@ def test_a_timeout_mails_nobody_and_is_tried_at_the_next_tick(world_):
     state["status"] = 503
     tick(rsvc)
     assert st.sync("live")["error"] == "stripe_down" and not sync_mails()
+    assert stripesync._wait(st.sync("live")) == stripesync.TICK  # the next tick, no six hours
+    # it goes on: 15 minutes, 30, then every hour, and still nobody is mailed
+    for waited in (1800, 3600, 3600):
+        st.set_sync("live", {**st.sync("live"), "error_at": 1})
+        stripesync.round_(rsvc)
+        assert stripesync._wait(st.sync("live")) == waited
+    assert len(sync_mails()) == 1  # an outage that lasts is said once, not at every try
+    stripesync.round_(rsvc)  # within the wait: Stripe is not asked
     state["status"] = 200
     state["bts"].append(bt(2))
-    stripesync.round_(rsvc)  # the very next tick, no six hours
-    assert not st.sync("live")["error"] and len(fake.lines()) == 4 and not sync_mails()
+    state["asked"].clear()
+    stripesync.round_(rsvc)
+    assert not state["asked"]
+    st.set_sync("live", {**st.sync("live"), "error_at": 1})
+    stripesync.round_(rsvc)
+    assert not st.sync("live")["error"] and len(fake.lines()) == 4 and len(sync_mails()) == 1
 
 
 def test_two_runs_at_once_and_another_writer_make_no_duplicate(world_, monkeypatch):
@@ -566,16 +578,43 @@ def test_another_odoo_database_or_journal_turns_the_sync_off(world_, monkeypatch
             and not sales.store(rsvc).sync("live").get("last")
         )
 
-    # the journal under that id is another one now (renamed, or no longer a bank journal)
-    for change in ({"name": "Petty cash"}, {"type": "cash"}):
+    # renamed in Odoo (or its code changed): the same journal, its new name is kept, it goes on
+    synced_and_on()
+    fake.records["account.journal"][1].update(name="Stripe money", code="STM")
+    state["bts"].append(bt(2))
+    tick(rsvc)
+    st = sales.settings(rsvc)
+    assert st["stripe_journal"] == 1 and st["stripe_sync"] and len(fake.lines()) == 4
+    assert st["stripe_journal_name"] == "Stripe money (STM)"
+    assert not sales.store(rsvc).sync("live").get("error")
+    fake.records["account.journal"][1].update(name="Bank", code="BNK1")
+    # no longer a bank journal, or gone: the pick is dropped, said on the page, mailed once
+    for change in ({"type": "cash"}, None):
         synced_and_on()
         old = dict(fake.records["account.journal"][1])
-        fake.records["account.journal"][1].update(change)
+        if change:
+            fake.records["account.journal"][1].update(change)
+        else:
+            del fake.records["account.journal"][1]
         lines = len(fake.lines())
+        mailer.SENT.clear()
         tick(rsvc)
-        assert sales.store(rsvc).sync("live")["error"] == "odoo_changed"
-        assert is_off() and len(fake.lines()) == lines
-        fake.records["account.journal"][1].update(old)
+        kept = sales.store(rsvc).sync("live")
+        assert kept["forgotten"] == "odoo_changed" and is_off() and len(fake.lines()) == lines
+        assert len(sync_mails()) == 1 and "Pick the journal again" in sync_mails()[0].as_string()
+        tick(rsvc)
+        assert len(sync_mails()) == 1  # the switch is off: nothing more is tried or mailed
+        fake.records["account.journal"][1] = old
+        with TestClient(create_app(rsvc), base_url="https://belfry.belfry.test") as c:
+            signed_in(c, rsvc, ada_id)
+            assert "Needs attention: turned off" in c.get("/plugins/stripe", headers=H).text
+            t = c.get("/plugins/stripe/live/odoo", headers=H).text
+            assert "The sync was turned off" in t and 'name="journal"' in t
+            # a new pick clears it
+            post(c, "/plugins/stripe/live/odoo/journal", journal="Bank", since="2026-11-01")
+            assert (
+                "The sync was turned off" not in c.get("/plugins/stripe/live/odoo", headers=H).text
+            )
     # the connection points at another database: the same id means another journal there
     synced_and_on()
     sales.save_settings(rsvc, {"odoo_db": "another"})
@@ -585,6 +624,7 @@ def test_another_odoo_database_or_journal_turns_the_sync_off(world_, monkeypatch
     with pytest.raises(stripesync.Stop) as stop:
         stripesync.preview(rsvc, "live")
     assert stop.value.cause == "odoo_changed" and is_off()
+    assert sales.store(rsvc).sync("live")["forgotten"] == "odoo_changed"
     sales.save_settings(rsvc, {"odoo_db": "xl"})
     # saving another connection on Plugins → Odoo clears the pick at once; card_journal stays
     synced_and_on()
@@ -767,6 +807,109 @@ def test_the_journal_guards_over_http(world_):
         post(c, sync + "/journal", journal="", since="2026-11-01")
         st = sales.settings(rsvc)
         assert st["stripe_journal"] is None and st["card_journal"] == n + 1
+
+
+def test_a_long_run_keeps_its_lock_and_a_run_that_lost_it_stops(world_, monkeypatch):
+    rsvc, fake, state, ada_id = world_
+    store = sales.store(rsvc)
+    state["bts"] = [bt(n, fee=0) for n in range(1, 301)]
+    stripesync.preview(rsvc, "live")
+    real_time = sales.time.time
+    clock = {"now": int(real_time())}
+    monkeypatch.setattr(sales.time, "time", lambda: clock["now"])
+    created = {"n": 0}
+    real_call = fake.call
+
+    def slow(model, method, **k):
+        # every lot takes 20 minutes: the run lasts far longer than the 30 the lock allows
+        if model == LINE and method == "create":
+            created["n"] += 1
+            clock["now"] += 1200
+            # all the while a second press, and the tick, find it running
+            assert store.sync_lock("live", stripesync.RUN_MAX) == ""
+            assert store.sync_running("live", stripesync.RUN_MAX)
+        return real_call(model, method, **k)
+
+    monkeypatch.setattr(fake, "call", slow)
+    assert run(rsvc)["added"] == 300 and created["n"] == 4  # 1 + 100 + 100 + 99
+    assert not store.sync_running("live", stripesync.RUN_MAX)
+    assert len(fake.lines()) == 300 == len(set(ids(fake)))
+
+    # a run that lost its lock (it hung for hours and another one took over) stops at once,
+    # writes no state, and does not free the lock that is now the other's
+    state["bts"] += [bt(n, fee=0) for n in range(400, 700)]
+    stolen = {}
+    before = store.sync("live")["last"]
+
+    def hang_then_lose(model, method, **k):
+        out = real_call(model, method, **k)
+        if model == LINE and method == "create" and not stolen:
+            clock["now"] += 3 * 3600
+            stolen["token"] = store.sync_lock("live", stripesync.RUN_MAX)
+            assert stolen["token"]
+        return out
+
+    monkeypatch.setattr(fake, "call", hang_then_lose)
+    with pytest.raises(stripesync.Stop) as stop:
+        run(rsvc)
+    assert stop.value.cause == "running"
+    assert len(fake.lines()) == 301  # the lot it was in; not one line after it lost the lock
+    assert store.sync("live")["last"] == before
+    assert store.sync_running("live", stripesync.RUN_MAX)  # still the other run's
+    # the page says a sync is running, with its own words
+    monkeypatch.setattr(fake, "call", real_call)
+    # back to the real clock (the console's session is signed by it): the other run's lock was
+    # stamped three hours ahead, so it stays alive for what follows
+    monkeypatch.setattr(sales.time, "time", real_time)
+    with TestClient(create_app(rsvc), base_url="https://belfry.belfry.test") as c:
+        signed_in(c, rsvc, ada_id)
+        t = c.get("/plugins/stripe/live/odoo", headers=H).text
+        assert "A sync is running since" in t and "up to 30 minutes" in t
+        post(c, "/plugins/stripe/live/odoo/run")
+        assert len(fake.lines()) == 301
+    # "running" is never mailed, however often the tick meets it
+    sales.save_settings(rsvc, {"stripe_sync": True})
+    mailer.SENT.clear()
+    for _ in range(3):
+        st = store.sync("live")
+        store.set_sync("live", {**st, "tried_at": 0, "error_at": 1})
+        stripesync.round_(rsvc)
+    assert store.sync("live")["error"] == "running" and not sync_mails()
+    store.sync_unlock("live", stolen["token"])
+    store.set_sync("live", {**store.sync("live"), "error_at": 1})
+    stripesync.round_(rsvc)
+    assert len(fake.lines()) == 600 == len(set(ids(fake)))
+
+
+def test_one_line_odoo_refuses_for_good_does_not_stop_the_sync(world_):
+    rsvc, fake, state, ada_id = world_
+    state["bts"] = [bt(n, fee=0) for n in range(1, 6)]
+    fake.refuse_ids = {"stripe:acct_1Own:txn_003"}
+    stripesync.preview(rsvc, "live")
+    last = run(rsvc)
+    assert last["added"] == 4 and last["refused"] == ["txn_003"]
+    sales.save_settings(rsvc, {"stripe_sync": True})
+    store = sales.store(rsvc)
+    mailer.SENT.clear()
+    # now it is the only line left: every tick tries it, and that is not a failed run
+    for _ in range(3):
+        tick(rsvc)
+        kept = store.sync("live")
+        assert not kept.get("error") and kept["last"]["refused"] == ["txn_003"]
+        assert kept["last"]["added"] == 0 and kept["last"]["skipped"] == {"refused": 1}
+    assert not sync_mails()
+    # and new payments still go in meanwhile
+    state["bts"].append(bt(9, fee=0))
+    tick(rsvc)
+    assert store.sync("live")["last"]["added"] == 1 and len(fake.lines()) == 5
+    with TestClient(create_app(rsvc), base_url="https://belfry.belfry.test") as c:
+        signed_in(c, rsvc, ada_id)
+        t = c.get("/plugins/stripe/live/odoo", headers=H).text
+        assert "Refused by Odoo, tried again at each sync: <code>txn_003</code>" in t
+    # the accountant fixes it in Odoo: it goes in
+    fake.refuse_ids = set()
+    tick(rsvc)
+    assert len(fake.lines()) == 6 and not store.sync("live")["last"]["refused"]
 
 
 def test_the_lock_date_skips_and_reports_without_moving_the_cutoff(world_):

@@ -216,7 +216,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS stripe_sync (
                 env TEXT PRIMARY KEY, data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS stripe_sync_runs (
-                env TEXT PRIMARY KEY, at INTEGER NOT NULL);
+                env TEXT PRIMARY KEY, at INTEGER NOT NULL, owner TEXT NOT NULL,
+                since INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS confirms (
                 token TEXT PRIMARY KEY, order_id TEXT NOT NULL, partner_id INTEGER NOT NULL,
                 address TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL);
@@ -507,28 +508,45 @@ class Store:
             got = {}
         return got if isinstance(got, dict) else {}
 
-    def sync_lock(self, env: str, stale: int) -> bool:
-        """Take ENV's run: True when no other run holds it (or one that began more than STALE
-        seconds ago and is taken for dead). One statement, so two cannot both take it."""
+    def sync_lock(self, env: str, stale: int) -> str:
+        """Take ENV's run → the owner's token, or "" while another run holds it. A run that
+        has given no sign of life for STALE seconds is taken for dead. One statement, so two
+        cannot both take it."""
         now = int(time.time())
+        token = secrets.token_hex(8)
         with self._lock:
             cur = self._db.execute(
-                "INSERT INTO stripe_sync_runs (env, at) VALUES (?, ?) "
-                "ON CONFLICT (env) DO UPDATE SET at = excluded.at WHERE stripe_sync_runs.at < ?",
-                (env, now, now - stale),
+                "INSERT INTO stripe_sync_runs (env, at, owner, since) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT (env) DO UPDATE SET at = excluded.at, owner = excluded.owner, "
+                "since = excluded.since WHERE stripe_sync_runs.at < ?",
+                (env, now, token, now, now - stale),
+            )
+        return token if cur.rowcount == 1 else ""
+
+    def sync_alive(self, env: str, token: str) -> bool:
+        """The owner's sign of life, given before every lot: False when the run no longer
+        holds its environment (another one took it over), and then it must stop at once."""
+        with self._lock:
+            cur = self._db.execute(
+                "UPDATE stripe_sync_runs SET at = ? WHERE env = ? AND owner = ?",
+                (int(time.time()), env, token),
             )
         return cur.rowcount == 1
 
-    def sync_unlock(self, env: str) -> None:
+    def sync_unlock(self, env: str, token: str) -> None:
+        """Give the run back: only its owner does, never a run that lost it."""
         with self._lock:
-            self._db.execute("DELETE FROM stripe_sync_runs WHERE env = ?", (env,))
+            self._db.execute(
+                "DELETE FROM stripe_sync_runs WHERE env = ? AND owner = ?", (env, token)
+            )
 
-    def sync_running(self, env: str, stale: int) -> bool:
+    def sync_running(self, env: str, stale: int) -> int:
+        """When the run that holds ENV began (a Unix time), or 0 when none is alive."""
         with self._lock:
             row = self._db.execute(
-                "SELECT at FROM stripe_sync_runs WHERE env = ?", (env,)
+                "SELECT at, since FROM stripe_sync_runs WHERE env = ?", (env,)
             ).fetchone()
-        return bool(row) and int(row[0]) >= int(time.time()) - stale
+        return int(row[1]) if row and int(row[0]) >= int(time.time()) - stale else 0
 
     def set_sync(self, env: str, data: dict[str, Any]) -> None:
         with self._lock:
