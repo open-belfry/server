@@ -598,8 +598,17 @@ Not for a site session (it is a key nobody knows there): `POST /codes`,
   Never a new guest, never a `bunker_url`. 409 `requires` (with `event_link`, `event_title`,
   `ticket_title`) when the ticket needs one the account doesn't hold; the other errors as
   before (409 `payment`, `needs_application`, `full`, 403 `members_only`, …).
-- `POST /events/<d>/apply` signed by a site session: 409 `use_chat`. An application is the
-  person's own signed join request; the website holds no key that signs as them.
+- `POST /events/<d>/apply` signed by a site session, `{"ticket", "answer"?}` (the answer to the
+  ticket's `prompt`, at most 2000 characters): the **account** applies. The signer signs the
+  join request (a 9021 with `h` and `ticket`, `waitlist` when the ticket is full) as the
+  account, the belfry hands it to the event's group as it does a guest's, and the hosts are
+  mailed. No new guest: the account's e-mail is the one the hosts' answer goes to; a
+  non-member account gets a pending guest pass of the event. → `{"applied": true, "waitlist",
+  "ticket"}`; again → the same with `"already": true`, nothing sent twice. 409 `own_key` for
+  an account that holds its own key (it applies in the chat, with it), 409 `use_join` for an
+  open ticket, `{"already": true, "ticket"}` for one who holds a ticket of the event. The
+  answer is readable by the event's group like any application: a ticket's prompt must not
+  ask for private details (EV-66/67, answers for the hosts only, are not built).
 
 ## 6b. An event's conversation, photos, links and participants
 

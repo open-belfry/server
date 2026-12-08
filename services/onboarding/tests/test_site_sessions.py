@@ -674,9 +674,43 @@ def test_a_ticket_that_needs_another_ticket(site):
         assert (mine["ticket"], mine["ticket_title"]) == (f"{D}:day", "Day ticket")
         assert mine["ticket_url"].startswith(f"https://chat.belfry.test/events/{D}/t/")
         assert mine["checked_in"] is None and mine["test"] is False
-        # an application is the person's own signed request: not from a site session
+        # who holds a ticket of the event applies for nothing more
         r = call(c, kim, f"/events/{D}/apply", {"ticket": "open"})
-        assert r.status_code == 409 and r.json()["error"] == "use_chat"
+        assert r.status_code == 200 and r.json() == {"already": True, "ticket": f"{D}:day"}
+
+
+def test_a_site_session_applies_as_its_account(site, monkeypatch):
+    rsvc, w, ada = site
+    tk(w, ada, "fam", "Family registration", ["closed"], ["prompt", "How many kids?"])
+    with TestClient(create_app(rsvc)) as c:
+        kim = guest(c)
+        acct = sitesessions.site_account(rsvc, pk(kim))
+        r = call(c, kim, f"/events/{D}/apply", {"ticket": "fam", "answer": "x" * 2001})
+        assert r.status_code == 422
+        mailer.SENT.clear()
+        r = call(c, kim, f"/events/{D}/apply", {"ticket": "fam", "answer": " Two kids "})
+        assert r.status_code == 200, r.text
+        assert r.json() == {"applied": True, "waitlist": False, "ticket": f"{D}:fam"}
+        # the join request, signed as the account (not the session's key), handed in
+        req = w.grp.events[-1]
+        assert (req["kind"], req["pubkey"], req["content"]) == (9021, acct["pubkey"], "Two kids")
+        assert ["h", "ev-" + D] in req["tags"] and ["ticket", f"{D}:fam"] in req["tags"]
+        assert any("applied to" in m["Subject"] for m in mailer.SENT)  # the hosts are told
+        # no new identity: a pending guest pass of the event on the account's own key
+        mine = passes(rsvc, acct["pubkey"])
+        assert any(p["guest_channel"] == "ev-" + D and p["state"] == "pending" for p in mine)
+        got = call(c, kim, f"/events/{D}", method="GET").json()
+        assert got["me"]["applied"] is True
+        # a second time: answered, nothing sent again
+        n = len(w.grp.events)
+        r = call(c, kim, f"/events/{D}/apply", {"ticket": "fam", "answer": "Two kids"})
+        assert r.status_code == 200 and r.json()["already"] is True
+        assert len(w.grp.events) == n
+        # someone who holds their own key applies with it, in the chat
+        leo = guest(c, LEO, "Leo")
+        monkeypatch.setattr(community, "member_signer", lambda svc, pid: None)
+        r = call(c, leo, f"/events/{D}/apply", {"ticket": "fam"})
+        assert r.status_code == 409 and r.json()["error"] == "own_key"
 
 
 def test_an_unreadable_requires_tag_admits_nobody(site):

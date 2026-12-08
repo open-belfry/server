@@ -1416,10 +1416,11 @@ def check_request(ev: Event, caller: str, t: Ticket, req: Any, waitlist: bool) -
     return req
 
 
-def apply(svc: Services, ev: Event, caller: str, data: dict[str, Any]) -> dict[str, Any]:
-    """An application (a ticket that needs one) or a place on the waitlist (a full one).
-    Someone with no account: first a guest identity (e-mail required) and its session; then,
-    signed by that identity, the join request itself, which the belfry hands to the group."""
+def _applying(
+    svc: Services, ev: Event, caller: str, data: dict[str, Any]
+) -> dict[str, Any] | tuple[Ticket, bool, bool]:
+    """What CALLER applies for: (the ticket, whether it is the waitlist, whether they are a
+    member), or the answer when they hold a ticket already. Refuses what can't be applied for."""
     from .holder_invites import ApiError
 
     _check_open(ev)
@@ -1439,7 +1440,19 @@ def apply(svc: Services, ev: Event, caller: str, data: dict[str, Any]) -> dict[s
     full = t.quantity is not None and ppl.taken(t.d) >= t.quantity
     if not t.asks and not full:
         raise ApiError(409, "use_join", "This ticket is open: take it.")
-    waitlist = full
+    return t, full, member
+
+
+def apply(svc: Services, ev: Event, caller: str, data: dict[str, Any]) -> dict[str, Any]:
+    """An application (a ticket that needs one) or a place on the waitlist (a full one).
+    Someone with no account: first a guest identity (e-mail required) and its session; then,
+    signed by that identity, the join request itself, which the belfry hands to the group."""
+    from .holder_invites import ApiError
+
+    got = _applying(svc, ev, caller, data)
+    if isinstance(got, dict):
+        return got
+    t, waitlist, member = got
     mine = passes_of(svc, caller)
     known = any(p.get("state") == "active" for p in mine) or any(
         p.get("state") == "pending" and p.get("guest_channel") == ev.group for p in mine
@@ -1475,6 +1488,51 @@ def apply(svc: Services, ev: Event, caller: str, data: dict[str, Any]) -> dict[s
         msg = str(exc)
         if "duplicate" not in msg:
             log.warning("events %s: application not handed in: %s", ev.d, msg)
+            raise ApiError(503, "relay", "The event could not be reached. Try again.") from exc
+    _tell_hosts(svc, ev, caller, waitlist)
+    return {"applied": True, "waitlist": waitlist, "ticket": t.d}
+
+
+def site_apply(
+    svc: Services, ev: Event, acct: dict[str, Any], data: dict[str, Any]
+) -> dict[str, Any]:
+    """An application from a website session (docs/website-accounts.md): ``{"ticket",
+    "answer"?}``. The account is known by its e-mail already, so no guest identity is made;
+    the signer signs the join request (a 9021) as the account, and the belfry hands it in,
+    as for anyone else's. 409 ``own_key`` for someone who holds their own key."""
+    from . import sitesessions
+    from .holder_invites import ApiError
+
+    caller = acct["pubkey"]
+    answer = data.get("answer", "")
+    if not isinstance(answer, str) or len(answer.strip()) > 2000:
+        raise ApiError(422, "invalid", "answer: at most 2000 characters.")
+    got = _applying(svc, ev, caller, data)
+    if isinstance(got, dict):
+        return got
+    t, waitlist, member = got
+    if caller in people(svc, ev).applications:
+        return {"applied": True, "already": True, "waitlist": waitlist, "ticket": t.d}
+    sign = sitesessions.signer(svc, acct)  # 409 own_key, 503 signer
+    tags = [["h", ev.group], ["ticket", t.d], *([["waitlist"]] if waitlist else [])]
+    try:
+        req = sign(
+            {"kind": 9021, "created_at": int(time.time()), "content": answer.strip(), "tags": tags}
+        )
+        if req.get("pubkey") != caller:
+            raise RuntimeError("the signer signed for another key")
+    except ApiError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — the signer
+        log.warning("events %s: a site application was not signed: %s", ev.d, type(exc).__name__)
+        raise ApiError(503, "signer", "The signer isn't answering: try again in a moment.") from exc
+    if not member and not any(p.get("guest_channel") == ev.group for p in passes_of(svc, caller)):
+        svc.odoo.event_guest_pass(caller, ev.group, ev.guest_until(), "pending")
+    try:
+        forward(svc, req)
+    except Exception as exc:  # noqa: BLE001
+        if "duplicate" not in str(exc):
+            log.warning("events %s: application not handed in: %s", ev.d, exc)
             raise ApiError(503, "relay", "The event could not be reached. Try again.") from exc
     _tell_hosts(svc, ev, caller, waitlist)
     return {"applied": True, "waitlist": waitlist, "ticket": t.d}
@@ -2463,7 +2521,7 @@ def register(app: FastAPI) -> None:
     async def event_apply(request: Request, d: str) -> JSONResponse:
         """An application or a waitlist place: ``{"ticket", "name"?, "email"?, "request"?}``.
         Without an account: the guest identity first (``needs_request``), then the request
-        signed by it."""
+        signed by it. A website session: ``{"ticket", "answer"?}``, signed by the signer."""
         s, caller, data = await _signed(request, "POST", f"{API}/{d}/apply")
         from . import device as device_mod
 
@@ -2471,17 +2529,20 @@ def register(app: FastAPI) -> None:
         device_mod.heard(request.headers.get("user-agent"), data.get("device"))
         own(s)
         _limit(request, d)
-        if (await _acting(s, caller))[1]:
-            # an application is the person's own signed request (a 9021): a website session
-            # holds no key that signs as them, and gets no signer session here
-            raise ApiError(409, "use_chat", "Apply for this ticket in the chat.")
+        from . import sitesessions
+
+        # a website session: the signer signs its account's join request (site_apply)
+        acct = await run_in_threadpool(sitesessions.site_account, s, caller)
         # a repeat is answered: the hosts are told once (docs/retries.md)
         await retries.begin(request, caller, data)
         ev = await run_in_threadpool(load, s, d)
         if ev is None:
             raise ApiError(404, "not_found", "No such event.")
         try:
-            out = await run_in_threadpool(apply, s, ev, caller, data)
+            if acct is not None:
+                out = await run_in_threadpool(site_apply, s, ev, acct, data)
+            else:
+                out = await run_in_threadpool(apply, s, ev, caller, data)
         except ApiError:
             raise
         except Exception as exc:
