@@ -254,3 +254,10 @@ home.
   spoofed brand cannot borrow its logo. Not built anywhere. Server gap: apps never fetch
   anything from a sender's domain themselves (PRIV-23), so the favicon needs the belfry to
   fetch and serve it like faces (PRIV-21); until that exists apps build the avatar part only.
+
+- **CH-100** [apps] (Owner, 2026-12-08, to the web agent, from screenshots of two public channels.)
+  The header's line under the name of a PUBLIC channel or group starts with the globe, then its
+  short public address as a link (domain/slug, opens the public page), then the active count and
+  photos as before; a long address is cut with "…". Members-only channels are unchanged. The
+  pull handle under a header is opaque (the page's background): nothing of the feed shows
+  through it. Web: chat 1327039. iPhone and Android: not asked yet.
