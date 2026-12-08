@@ -608,7 +608,11 @@ def test_settings_for_two_channels_changed_at_once_both_stay(scene):
             t.join()
     finally:
         push.get_settings = real_get
-    assert push.get_settings(rsvc, bob)["channels"] == {"garden": "all", "kitchen": "all", "bikes": "all"}
+    assert push.get_settings(rsvc, bob)["channels"] == {
+        "garden": "all",
+        "kitchen": "all",
+        "bikes": "all",
+    }
 
 
 def test_a_wrap_marked_silent_is_never_pushed(scene):
@@ -730,3 +734,15 @@ def test_announce_tells_the_belfrys_own_8572(scene, monkeypatch):
     push.announce(rsvc, ev(PrivateKey(), 8572, [["p", cy], ["d", "ab" * 32]], "…"))
     started[0]()
     assert opened(gw, devkeys, "Cy")["type"] == "dm"
+
+
+def test_an_e_mail_card_from_an_unproven_sender_is_told_to_nobody(scene):
+    """CH-96: such a card waits under "Unverified senders"; a proven one is told as before."""
+    rsvc, keys, devkeys, relay, gw, w = scene
+    bob_partner = rsvc.odoo.push_devices([pk(keys["Bob"])])[0]["partner_id"]
+    push.set_settings(rsvc, bob_partner, {"channels": {"garden": "all"}})
+    card = [["h", "garden"], ["mail-from", "someone@example.org"]]
+    unproven = ev(keys["Ada"], 9, [*card, ["belfry-auth", "none"]], "**Win a prize**")
+    assert w.handle(unproven, "groups") == []
+    proven = ev(keys["Ada"], 9, [*card, ["belfry-auth", "pass"]], "**Hello**")
+    assert w.handle(proven, "groups") == [(pk(keys["Bob"]), "message")]

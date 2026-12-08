@@ -195,14 +195,24 @@ home.
   `belfry/inbox`, `l assigned`, `e` = the thread's root, `p` = who has it; latest wins).
   "Reuse the same assignment mechanism for new inbound emails in a group or channel" (owner,
   2026-11-30) → docs/mail.md
-- **CH-96** [all] (Owner, 2026-12-07, relayed; not built) An e-mail to a channel from a sender who
-  is not verified never shows directly in the channel: "when sender is unverified it doesn't show
-  directly but only within another menu 'Unverified senders'". For all belfries. Verified = the
-  proof used for forwarding (SRV-54: DKIM or SPF aligned with the From domain) or a member's own
-  proven address. To confirm by the owner: unverified threads are out of the timeline, out of
-  "E-mails N open", raise no notification or unread mark; the row "Unverified senders" (with a
-  count) sits in the channel's menu; who sees it and what can be done there (move to the channel,
-  delete).
+- **CH-96** [all] (Owner, 2026-12-07 relayed, 2026-12-08 to the iPhone agent and confirmed to the
+  lead) An e-mail to a channel from a sender who is not verified never shows directly in the
+  channel: "for unverified senders, don't show them in the channel but only within an unverified
+  channel menu". For all belfries, on every app.
+  - **Unverified** = an e-mail thread in which no e-mail carries `belfry-auth` = `pass` (DKIM or
+    SPF aligned with the From domain, SRV-54) and that the channel never answered by e-mail. A
+    member's own mail is never an inbox card, so never unverified.
+  - Such a thread is out of the feed, out of "E-mails N open", out of the E-mails list and out
+    of the channel's unread count. It sits only under the row "Unverified senders" (with a count)
+    in the channel's menu; guests don't see the row.
+  - Opened there: the e-mail, why it is here, and Delete for the channel's stewards and belfry
+    admins (`POST /message-delete` with the thread). No reply, no conversation.
+  - The belfry tells nobody about such a card (no notification; the weekly and monthly summaries
+    never carried e-mail cards). Built on the server 2026-12-08: `push.message`, and a private
+    group's card goes out `silent`.
+  - Putting a real e-mail back among the channel's e-mails (a mark on the thread by a steward or
+    a belfry admin, for that thread only: the sender is NOT trusted from then on) is not decided:
+    the owner has not confirmed the action or its name. No wire for it exists; no app builds it.
 - **CH-97** [apps] (Owner, 2026-12-07) Inbound e-mail has ONE design, on its own canvas, with
   reused components: one e-mail preview (how a mail looks when it lands in a channel or group)
   and one e-mail thread view, the same everywhere. The thread makes clear what is the internal

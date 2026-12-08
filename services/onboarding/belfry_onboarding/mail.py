@@ -945,7 +945,13 @@ def _sealed_files(
 
 
 def post_card(
-    svc: Services, channel: str, text: str, tags: list[list[str]], client: str, private: bool
+    svc: Services,
+    channel: str,
+    text: str,
+    tags: list[list[str]],
+    client: str,
+    private: bool,
+    silent: bool = False,
 ) -> None:
     """A card by the groups key in CHANNEL: as before, or (a private group, format 3) the
     groups key as a sender (§24): an 8572 under a key it makes for the group's devices."""
@@ -963,7 +969,7 @@ def post_card(
         "content": content,
     }
     try:
-        enc.send_group(svc, gsecret, rumor, channel)
+        enc.send_group(svc, gsecret, rumor, channel, silent=silent)
     except enc.Held as exc:
         log.warning("mail: a card for %s held (%s)", channel, exc)
         raise MailError(451, "4.3.0 Delivery failed here; try again later.") from exc
@@ -1168,7 +1174,16 @@ def to_inbox(
         *_mail_tags(msg),
         ["belfry-auth", "pass" if auth.get("aligned") else "none"],
     ]
-    post_card(svc, channel, text or "(empty)", imeta + extra, "belfry-mail", private)
+    # unproven sender (CH-96): the card waits under "Unverified senders"; nobody is told
+    post_card(
+        svc,
+        channel,
+        text or "(empty)",
+        imeta + extra,
+        "belfry-mail",
+        private,
+        silent=not auth.get("aligned"),
+    )
 
 
 # ── in: one message, every recipient ────────────────────────────────────────────────────────

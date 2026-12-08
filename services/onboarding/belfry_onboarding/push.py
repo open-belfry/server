@@ -610,6 +610,10 @@ class Watcher:
         h = _tag(e, "h")
         if not h:
             return []
+        # an e-mail card from a sender nobody proved (CH-96): it waits under "Unverified
+        # senders" in the channel's menu, and nobody is told
+        if e["kind"] == 9 and _tag(e, "mail-from") and _tag(e, "belfry-auth") not in ("", "pass"):
+            return []
         rcpt = self._recipients(h, e["pubkey"])
         if not rcpt:
             return []
