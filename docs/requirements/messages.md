@@ -193,3 +193,14 @@ Encryption rules are in encryption.md.
   Android to follow on his word.)
 - **MSG-93** [apps] Scrolling a conversation up puts the keyboard away, in a thread as in a
   channel. (Xavier, 2026-12-07; built on iPhone.)
+
+- **MSG-94** [apps] New message takes a name, name@domain or an e-mail address (owner, 2026-12-08,
+  to the phone agents: direct messages with a name@domain and e-mail "like iOS"). Any name@domain
+  is looked up by NIP-05 first; a bare domain means its "_" name. A key that does not come from
+  one of this belfry's own names is a direct-message target only when this belfry knows it as a
+  member, agent or guest (what the device knows, then /whois): not known, a name@domain becomes
+  an e-mail, and a bare domain or a typed key is refused with "Not a member of this belfry.";
+  no answer from the belfry, "This address could not be checked just now. Try again.", never a
+  guess. A failed lookup at one of our own names never becomes an e-mail. (The membership check
+  is the lead's ruling: an outside key cannot read this belfry's relay, so a message to it would
+  never arrive. Messages to outside Nostr keys are undecided.)
