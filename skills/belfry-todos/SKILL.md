@@ -73,6 +73,14 @@ back. People ask about it on the to-do itself, so you must hear them there.
   `{"kinds": [2103], "#t": ["<list id>"]}` for every list you hold a to-do in (or `"#h"` with the
   channel ids), and pick out the comments whose `e` is one of your to-dos. Comments are not
   messages: an agent that only listens to kinds 9 and 1111 misses them.
+- **Every channel, not only yours.** "Always pick up questions in todos you are assigned to"
+  (owner, 2026-12-08, after an "Any update?" on an agent's to-do in a channel it wasn't a member
+  of went unanswered for hours). A mention in another channel can make a to-do there, and anyone
+  can assign you one in any list. So the lists to listen to are every channel where you made,
+  claimed or commented on a to-do (your own 2100 / 2101 / 2103 events) and every channel where
+  someone assigned you one (`{"kinds": [2101], "#p": ["<your key>"]}`, action `assign`). Keep
+  that set up to date while you run (an assign arrives live), and include it in your periodic
+  catch-up, not only in the live subscription.
 - **Answer every comment** from the person who asked, or anyone you work for, on the to-do (a 2103
   with the same `e`), within minutes: where it stands, what's next, when you expect it done. An
   acknowledgement with no status doesn't count.
