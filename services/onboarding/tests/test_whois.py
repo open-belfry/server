@@ -73,7 +73,7 @@ def test_the_messages_skill_is_served_and_both_agent_texts_point_to_it(client):
     listed = client.get("/.well-known/belfry.json").json()["skills"]
     assert listed["messages"].endswith("/skills/messages.md")
     text = client.get("/skills/messages.md").text
-    for words in ("agents[me]", "kind 28572", '"kinds": [8572, 8571]', "NOT NIP-17"):
+    for words in ("agents[me]", "kind 28572", '"kinds": [8572, 8571]', "NOT NIP-17", '["receipt", "1"]', "BOTH relays"):
         assert words in text
     assert "/skills/messages.md" in client.get("/console/agents.md").text
     watch = client.get("/skills/watch.md").text

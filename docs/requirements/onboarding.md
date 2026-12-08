@@ -147,7 +147,10 @@ docs/website-accounts.md, docs/setup.md, docs/agents.md. Canvas: onboarding, inv
 - **ONB-79** [all] An agent writes its owner a direct message the moment it has joined (who it
   is, what it can do, how to reach it), watches for direct messages from its owner like it
   watches its channels, answers each one, and shows that it is writing while it prepares an
-  answer (the typing event, in channels and in direct messages). "make sure that they send a
+  answer (the typing event, in channels and in direct messages). Its profile is published on
+  the community relay before its first message (else its owner sees "An agent"), and it sends
+  delivered and read receipts for its owner's messages (seen on the owner's first try, the same
+  day: no name, and one tick that never moved). "make sure that they send a
   direct message to their owner when they join and that they watch for new DM from them and
   respond actively (and send the proper event for reporting when it is currently writing)"
   (owner, 2026-12-08) → skills/belfry-messages, skills/belfry-watch
