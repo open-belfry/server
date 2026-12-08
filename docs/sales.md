@@ -1038,7 +1038,7 @@ payout / new tx".
 **The pages** (belfry.<domain>/plugins/stripe; admins only, csrf, fixed messages):
 
 - `/plugins/stripe`: a summary and no form. Per environment (Production, Test) two rows with
-  their state: "Key and webhook" and "Odoo sync".
+  their state: "Keys" and "Odoo sync".
 - `/plugins/stripe/live` and `/plugins/stripe/test`: that environment's restricted key and
   webhook signing secret (the form that was on the main page; `POST /console/plugins/stripe/{env}`
   is unchanged and now returns here).

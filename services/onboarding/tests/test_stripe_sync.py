@@ -648,7 +648,7 @@ def test_the_pages(world_):
         post(c, sync + "/run", checked="1")
         assert len(fake.lines()) == 2
         t = c.get(sync, headers=H).text
-        assert "2 lines added (1 payment, 1 fee) · 1 contact made" in t
+        assert "2 lines added (1 payment, 1 fee) · 1 contact created" in t
         assert 'name="checked"' not in t and "would be added" not in t
         # the page never shows who paid
         assert "Lina" not in t and "lina" not in t

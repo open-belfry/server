@@ -313,7 +313,7 @@ def stripe_html(svc: Services, who: dict[str, Any], msg: str, err: str) -> str:
         keys, sync = _stripe_env_state(svc, env), sync_state(svc, env)
         parts += (
             f'{_env_head(env)}<div class="prows">'
-            + _row(f"{PATH}/stripe/{env}", "Key and webhook", "", keys, _action(keys))
+            + _row(f"{PATH}/stripe/{env}", "Keys", "", keys, _action(keys))
             + _row(f"{PATH}/stripe/{env}/odoo", "Odoo sync", "", sync, _action(sync))
             + "</div>"
         )
@@ -476,9 +476,9 @@ total {_money(int(seen["total"]))}.</p><ul class="missing">{_skips(seen.get("ski
         out += '<p class="hint">Preview first: it reads Stripe and Odoo, and nothing is added.</p>'
     first = ready and not last
     check = (
-        '<label class="check"><input type="checkbox" name="checked" value="1" required> I checked in Odoo that a payment '
-        "registered in this journal waits in an outstanding account, and is not booked on the bank account at once "
-        "(or the money would be counted twice).</label>"
+        '<label class="check"><input type="checkbox" name="checked" value="1" required> I checked in Odoo: a payment '
+        "in this journal waits in an outstanding account, not on the bank account at once.</label>"
+        '<p class="hint">Otherwise the money is counted twice. Asked once, before the first sync.</p>'
         if first
         else ""
     )
@@ -490,7 +490,9 @@ total {_money(int(seen["total"]))}.</p><ul class="missing">{_skips(seen.get("ski
         out += f"""<div class="actions">{button("preview", "Preview", "btn")}{button("run", "Sync now", "btn ghost", True)}</div>"""
     if last:
         made = (
-            f" · {_n(last['contacts'], 'contact', 'contacts')} made" if last.get("contacts") else ""
+            f" · {_n(last['contacts'], 'contact', 'contacts')} created"
+            if last.get("contacts")
+            else ""
         )
         out += f"""<p><strong>Last sync:</strong> {E(last["at"][:16].replace("T", " "))} UTC · {_n(last["added"], "line", "lines")} added{_kinds(last.get("kinds") or {})}{made}.</p>
 <ul class="missing">{_skips(last.get("skipped") or {})}</ul>"""
