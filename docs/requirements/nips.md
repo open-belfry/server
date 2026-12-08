@@ -56,6 +56,7 @@ contract is. Rule for everyone:
 ## NIP-32 labels (kind 1985), `L` spaces
 
 - **N-40** `belfry/pin` (pinned / unpinned), `belfry/inbox` (open / answered / closed, take),
+  `belfry/mail-sender` (accepted / unverified: Not spam on an e-mail thread, CH-96),
   `belfry/proposal-status`, `belfry/event-status`, `belfry/guest` (saved, member),
   `belfry/vouch`, `belfry/ticket` (checked-in), `belfry/group-role` (steward),
   `belfry/action` (a press), `belfry/action-result` (ok / error). Labels the belfry trusts are

@@ -204,15 +204,20 @@ home.
     member's own mail is never an inbox card, so never unverified.
   - Such a thread is out of the feed, out of "E-mails N open", out of the E-mails list and out
     of the channel's unread count. It sits only under the row "Unverified senders" (with a count)
-    in the channel's menu; guests don't see the row.
-  - Opened there: the e-mail, why it is here, and Delete for the channel's stewards and belfry
-    admins (`POST /message-delete` with the thread). No reply, no conversation.
-  - The belfry tells nobody about such a card (no notification; the weekly and monthly summaries
-    never carried e-mail cards). Built on the server 2026-12-08: `push.message`, and a private
-    group's card goes out `silent`.
-  - Putting a real e-mail back among the channel's e-mails (a mark on the thread by a steward or
-    a belfry admin, for that thread only: the sender is NOT trusted from then on) is not decided:
-    the owner has not confirmed the action or its name. No wire for it exists; no app builds it.
+    in the channel's menu. (Owner, 2026-12-08) "Only stewards see the row": the channel's
+    stewards and the belfry's admins; nobody else sees the row, the list or such an e-mail.
+  - Opened there: the e-mail, why it is here, and two actions: **Not spam** and **Delete**
+    (`POST /message-delete` with the thread). No reply, no conversation.
+  - (Owner, 2026-12-08) In the list, "swiping right should mark it as not spam. And swiping left
+    to delete it as usual" (CH-98: no wrap, Delete without a question).
+  - **Not spam** puts the thread among the channel's e-mails like any other (feed, E-mails list,
+    unread from then on, replies). It is for that thread only: the sender is not trusted, their
+    next new e-mail is checked again. On the wire (docs/mail.md "Unverified senders"): a kind
+    1985 label `belfry/mail-sender` = `accepted` on the thread's first e-mail, counted only from
+    a steward of the channel, a belfry admin or the groups key. Instant, through the outbox.
+  - The belfry tells nobody about an unverified card (no notification; the weekly and monthly
+    summaries never carried e-mail cards). Built on the server 2026-12-08: `push.message`, and a
+    private group's card goes out `silent`. Marking Not spam notifies nobody either.
 - **CH-97** [apps] (Owner, 2026-12-07) Inbound e-mail has ONE design, on its own canvas, with
   reused components: one e-mail preview (how a mail looks when it lands in a channel or group)
   and one e-mail thread view, the same everywhere. The thread makes clear what is the internal

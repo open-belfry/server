@@ -592,7 +592,7 @@ own relay build now, §18.1).
 - An encrypted file opens in the app only as image, video, audio or PDF; anything else downloads.
 - Known limit: a group's outer event is dated by the signer and zooid has no time rule; the
   belfry decides group membership anyway (§17.10).
-- Opened inside an 8572, the label spaces `belfry/pin`, `belfry/inbox`, `belfry/event-status`
+- Opened inside an 8572, the label spaces `belfry/pin`, `belfry/inbox`, `belfry/mail-sender`, `belfry/event-status`
   and `belfry/proposal-status` count (with the same admin / author checks as in clear: the author
   is the seal's signer); every other `belfry/*` label space inside an 8572 is dropped (roles,
   guest, vouch come in clear from the relay, §16.9). The belfry cannot read encrypted inbox
