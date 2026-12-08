@@ -92,6 +92,7 @@ ODOO_KEYS = (
     "stripe_sync",
     "stripe_sync_since",
     "stripe_no_partners",
+    "stripe_odoo",
 )
 HOLD_DAYS = 7
 REMIND_DAYS = 2  # one reminder this long before the hold ends
@@ -214,6 +215,8 @@ class Store:
                 id TEXT PRIMARY KEY, at INTEGER NOT NULL, result TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS stripe_sync (
                 env TEXT PRIMARY KEY, data TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS stripe_sync_runs (
+                env TEXT PRIMARY KEY, at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS confirms (
                 token TEXT PRIMARY KEY, order_id TEXT NOT NULL, partner_id INTEGER NOT NULL,
                 address TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL);
@@ -504,6 +507,29 @@ class Store:
             got = {}
         return got if isinstance(got, dict) else {}
 
+    def sync_lock(self, env: str, stale: int) -> bool:
+        """Take ENV's run: True when no other run holds it (or one that began more than STALE
+        seconds ago and is taken for dead). One statement, so two cannot both take it."""
+        now = int(time.time())
+        with self._lock:
+            cur = self._db.execute(
+                "INSERT INTO stripe_sync_runs (env, at) VALUES (?, ?) "
+                "ON CONFLICT (env) DO UPDATE SET at = excluded.at WHERE stripe_sync_runs.at < ?",
+                (env, now, now - stale),
+            )
+        return cur.rowcount == 1
+
+    def sync_unlock(self, env: str) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM stripe_sync_runs WHERE env = ?", (env,))
+
+    def sync_running(self, env: str, stale: int) -> bool:
+        with self._lock:
+            row = self._db.execute(
+                "SELECT at FROM stripe_sync_runs WHERE env = ?", (env,)
+            ).fetchone()
+        return bool(row) and int(row[0]) >= int(time.time()) - stale
+
     def set_sync(self, env: str, data: dict[str, Any]) -> None:
         with self._lock:
             self._db.execute(
@@ -702,6 +728,8 @@ def settings(svc: Services, env: str = "live") -> dict[str, Any]:
         "stripe_sync": bool(st.get("stripe_sync")),
         "stripe_sync_since": st.get("stripe_sync_since") or "",
         "stripe_no_partners": bool(st.get("stripe_no_partners")),
+        # which Odoo database the journal was picked in (stripesync.odoo_identity)
+        "stripe_odoo": st.get("stripe_odoo") or None,
     }
     if _env(env) == "test":
         t = _param(svc, TEST_SETTINGS_PARAM)

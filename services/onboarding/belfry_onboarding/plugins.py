@@ -364,8 +364,10 @@ also send this webhook the events <code>payout.paid</code> and <code>charge.refu
     return build
 
 
-def _money(cents: int) -> str:
-    return f"{cents / 100:,.2f}"
+def _money(minor: int, currency: str = "") -> str:
+    """An amount in the currency's smallest unit, with the currency's own decimals."""
+    exp = stripesync.exponent(currency)
+    return f"{stripesync.major(minor, exp):,.{exp}f}" + (f" {currency}" if currency else "")
 
 
 def _skips(skipped: dict[str, Any]) -> str:
@@ -434,7 +436,7 @@ def _sync_section(svc: Services, csrf: str, env: str) -> str:
 <div class="actions">{button("cancel", "Cancel")}{button("confirm", f"Use {pending['label']}", "btn")}</div></div></section>"""
     opts = "".join(f'<option value="{E(j["label"])}">' for j in names)
     current = st["stripe_journal_name"] if st["stripe_journal"] else ""
-    since = st["stripe_sync_since"] or stripesync._cutoff(svc, env)
+    since = st["stripe_sync_since"] or stripesync.default_since(svc)
     picked = bool(st["stripe_journal"])
     out = f"""<section class="env {env}" id="{env}">{head}
 <form method="post" action="{act}/journal" class="f">{hidden}
@@ -471,7 +473,7 @@ If a journal has that name already, it is picked.</p>
             else ""
         )
         out += f"""<div class="preview"><p><strong>Preview · nothing was added.</strong> {_n(seen["count"], "line", "lines")} would be added{span}{_kinds(seen.get("kinds") or {})},
-total {_money(int(seen["total"]))}.</p><ul class="missing">{_skips(seen.get("skipped") or {})}{other}</ul></div>"""
+total {_money(int(seen["total"]), str(seen.get("currency") or ""))}.</p><ul class="missing">{_skips(seen.get("skipped") or {})}{other}</ul></div>"""
     elif not ready and not failed:
         out += '<p class="hint">Preview first: it reads Stripe and Odoo, and nothing is added.</p>'
     first = ready and not last
@@ -831,6 +833,9 @@ def register(app: FastAPI) -> None:
                 await run_in_threadpool(stripesync.failed, s, env, stop.cause, False)
             key = stop.cause if stop.cause == "expired" else f"sync_{stop.cause}"
             return back(request, to, err=key)
+        except Exception as exc:  # noqa: BLE001 — never a message: it may quote a record
+            log.warning("plugins: the Stripe sync failed (%s): %s", env, type(exc).__name__)
+            return back(request, to, err="sync_odoo_down")
 
     @app.post("/console/plugins/odoo/{env}")
     async def odoo_save(request: Request, env: str):
@@ -854,6 +859,7 @@ def register(app: FastAPI) -> None:
             log.info("plugins: an admin's Odoo check failed (%s)", env)
             return back(request, to, err="odoo_bad")
         was = sales.settings(s, env)
+        before = stripesync.odoo_identity(s, env)
         vals: dict[str, Any] = {"odoo_url": url, "odoo_db": db}
         if ((was["odoo_url"] or "").rstrip("/"), was["odoo_db"]) != (url, db):
             # another database has other ids: the product Belfry made in the old one is not here
@@ -861,6 +867,8 @@ def register(app: FastAPI) -> None:
             if was["ticket_product"] and was["ticket_product"] == was["ticket_product_auto"]:
                 vals["ticket_product"] = None
         await run_in_threadpool(sales.save_settings, s, vals, env)
+        # another database: the Stripe sync's journal belongs to the old one (docs/sales.md §15)
+        await run_in_threadpool(stripesync.odoo_connection_saved, s, env, before)
         if typed:
             await run_in_threadpool(sales.set_secret, s, "odoo_api_key", key, env)
         log.info("plugins: %s set the Odoo connection (%s)", me["name"] or "an admin", env)

@@ -32,9 +32,11 @@ statement are valid in Odoo.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import logging
 import time
+from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -52,6 +54,14 @@ CHUNK = 100
 MAX_PAGES = 500  # 50,000 transactions: more than that is not a belfry's account
 LOOKBACK_DAYS = 35  # the tick reads this far before the newest line it made (late refunds)
 BACKOFF = 6 * 3600  # after a refusal the tick waits this long; an admin's press never waits
+RUN_MAX = 1800  # a run that has not ended after this long is taken for dead
+SETTLE = 600  # after Odoo went silent while lines were being made, nothing is made this long
+MAIL_EVERY = 86400  # the admins hear of one cause at most this often
+# a cause that passes by itself is tried again at the next tick; any other waits BACKOFF
+TRANSIENT = ("stripe_down", "odoo_down", "running", "settling")
+# Stripe's amounts are in the currency's smallest unit: none for these, a thousandth for those
+ZERO_DECIMAL = frozenset("BIF CLP DJF GNF JPY KMF KRW MGA PYG RWF UGX VND VUV XAF XOF XPF".split())
+THREE_DECIMAL = frozenset("BHD JOD KWD OMR TND".split())
 EVERY = 3600  # the tick syncs an environment this often, and sooner after a webhook (nudge)
 KINDS = ("payments", "refunds", "fees", "payouts", "others")  # the last run, by kind
 GROSS = ("charge", "payment", "refund", "payment_refund")
@@ -68,6 +78,13 @@ CAUSES = {
     "odoo_down": "Odoo did not answer. What was not added stays due.",
     "odoo_refused": "Odoo refused. Check that the API key's user may write bank statement lines.",
     "no_journal": "No journal is picked.",
+    "odoo_changed": "The Odoo connection or the journal changed since it was picked, so the sync "
+    "was turned off. Pick the journal again.",
+    "running": "A sync is running. Wait for it to end.",
+    "settling": "Odoo did not confirm the last lines. The sync waits ten minutes before it "
+    "reads Odoo again, so nothing is added twice.",
+    "too_many": "This Stripe account has more transactions since that day than one sync takes. "
+    "Pick a later day to sync from.",
     "journal_gone": "The journal that was picked is no longer in Odoo. Pick one again.",
     "wrong_account": "The Stripe key belongs to another Stripe account than the one this journal "
     "was synced from. Nothing was changed.",
@@ -149,6 +166,8 @@ def transactions(svc: Services, env: str, since: int) -> list[dict[str, Any]]:
         if not got.get("has_more") or not rows:
             break
         after = str(rows[-1]["id"])
+    else:
+        raise Stop("too_many")  # never a silent cut: Stripe lists the newest first
     out.sort(key=lambda r: (int(r.get("created") or 0), str(r["id"]).lower()))
     return out
 
@@ -219,10 +238,21 @@ def label(bt: dict[str, Any], tz: dt.tzinfo) -> str:
     return " ".join(x for x in (f"Stripe {kind}", src or str(bt["id"])) if x)
 
 
+def exponent(currency: str) -> int:
+    """How many decimals the smallest unit of CURRENCY (upper case) stands for."""
+    return 0 if currency in ZERO_DECIMAL else (3 if currency in THREE_DECIMAL else 2)
+
+
+def major(minor: int, exp: int) -> float:
+    """An amount in the smallest unit as Odoo's number, exactly (never minor / 100)."""
+    return float(Decimal(int(minor)).scaleb(-exp))
+
+
 def lines_for(bt: dict[str, Any], acct: str, journal: int, tz: dt.tzinfo) -> list[dict[str, Any]]:
     """The statement lines of one balance transaction: one, or two when Stripe took a fee from
     a charge or gave one back on a refund."""
-    uid = f"stripe:{acct}:{bt['id']}".lower()
+    uid = f"stripe:{acct}:{bt['id']}"  # as Stripe writes them: its ids are case-sensitive
+    exp = exponent(str(bt.get("currency") or "").upper())
     day = dt.datetime.fromtimestamp(int(bt.get("created") or 0), tz).date().isoformat()
     kind = str(bt.get("type") or "")
     gross = kind in GROSS
@@ -251,10 +281,11 @@ def lines_for(bt: dict[str, Any], acct: str, journal: int, tz: dt.tzinfo) -> lis
             # "_…": for this module only, never sent to Odoo
             "_kind": kind_of(bt),
             "_who": {"name": name, "email": email, "order": oid},
+            "_minor": cents,
             "journal_id": journal,
             "date": day,
             "payment_ref": label(bt, tz),
-            "amount": cents / 100,
+            "amount": major(cents, exp),
             "unique_import_id": uid,
             "narration": json.dumps(note, sort_keys=True),
         }
@@ -263,10 +294,11 @@ def lines_for(bt: dict[str, Any], acct: str, journal: int, tz: dt.tzinfo) -> lis
         out.append(
             {
                 "_kind": "fees",
+                "_minor": -fee,
                 "journal_id": journal,
                 "date": day,
                 "payment_ref": "Stripe fee",
-                "amount": -fee / 100,
+                "amount": major(-fee, exp),
                 "unique_import_id": uid + ":fee",
                 "narration": json.dumps(
                     {"provider": "stripe", "kind": "fee", "of": str(bt["id"]), "fee": fee},
@@ -333,6 +365,16 @@ def _company_facts(remote: Any, company: int) -> tuple[str, str]:
     return code.upper(), lock[:10]
 
 
+def odoo_identity(svc: Services, env: str) -> str:
+    """Which Odoo database ENV is connected to, as a short hash: a journal's id means nothing
+    in another database."""
+    from . import sales
+
+    st = sales.settings(svc, env)
+    where = f"{(st['odoo_url'] or '').rstrip('/').lower()}|{st['odoo_db'] or ''}"
+    return hashlib.sha256(where.encode()).hexdigest()[:16]
+
+
 def journal_label(j: dict[str, Any]) -> str:
     code = str(j.get("code") or "").strip()
     return f"{j['name']} ({code})" if code else str(j["name"])
@@ -348,7 +390,7 @@ def journals(svc: Services, env: str) -> list[dict[str, Any]]:
         remote.search_read,
         "account.journal",
         [["type", "=", "bank"], *([["company_id", "=", int(company)]] if company else [])],
-        ["id", "name", "code", "company_id"],
+        ["id", "name", "code", "company_id", "type"],
     )
     return [{**r, "label": journal_label(r)} for r in rows]
 
@@ -356,6 +398,7 @@ def journals(svc: Services, env: str) -> list[dict[str, Any]]:
 def pick_journal(svc: Services, env: str, text: str, confirmed: bool = False) -> dict[str, Any]:
     """The journal an admin typed (its label or its name, exactly). Stop("journal_gone") when
     no journal has that name; Stop("confirm") when it has to be confirmed first (``_propose``)."""
+    _not_running(svc, env)
     want = " ".join(text.split()).lower()
     found = [
         j
@@ -391,7 +434,16 @@ def _propose(svc: Services, env: str, j: dict[str, Any], confirmed: bool) -> dic
         was = journal_label(got[0]) if got else "another journal"
     store = sales.store(svc)
     store.set_sync(
-        env, {**store.sync(env), "pending": {"id": int(j["id"]), "label": j["label"], "was": was}}
+        env,
+        {
+            **store.sync(env),
+            "pending": {
+                "id": int(j["id"]),
+                "label": j["label"],
+                "was": was,
+                "odoo": odoo_identity(svc, env),
+            },
+        },
     )
     raise Stop("confirm")
 
@@ -400,9 +452,18 @@ def confirm_journal(svc: Services, env: str) -> dict[str, Any]:
     """An admin confirmed the pick kept aside: it is picked now, if Odoo still has it."""
     from . import sales
 
+    _not_running(svc, env)
     pending = sales.store(svc).sync(env).get("pending") or {}
-    found = [j for j in journals(svc, env) if j["id"] == pending.get("id")]
+    # the journal that was shown, in the Odoo it was shown from: its id AND its name
+    found = [
+        j
+        for j in journals(svc, env)
+        if j["id"] == pending.get("id")
+        and j["label"] == pending.get("label")
+        and pending.get("odoo") == odoo_identity(svc, env)
+    ]
     if not found:
+        cancel_journal(svc, env)
         raise Stop("journal_gone")
     _save_pick(svc, env, found[0])
     return found[0]
@@ -420,6 +481,12 @@ def cancel_journal(svc: Services, env: str) -> None:
 def clear_journal(svc: Services, env: str) -> None:
     """No journal: the sync is off. ``card_journal`` stays as it is, so card payments are
     never silently back to "not booked"."""
+
+    _not_running(svc, env)
+    _forget(svc, env)
+
+
+def _forget(svc: Services, env: str) -> None:
     from . import sales
 
     sales.save_settings(
@@ -428,11 +495,29 @@ def clear_journal(svc: Services, env: str) -> None:
             "stripe_journal": None,
             "stripe_journal_name": "",
             "stripe_account": None,
+            "stripe_odoo": None,
             "stripe_sync": False,
         },
         env,
     )
     sales.store(svc).set_sync(env, {})
+
+
+def odoo_connection_saved(svc: Services, env: str, before: str) -> None:
+    """ENV's Odoo connection was saved (plugins.py). When it is another database than BEFORE
+    (``odoo_identity``), the sync's pick is forgotten: its journal id belongs to the old one."""
+    from . import sales
+
+    if sales.settings(svc, env)["stripe_journal"] and before != odoo_identity(svc, env):
+        _forget(svc, env)
+        log.info("stripe sync (%s): the Odoo connection changed; the journal pick is cleared", env)
+
+
+def _not_running(svc: Services, env: str) -> None:
+    from . import sales
+
+    if sales.store(svc).sync_running(env, RUN_MAX):
+        raise Stop("running")
 
 
 def _save_pick(svc: Services, env: str, j: dict[str, Any]) -> None:
@@ -444,10 +529,14 @@ def _save_pick(svc: Services, env: str, j: dict[str, Any]) -> None:
     values: dict[str, Any] = {
         "stripe_journal": int(j["id"]),
         "stripe_journal_name": j["label"],
+        "stripe_odoo": odoo_identity(svc, env),
         "card_journal": int(j["id"]),
     }
+    if not st["stripe_sync_since"]:
+        # the day to sync from is fixed when the journal is picked, never worked out again
+        values["stripe_sync_since"] = default_since(svc)
     store = sales.store(svc)
-    if st["stripe_journal"] != int(j["id"]):
+    if st["stripe_journal"] != int(j["id"]) or st["stripe_odoo"] != values["stripe_odoo"]:
         # another journal: its lines may come from another account, and nothing was previewed
         values.update(stripe_account=None, stripe_sync=False)
         store.set_sync(env, {})
@@ -465,6 +554,7 @@ def create_journal(svc: Services, env: str, name: str, confirmed: bool = False) 
     name = " ".join(name.split())
     if not name or len(name) > NAME_MAX:
         raise Stop("name")
+    _not_running(svc, env)
     remote = _remote(svc, env)
     have = [j for j in journals(svc, env) if str(j["name"]).lower() == name.lower()]
     if not have:
@@ -500,14 +590,21 @@ def _existing(remote: Any, ids: list[str]) -> dict[str, int]:
 
 
 # ── the plan, the preview, the run ──────────────────────────────────────────────────────────
+def default_since(svc: Services) -> str:
+    """The day the page proposes to sync from: the first of this month."""
+    return dt.datetime.now(_tz(svc)).date().replace(day=1).isoformat()
+
+
 def _cutoff(svc: Services, env: str) -> str:
+    """The saved day to sync from. It is saved with the journal and never recomputed: a new
+    month must not move it. Stop("no_journal") when there is none."""
     from . import sales
 
     since = str(sales.settings(svc, env)["stripe_sync_since"] or "")
     try:
         return dt.date.fromisoformat(since).isoformat()
     except ValueError:
-        return dt.datetime.now(_tz(svc)).date().replace(day=1).isoformat()
+        raise Stop("no_journal") from None
 
 
 def plan(svc: Services, env: str, recent: bool = False) -> dict[str, Any]:
@@ -527,11 +624,19 @@ def plan(svc: Services, env: str, recent: bool = False) -> dict[str, Any]:
         remote.search_read,
         "account.journal",
         [["id", "=", int(journal)]],
-        ["id", "name", "code", "company_id"],
+        ["id", "name", "code", "company_id", "type"],
         limit=1,
     )
-    if not found:
-        raise Stop("journal_gone")
+    if (
+        st["stripe_odoo"] != odoo_identity(svc, env)
+        or not found
+        or found[0].get("type") != "bank"
+        or journal_label(found[0]) != st["stripe_journal_name"]
+    ):
+        # another database, or another journal under that id: never write there. The pick is
+        # forgotten (the switch off, nothing previewed, no first run done) and asked again.
+        _forget(svc, env)
+        raise Stop("odoo_changed")
     currency, lock = _company_facts(remote, _company(svc, remote, env, found[0]))
     if currency != acct["currency"]:
         raise Stop("currency")
@@ -568,7 +673,8 @@ def plan(svc: Services, env: str, recent: bool = False) -> dict[str, Any]:
         "cutoff": cutoff,
         "lines": todo,
         "count": len(todo),
-        "total": round(sum(int(round(w["amount"] * 100)) for w in todo)),
+        "total": sum(int(w["_minor"]) for w in todo),
+        "currency": currency,
         "from": todo[0]["date"] if todo else "",
         "to": todo[-1]["date"] if todo else "",
         "transactions": len(bts),
@@ -595,7 +701,10 @@ def preview(svc: Services, env: str) -> dict[str, Any]:
     p = plan(svc, env)
     kept = {
         **_seen(p),
-        **{k: p[k] for k in ("count", "total", "from", "to", "others", "kinds", "skipped")},
+        **{
+            k: p[k]
+            for k in ("count", "total", "currency", "from", "to", "others", "kinds", "skipped")
+        },
         "at": sales.iso(sales.now()),
     }
     store = sales.store(svc)
@@ -609,11 +718,16 @@ def previewed(svc: Services, env: str) -> bool:
 
     st = sales.settings(svc, env)
     seen = sales.store(svc).sync(env).get("preview") or {}
+    try:
+        cutoff = _cutoff(svc, env)
+    except Stop:
+        return False
     return bool(
         seen
         and st["stripe_journal"]
+        and st["stripe_odoo"] == odoo_identity(svc, env)
         and seen.get("journal") == st["stripe_journal"]
-        and seen.get("cutoff") == _cutoff(svc, env)
+        and seen.get("cutoff") == cutoff
         and seen.get("account") == (st["stripe_account"] or seen.get("account"))
     )
 
@@ -622,14 +736,33 @@ def _sent(row: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in row.items() if not k.startswith("_")}
 
 
-def _create(remote: Any, rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
-    """Make these lines: a chunk at once, one by one when the chunk fails. → (the rows made,
-    how many Odoo refused). Odoo not answering stops the run (Stop("odoo_down")): what is left
-    stays due."""
+def _missing(remote: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Those of ROWS Odoo does not have, asked now: right before they are made, whatever a
+    plan read earlier. Nothing here relies on Odoo refusing a second line with the same id."""
+    have = _existing(remote, [r["unique_import_id"] for r in rows])
+    return [r for r in rows if r["unique_import_id"] not in have]
+
+
+def _create(
+    svc: Services, env: str, remote: Any, rows: list[dict[str, Any]], contacts: bool
+) -> tuple[list[dict[str, Any]], int, int]:
+    """Make these lines → (the rows made, how many Odoo refused, how many contacts were made).
+
+    A hundred at once, one by one when Odoo refuses the hundred. Each lot is looked up in Odoo
+    again right before it is made. Contacts are made lot by lot, for the lines about to be
+    made; and until Odoo has taken a first line the lots are of one line, and three refusals
+    in a row stop the run (Stop("odoo_refused")): an Odoo that takes no line gets no contacts.
+    Odoo not answering stops the run (Stop("odoo_down")): what is left stays due."""
     made: list[dict[str, Any]] = []
-    refused = 0
-    for i in range(0, len(rows), CHUNK):
-        chunk = rows[i : i + CHUNK]
+    refused = people = i = 0
+    while i < len(rows):
+        size = CHUNK if made else 1
+        chunk = _missing(remote, rows[i : i + size])
+        i += size
+        if not chunk:
+            continue
+        if contacts:
+            people += _contacts(svc, env, remote, chunk)
         try:
             _odoo(remote.call, LINE, "create", vals_list=[_sent(r) for r in chunk])
             made += chunk
@@ -637,7 +770,12 @@ def _create(remote: Any, rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any
         except Stop as stop:
             if stop.cause != "odoo_refused":
                 raise
-        for row in chunk:
+        if len(chunk) == 1:
+            refused += 1
+            if not made and refused >= 3:
+                raise Stop("odoo_refused")
+            continue
+        for row in _missing(remote, chunk):
             try:
                 _odoo(remote.call, LINE, "create", vals_list=[_sent(row)])
                 made.append(row)
@@ -645,7 +783,9 @@ def _create(remote: Any, rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any
                 if stop.cause != "odoo_refused":
                     raise
                 refused += 1
-    return made, refused
+    if rows and not made and refused:
+        raise Stop("odoo_refused")
+    return made, refused, people
 
 
 def _by_email(remote: Any, email: str) -> int | None:
@@ -700,28 +840,51 @@ def _contacts(svc: Services, env: str, remote: Any, rows: list[dict[str, Any]]) 
 
 def run(svc: Services, env: str, recent: bool = False, checked: bool = False) -> dict[str, Any]:
     """Add what is missing. Needs a preview of the same cutoff, journal and account, and for
-    the very first run the admin's word (CHECKED) that Odoo won't count card payments twice."""
+    the very first run the admin's word (CHECKED) that Odoo won't count card payments twice.
+    One run per environment at a time: a second one is refused at once (Stop("running"))."""
     from . import sales
 
     if not previewed(svc, env):
         raise Stop("no_preview")
-    if not checked and not sales.store(svc).sync(env).get("last"):
+    store = sales.store(svc)
+    state = store.sync(env)
+    if not checked and not state.get("last"):
         raise Stop("check")
+    if time.time() < int(state.get("settle_until") or 0):
+        raise Stop("settling")
+    if not store.sync_lock(env, RUN_MAX):
+        raise Stop("running")
+    try:
+        return _run(svc, env, recent)
+    finally:
+        store.sync_unlock(env)
+
+
+def _run(svc: Services, env: str, recent: bool) -> dict[str, Any]:
+    from . import sales
+
+    store = sales.store(svc)
     p = plan(svc, env, recent=recent)
-    if (sales.store(svc).sync(env).get("preview") or {}).get("account") != p["account"]:
+    if (store.sync(env).get("preview") or {}).get("account") != p["account"]:
         raise Stop("no_preview")
     remote = _remote(svc, env)
-    if not sales.settings(svc, env)["stripe_account"]:
+    st = sales.settings(svc, env)
+    if not st["stripe_account"]:
         sales.save_settings(svc, {"stripe_account": p["account"]}, env)
-    contacts = 0
-    if not sales.settings(svc, env)["stripe_no_partners"]:
-        contacts = _contacts(svc, env, remote, p["lines"])
-    rows, refused = _create(remote, p["lines"])
+    try:
+        rows, refused, contacts = _create(
+            svc, env, remote, p["lines"], not st["stripe_no_partners"]
+        )
+    except Stop as stop:
+        if stop.cause == "odoo_down":
+            # Odoo may still be writing what it did not answer for: wait before reading it
+            # again, or a line it commits late would be made a second time
+            store.set_sync(env, {**store.sync(env), "settle_until": int(time.time()) + SETTLE})
+        raise
     made = len(rows)
     skipped = dict(p["skipped"])
     if refused:
         skipped["refused"] = refused
-    store = sales.store(svc)
     state = store.sync(env)
     last = {
         "at": sales.iso(sales.now()),
@@ -734,16 +897,15 @@ def run(svc: Services, env: str, recent: bool = False, checked: bool = False) ->
     store.set_sync(
         env,
         {
-            **state,
+            **state,  # "due" is left as it is: a webhook heard during this run still counts
             # what was previewed is done: the page shows the run, a new run needs no new preview
             "preview": {**(state.get("preview") or {}), "done": True},
             "last": last,
-            "due": False,
             "added": int(state.get("added") or 0) + made,
             "newest": p["newest"] if not refused else int(state.get("newest") or 0),
             "error": "",
             "error_at": 0,
-            "mailed": "",
+            "streak": 0,
         },
     )
     log.info("stripe sync (%s): %d lines added, %d not added", env, made, sum(skipped.values()))
@@ -751,19 +913,32 @@ def run(svc: Services, env: str, recent: bool = False, checked: bool = False) ->
 
 
 def failed(svc: Services, env: str, cause: str, mail: bool = True) -> None:
-    """Keep a refusal for the page; mail the admins once per cause."""
+    """Keep a refusal for the page. MAIL (the tick): the admins are mailed when the same cause
+    was met at two tries in a row, and at most once a day per cause, so one timeout or a
+    connection that comes and goes mails nobody."""
     from . import sales
 
     cause = cause if cause in CAUSES else "odoo_down"
     store = sales.store(svc)
     state = store.sync(env)
-    first = state.get("mailed") != cause
+    now = int(time.time())
+    streak = int(state.get("streak") or 0) + 1 if state.get("error") == cause else 1
+    mails = dict(state.get("mails") or {})
+    send = mail and streak >= 2 and now - int(mails.get(cause) or 0) >= MAIL_EVERY
+    if send:
+        mails[cause] = now
     store.set_sync(
         env,
-        {**state, "error": cause, "error_at": int(time.time()), "mailed": cause if mail else ""},
+        {
+            **state,
+            "error": cause,
+            "error_at": now,
+            "streak": streak if mail else int(state.get("streak") or 0),
+            "mails": mails,
+        },
     )
     log.warning("stripe sync (%s): stopped: %s", env, cause)
-    if mail and first:
+    if send:
         _mail(svc, env, cause)
 
 
@@ -783,7 +958,7 @@ def _mail(svc: Services, env: str, cause: str) -> None:
             [
                 f"The sync of Stripe into Odoo ({where}) stopped:",
                 CAUSES[cause],
-                "It tries again by itself every few hours, and when you press Try again.",
+                "It tries again by itself, and when you press Try again.",
             ],
             button=(
                 console.console_url(svc.settings) + f"/plugins/stripe/{env}/odoo",
@@ -807,10 +982,20 @@ def nudge(svc: Services, env: str) -> None:
         store.set_sync(env, {**state, "due": True})
 
 
+def _wait(state: dict[str, Any]) -> int:
+    """How long the tick waits after the failure kept in STATE. What passes by itself (a
+    timeout, a 5xx, a 429, a run still going) and any cause met for the first time: no wait,
+    the next tick tries. A refusal met twice: BACKOFF."""
+    cause = state.get("error")
+    if not cause or cause in TRANSIENT or int(state.get("streak") or 0) < 2:
+        return 0
+    return BACKOFF
+
+
 def round_(svc: Services) -> None:
     """The tick's job: each environment whose switch is on, whose journal is set and whose
     Odoo is connected, once an hour and after a webhook. With the switch off nothing is asked
-    of Stripe or Odoo. A refusal waits BACKOFF before the next try."""
+    of Stripe or Odoo."""
     from . import sales
 
     for env in sales.ENVS:
@@ -820,17 +1005,21 @@ def round_(svc: Services) -> None:
         store = sales.store(svc)
         state = store.sync(env)
         now = int(time.time())
-        if state.get("error") and now - int(state.get("error_at") or 0) < BACKOFF:
-            continue
         if not state.get("last"):
             continue  # never synced by hand: the first run is an admin's, never the tick's
-        if not state.get("due") and now - int(state.get("tried_at") or 0) < EVERY:
+        if state.get("error"):
+            if now - int(state.get("error_at") or 0) < _wait(state):
+                continue
+        elif not state.get("due") and now - int(state.get("tried_at") or 0) < EVERY:
             continue
         store.set_sync(env, {**state, "tried_at": now, "due": False})
         try:
             run(svc, env, recent=True)
         except Stop as stop:
             failed(svc, env, stop.cause)
+        except Exception as exc:  # noqa: BLE001 — never a message: it may quote a record
+            log.warning("stripe sync (%s): failed: %s", env, type(exc).__name__)
+            failed(svc, env, "odoo_down")
 
 
 __all__ = [
@@ -841,9 +1030,12 @@ __all__ = [
     "clear_journal",
     "confirm_journal",
     "create_journal",
+    "default_since",
     "failed",
     "journals",
     "nudge",
+    "odoo_connection_saved",
+    "odoo_identity",
     "pick_journal",
     "plan",
     "preview",

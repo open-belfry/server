@@ -1077,10 +1077,25 @@ other picks there keeps it.
 
 **Settings** (per environment, in `ODOO_KEYS`): `stripe_journal`, `stripe_journal_name`,
 `stripe_account` (the Stripe account the journal's lines come from, set at the first run),
-`stripe_sync` (default off), `stripe_sync_since`, `stripe_no_partners` (default false: contacts
-are made). The state of the sync (the preview, the last run's counts, a cause, the `due` mark)
+`stripe_sync` (default off), `stripe_sync_since` (saved when the journal is picked or made: the
+first of that month when the admin gave no day; never worked out again, so a new month does not
+move it), `stripe_no_partners` (default false: contacts are made), `stripe_odoo` (which Odoo
+database the journal was picked in: a hash of its URL and database name). The state of the sync (the preview, the last run's counts, a cause, the `due` mark)
 is the Store's table `stripe_sync`: counts, dates and fixed words only. Picking another journal
 turns the switch off and forgets the account and the preview.
+
+**The journal is the one that was picked, or nothing is written.** A journal's id means nothing
+in another database. Before every preview and run the journal is read again: when the Odoo
+connection is another database than at the pick (`stripe_odoo`), or the journal under that id
+is gone, is no bank journal any more, or has another name, the pick is forgotten (the switch
+off, the preview and "first run done" cleared) and the page says to pick the journal again
+(`odoo_changed`). Saving another URL or database on Plugins → Odoo forgets the pick at once.
+`card_journal` is left as it is in both cases. A pick waiting for its confirmation is
+confirmed only while that journal still has that id and that name in that database.
+
+**One run at a time.** A run takes its environment's row in the Store's `stripe_sync_runs`
+(one statement; a run older than 30 minutes is taken for dead). A second press, the tick, or a
+journal change meanwhile answers "A sync is running" at once.
 
 **What a run does in Odoo** (standard records over JSON-2, no module):
 
@@ -1091,7 +1106,10 @@ turns the switch off and forgets the account and the preview.
    the newest transaction it has synced, so a refund or a dispute Stripe adds late is found.
    Everything in the account is taken, whoever's checkout made it.
 3. Each balance transaction is one `account.bank.statement.line` in the journal, dated that day
-   in `DIGEST_TZ`, with `unique_import_id` `stripe:<account>:<transaction>` (lower case):
+   in `DIGEST_TZ`, with `unique_import_id` `stripe:<account>:<transaction>` (as Stripe writes its
+   ids: they are case-sensitive). Amounts are Stripe's smallest units turned into the
+   currency's own decimals (none for JPY and the other zero-decimal currencies, three for
+   KWD, BHD, JOD, OMR, TND), exactly, never a division by 100:
    - `charge`, `payment`, `refund`, `payment_refund`: the **gross** amount, and a second line
      `…:fee` of minus Stripe's fee when there is one (a refund gives the fee back: a plus);
    - anything else (`payout`, `stripe_fee`, `adjustment`, a dispute…): one line at the **net**
@@ -1109,12 +1127,20 @@ turns the switch off and forgets the account and the preview.
    account shared with other projects, **their customers become contacts in this Odoo too**.
 5. Before anything is made, every import id is looked up in Odoo (200 at a time). One that
    exists is left as it is (never rewritten, never deleted); one that exists in another journal
-   is counted ("already in another journal").
+   is counted ("already in another journal"). Each lot is looked up **again right before it is
+   made**: the sync does not rely on Odoo refusing a second line with the same id (the tests'
+   Odoo accepts duplicates, and none is made).
 6. A line dated on or before the company's lock date (`fiscalyear_lock_date`, `hard_lock_date`)
    is not made and is counted; the cutoff does not move, so it is due again when the accountant
    reopens.
 7. Lines are made 100 at a time; when Odoo refuses a hundred they are made one by one and the
-   refused ones are counted. Odoo not answering stops the run; what is left is due at the next.
+   refused ones are counted. Until Odoo has taken a first line they go one at a time, and
+   contacts are made lot by lot for the lines about to be made: an Odoo that refuses every
+   line stops the run after three (`odoo_refused`: a failed run, the first-run box is asked
+   again, at most three contacts were made). Odoo not answering stops the run, and nothing
+   more is made for ten minutes (`settling`): Odoo may still be writing the lot it did not
+   answer for. More than 50,000 transactions since the cutoff is refused (`too_many`), never
+   cut.
 
 **By itself.** Nothing runs after a deploy, and with the switch off the tick asks nothing of
 Stripe or Odoo. `sales.tick` (every 15 minutes) syncs an environment whose switch is on, whose
@@ -1125,10 +1151,15 @@ signature and the environment's `livemode`, also of a type the checkout ignores,
 keeps answering 200 `ignored` at once; it never syncs inside the request. The checkout's two
 events are sent already; to sync right after a payout or a refund the admin adds `payout.paid`
 and `charge.refunded` to the same webhook at Stripe (the environment's page says so).
-A refusal (the key's rights, another account, the journal gone, Odoo refusing or down) is kept
-as a cause shown on the page with "Try again", mailed to the admins **once per cause** by the
-tick (a press mails nothing), and the tick waits 6 hours before it tries again. A run that
-works clears it.
+The mark is set after the event was handled and can never change the hook's answer (an error
+there is logged by its type only). A webhook heard while a run is going keeps its mark.
+A failure is kept as a cause shown on the page with "Try again". What passes by itself (Stripe
+or Odoo not answering, a run still going) is tried again at the next tick. A refusal (the
+key's rights, another account, the journal changed, Odoo refusing) is tried once more at the
+next tick, then every 6 hours. The admins are mailed by the tick only (a press mails nothing),
+when the same cause was met at **two tries in a row**, and at most **once a day per cause**: one
+timeout, or a connection that comes and goes, mails nobody. An unexpected error is shown and
+logged in fixed words and by its type, never with its message.
 
 **The Stripe key.** Checkout needs Checkout Sessions: Write, as before. The sync also needs
 Read on Balance, Balance transaction sources, Charges and Payouts; the environment's page says
@@ -1147,6 +1178,8 @@ the log, the admins' mail and the console's pages hold counts, dates and fixed w
 - A comparison of Stripe's balance with the journal's; a count of the contacts a run would
   make, in the preview.
 - An account in another currency than the company's; several Stripe accounts in one journal.
+- A lot Odoo answers with a server error every time stops the run at that lot each time (only
+  a refusal, a 4xx, is tried line by line): it shows as "Odoo did not answer" until fixed.
 
 **Not verified** (no test Stripe key with these rights and no test Odoo were at hand; the first
 real run is in a test environment, and in production stays a preview until the owner's word):
@@ -1156,6 +1189,7 @@ real run is in a test environment, and in production stays a preview until the o
 - `account.bank.statement.line.create` over JSON-2 with `vals_list`, that `unique_import_id` and
   `partner_id` are writable there and `unique_import_id` searchable, and that Odoo 19 derives a
   bank journal's code when none is given;
+- that Odoo refuses a second line with the same `unique_import_id`: the sync does not need it;
 - **the double count**: what Odoo does with a payment registered in this journal when the
   journal has no outstanding receipts account. If it books it on the bank account at once, the
   synced line counts the money twice. The first run asks the admin to have checked this.
