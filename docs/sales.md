@@ -1021,3 +1021,101 @@ the new invoice would count the money twice).
   `account.move.send.wizard` with `sending_methods: []` for the credit note's move).
 - `partner_id` read from the old invoice as `[id, name]`.
 - `account.payment.register` on the new invoice, as for any invoice.
+
+## 15. Stripe in an Odoo journal (2026-12-08)
+
+Asked by the owner on 2026-12-08 (SRV-72…SRV-75). Built against fakes; **never run against a
+real Stripe account or a real Odoo** (see "Not verified" below). Code: `stripesync.py`, the pages
+in `plugins.py`, tests `tests/test_stripe_sync.py`. The design follows what
+github.com/commonshub/chb learned doing the same for Commons Hub Brussels.
+
+**The pages** (belfry.<domain>/plugins/stripe; admins only, csrf, fixed messages):
+
+- `/plugins/stripe`: a summary and no form. One row per environment (Production, Test) with its
+  state, and one row "Odoo sync".
+- `/plugins/stripe/live` and `/plugins/stripe/test`: that environment's restricted key and
+  webhook signing secret (the form that was on the main page; `POST /console/plugins/stripe/{env}`
+  is unchanged and now returns here).
+- `/plugins/stripe/odoo`: the sync. Production always; Test only when a test Odoo is connected.
+  It has no connection of its own: it uses the Odoo plugin's (`salesodoo.client_for(svc, env)`)
+  and says "Connect Odoo first" when there is none. No environment variable is added.
+
+`POST /console/plugins/stripe/odoo/{env}/{what}`, `what` =
+
+- `journal` (`journal`, `since`): the journal by its name as the autocomplete shows it
+  ("Name (CODE)", bank journals of that Odoo), and the day to sync from (not in the future);
+- `create` (`name`, at most 60 characters): a bank journal with that name, made only on this
+  press; Odoo derives its code; a journal that has the name already is picked instead. Refused
+  when the Stripe account's currency is not the Odoo company's;
+- `preview`: reads Stripe and Odoo and keeps what a run would add (a count, the first and last
+  day, a total, what would be left out and why, and how many payments did not come from this
+  belfry's checkout: a shared Stripe account shows here). Makes nothing;
+- `run` ("Sync now"): refused (`no_preview`) until a preview of the same journal, cutoff and
+  Stripe account was made;
+- `switch` (`on`): "Keep in sync". Refused until one run by hand has been made.
+
+**Settings** (per environment, in `ODOO_KEYS`): `stripe_journal`, `stripe_journal_name`,
+`stripe_account` (the Stripe account the journal's lines come from, set at the first run),
+`stripe_sync` (default off), `stripe_sync_since`. The state of the sync (the preview, the last
+run's counts, a cause) is the Store's table `stripe_sync`: counts, dates and fixed words only.
+Picking another journal turns the switch off and forgets the account and the preview.
+
+**What a run does in Odoo** (standard records over JSON-2, no module):
+
+1. `GET /v1/account`: the key's account. Another account than `stripe_account` stops the run
+   (`wrong_account`); another currency than the company's stops it (`currency`).
+2. `GET /v1/balance_transactions` from the cutoff (midnight in `DIGEST_TZ`), `expand[]=data.source`,
+   100 a page, a 429 retried. A press reads from the cutoff; the tick reads from 35 days before
+   the newest transaction it has synced, so a refund or a dispute Stripe adds late is found.
+3. Each balance transaction is one `account.bank.statement.line` in the journal, dated that day
+   in `DIGEST_TZ`, with `unique_import_id` `stripe:<account>:<transaction>` (lower case):
+   - `charge`, `payment`, `refund`, `payment_refund`: the **gross** amount, and a second line
+     `…:fee` of minus Stripe's fee when there is one (a refund gives the fee back: a plus);
+   - anything else (`payout`, `stripe_fee`, `adjustment`, a dispute…): one line at the **net**
+     amount.
+   The label (`payment_ref`) is the invoice number and "order <id>" when the payment was made by
+   this belfry's checkout (salesstripe puts both in the payment's metadata), "Stripe payout
+   <day>" for a payout, Stripe's own text for its fees (never one with an `@`), else "Stripe
+   <type> <source id>". `narration` is JSON: the account, the transaction, its type, amounts in
+   cents, the source id, the order. **No name and no address**, in Odoo, in the Store or in the log.
+4. Before anything is made, every import id is looked up in Odoo (200 at a time). One that
+   exists is left as it is (never rewritten, never deleted); one that exists in another journal
+   is counted ("already in another journal").
+5. A line dated on or before the company's lock date (`fiscalyear_lock_date`, `hard_lock_date`)
+   is not made and is counted; the cutoff does not move, so it is due again when the accountant
+   reopens.
+6. Lines are made 100 at a time; when Odoo refuses a hundred they are made one by one and the
+   refused ones are counted. Odoo not answering stops the run; what is left is due at the next.
+
+**By itself.** Nothing runs after a deploy. `sales.tick` (every 15 minutes) syncs an environment
+only when its switch is on, a journal is picked and Odoo is connected. A refusal (the key's
+rights, another account, the journal gone, Odoo refusing or down) is kept as a cause shown on
+the page, mailed to the admins **once per cause**, and the tick waits 6 hours before it tries
+again. A run that works clears it.
+
+**The Stripe key.** Checkout needs Checkout Sessions: Write, as before. The sync also needs
+Read on Balance, Balance transaction sources, Charges and Payouts; the environment's page says
+so. With a key that lacks them the sync stops (`rights`) and the checkout is not touched
+(tested).
+
+**Not in this version:**
+
+- Statements. Lines are made without one, which Odoo allows. Closing a statement on each
+  automatic payout (chb's model) is a later change, once the lines are proven right.
+- The counterpart account of each line (chb rewrites it by category), creating or matching
+  partners, and reconciliation: left to Odoo. The page suggests picking the same journal as
+  "Journal for card payments" so Odoo can match a registered payment with its line.
+- A comparison of Stripe's balance with the journal's.
+- An account in another currency than the company's; several Stripe accounts in one journal.
+
+**Not verified** (no test Stripe key with these rights and no test Odoo were at hand):
+
+- the exact names of the restricted key's permissions, and that `GET /v1/account` and the
+  expanded `source` answer with them;
+- `account.bank.statement.line.create` over JSON-2 with `vals_list`, that `unique_import_id` is
+  writable and searchable there, and that Odoo 19 derives a bank journal's code when none is
+  given;
+- what Odoo does with a payment registered in this journal when the journal has no outstanding
+  receipts account: if it books it on the bank account at once, the synced line would count the
+  money twice. The page tells the admin to check this in Odoo.
+

@@ -85,6 +85,12 @@ ODOO_KEYS = (
     "ticket_product",
     "ticket_product_auto",
     "ticket_product_refused",
+    # Stripe's money as bank statement lines of one journal (stripesync.py, docs/sales.md §15)
+    "stripe_journal",
+    "stripe_journal_name",
+    "stripe_account",
+    "stripe_sync",
+    "stripe_sync_since",
 )
 HOLD_DAYS = 7
 REMIND_DAYS = 2  # one reminder this long before the hold ends
@@ -205,6 +211,8 @@ class Store:
                 created INTEGER NOT NULL, data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS stripe_events (
                 id TEXT PRIMARY KEY, at INTEGER NOT NULL, result TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS stripe_sync (
+                env TEXT PRIMARY KEY, data TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS confirms (
                 token TEXT PRIMARY KEY, order_id TEXT NOT NULL, partner_id INTEGER NOT NULL,
                 address TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL);
@@ -485,6 +493,24 @@ class Store:
         with self._lock:
             self._db.execute("DELETE FROM stripe_events WHERE id = ?", (event_id,))
 
+    # the Stripe → Odoo sync's state per environment (stripesync.py): counts, dates, a cause
+    def sync(self, env: str) -> dict[str, Any]:
+        with self._lock:
+            row = self._db.execute("SELECT data FROM stripe_sync WHERE env = ?", (env,)).fetchone()
+        try:
+            got = json.loads(row[0]) if row else {}
+        except ValueError:
+            got = {}
+        return got if isinstance(got, dict) else {}
+
+    def set_sync(self, env: str, data: dict[str, Any]) -> None:
+        with self._lock:
+            self._db.execute(
+                "INSERT INTO stripe_sync (env, data) VALUES (?, ?) "
+                "ON CONFLICT (env) DO UPDATE SET data = excluded.data",
+                (env, json.dumps(data)),
+            )
+
     def confirm_token(self, oid: str, partner_id: int, address: str, kind: str) -> str:
         """The confirmation link's token, bound to the order, the contact and the address it is
         mailed to (only ever to that address). KIND: ``receipt`` (an account's unproven address)
@@ -668,6 +694,12 @@ def settings(svc: Services, env: str = "live") -> dict[str, Any]:
         "ticket_product_refused": bool(st.get("ticket_product_refused")),
         # what a place to stay is worth (stays.py, docs/stays.md §3); None: stays are off
         "stay_reward": st.get("stay_reward") if isinstance(st.get("stay_reward"), dict) else None,
+        # the Stripe → Odoo sync (stripesync.py, docs/sales.md §15): off until an admin turns it on
+        "stripe_journal": _int(st.get("stripe_journal")),
+        "stripe_journal_name": st.get("stripe_journal_name") or "",
+        "stripe_account": st.get("stripe_account") or None,
+        "stripe_sync": bool(st.get("stripe_sync")),
+        "stripe_sync_since": st.get("stripe_sync_since") or "",
     }
     if _env(env) == "test":
         t = _param(svc, TEST_SETTINGS_PARAM)
@@ -677,6 +709,10 @@ def settings(svc: Services, env: str = "live") -> dict[str, Any]:
         out["ticket_product"] = _int(out["ticket_product"])
         out["ticket_product_auto"] = _int(out["ticket_product_auto"])
         out["ticket_product_refused"] = bool(out["ticket_product_refused"])
+        out["stripe_journal"] = _int(out["stripe_journal"])
+        out["stripe_journal_name"] = out["stripe_journal_name"] or ""
+        out["stripe_sync"] = bool(out["stripe_sync"])
+        out["stripe_sync_since"] = out["stripe_sync_since"] or ""
         out["company_name"] = t.get("company_name") or out.get("company_name") or ""
         out["fallback_products"] = {}  # the server's ACCOUNTING_PRODUCTS are production's
     return out
@@ -2710,9 +2746,16 @@ def tick(svc: Services, force: bool = False) -> None:
     if not force and time.monotonic() - _last_tick["at"] < TICK_SECONDS - 5:
         return
     _last_tick["at"] = time.monotonic()
-    from . import salesmail, stays
+    from . import salesmail, stays, stripesync
 
-    for job in (expire_holds, retry, _read_invoices, stays.round, salesmail.deliver_due):
+    for job in (
+        expire_holds,
+        retry,
+        _read_invoices,
+        stays.round,
+        stripesync.round_,
+        salesmail.deliver_due,
+    ):
         try:
             job(svc)
         except Exception as exc:  # noqa: BLE001 — next round

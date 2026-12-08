@@ -65,8 +65,10 @@ def test_only_admins_see_the_page(admin, world):
         t = c.get("/plugins/odoo", headers=H).text
         assert "Festival ticket" in t
         assert "odoo-key-" not in t and "x" * 20 not in t
-        t = c.get("/plugins/stripe", headers=H).text
+        # each Stripe environment has its own page since 2026-12-08 (docs/sales.md §15)
+        t = c.get("/plugins/stripe/live", headers=H).text
         assert "https://belfry.belfry.test/hooks/stripe" in t
+        t = c.get("/plugins/stripe/test", headers=H).text
         assert "https://belfry.belfry.test/hooks/stripe/test" in t
         signed_in(c, rsvc, bob_id)
         assert c.get("/plugins/odoo", headers=H).status_code == 403

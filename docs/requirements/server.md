@@ -177,3 +177,19 @@ Prefix `SRV`. The belfry server (`open-belfry/server`, branch `main`; until 2026
   and a new invoice. The buyer is mailed both, with one line saying why; an example of that mail
   goes to an admin first, and the buyer's only once an admin sends it. → docs/sales.md §14
   (owner, 2026-12-07, after three invoices that charged VAT twice)
+
+## Stripe in Odoo
+
+- **SRV-72** [server] (Owner, 2026-12-08; built against fakes, not yet run on a real Odoo) The
+  console's Stripe page is a summary without forms. Each environment (Production, Test) is set
+  up on its own page, and the sync of Stripe into Odoo on a third. `docs/sales.md` §15.
+- **SRV-73** [server] The Stripe sync has no connection of its own: it uses the Odoo plugin's,
+  per environment, and no setting is shared through the server's environment. It asks for a
+  journal by name (autocomplete) and can make one, only on an admin's press.
+- **SRV-74** [server] The sync writes nothing an admin has not seen: a preview comes before the
+  first run, it is off after every deploy until an admin turns it on, it never rewrites or
+  deletes a line, and it writes nothing on or before Odoo's lock date. A refusal is a state on
+  the page and one mail per cause.
+- **SRV-75** [server] No personal data goes from Stripe to Odoo, the store or the log through
+  the sync: a line is labelled by its invoice and order, or by its type and id.
+
