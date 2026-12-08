@@ -244,16 +244,18 @@ home.
   sent when that ends (UI-78), because it removes the thread for the whole team.
 - **CH-99** [apps] (Owner, 2026-12-08, to the canvas agent: "instead of generic email icon
   repeated all the time, use the avatar or generic avatar of the sender and/or favicon of the
-  email domain.") An inbound e-mail never shows a generic mail icon as its face. Every e-mail
-  row, card and thread header shows the SENDER: their picture (a member, or the face the belfry
-  serves for the address, → CH "faces", PRIV-23), else their initial on a colour. The sender's
-  domain may add its favicon as a small badge. Boards: Inbound e-mail v16.
-  To confirm by the owner (canvas agent's and lead's additions, not his words): the favicon
-  shows only for a verified sender (`belfry-auth` pass) whose domain is not a common mail
-  provider; an unverified sender (CH-96) gets the grey generic avatar and no favicon, so a
-  spoofed brand cannot borrow its logo. Not built anywhere. Server gap: apps never fetch
-  anything from a sender's domain themselves (PRIV-23), so the favicon needs the belfry to
-  fetch and serve it like faces (PRIV-21); until that exists apps build the avatar part only.
+  email domain."; go and the grey avatar confirmed to the lead the same day.) An inbound e-mail
+  never shows a generic mail icon as its face. Every e-mail row, card and thread header shows
+  the SENDER: a member's picture (the member whose address it is), else the face the belfry
+  serves for the address (`GET /api/v1/avatar/<sha256 of the address>`, PRIV-21, PRIV-23: an
+  app never asks the sender's domain or Gravatar itself), else their initial on a colour.
+  The face follows the e-mail's own proof, not the thread's place: picture or initials only for
+  a sender with `belfry-auth` pass (a card: its own; a row or header: any e-mail of that sender
+  in the thread with pass). Every other sender gets the grey generic avatar, also after "Not
+  spam" (CH-96) or a reply: a forged From never borrows a member's picture (lead's ruling, from
+  the web's build). Boards: Inbound e-mail v20, One shape v18. Built: web, Android main.
+  LATER: the sender's domain favicon as a small badge, only for a verified sender on a domain
+  that is not a common mail provider; it needs the belfry to fetch and serve it like faces.
 
 - **CH-100** [apps] (Owner, 2026-12-08, to the web agent, from screenshots of two public channels.)
   The header's line under the name of a PUBLIC channel or group starts with the globe, then its
