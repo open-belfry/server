@@ -242,3 +242,15 @@ home.
   Close changes the status in place and the list does not move; the person stays on the same
   view. Lead's addition, to confirm by the owner: Delete shows "Undo" for 8 seconds and is only
   sent when that ends (UI-78), because it removes the thread for the whole team.
+- **CH-99** [apps] (Owner, 2026-12-08, to the canvas agent: "instead of generic email icon
+  repeated all the time, use the avatar or generic avatar of the sender and/or favicon of the
+  email domain.") An inbound e-mail never shows a generic mail icon as its face. Every e-mail
+  row, card and thread header shows the SENDER: their picture (a member, or the face the belfry
+  serves for the address, → CH "faces", PRIV-23), else their initial on a colour. The sender's
+  domain may add its favicon as a small badge. Boards: Inbound e-mail v16.
+  To confirm by the owner (canvas agent's and lead's additions, not his words): the favicon
+  shows only for a verified sender (`belfry-auth` pass) whose domain is not a common mail
+  provider; an unverified sender (CH-96) gets the grey generic avatar and no favicon, so a
+  spoofed brand cannot borrow its logo. Not built anywhere. Server gap: apps never fetch
+  anything from a sender's domain themselves (PRIV-23), so the favicon needs the belfry to
+  fetch and serve it like faces (PRIV-21); until that exists apps build the avatar part only.
