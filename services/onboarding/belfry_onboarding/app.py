@@ -521,10 +521,18 @@ def create_app(services: Services | None = None) -> FastAPI:
             return await call_next(request)  # the website's /git is the community's code
         from starlette.routing import Match
 
+        # FastAPI's API explorer (/docs, /redoc, /openapi.json) is internal (the proxy hides it):
+        # on the apex those addresses are the website's (openbelfry.org/docs is the documentation)
+        explorer = {
+            request.app.docs_url,
+            request.app.redoc_url,
+            request.app.openapi_url,
+            request.app.swagger_ui_oauth2_redirect_url,
+        }
         matched = any(
             route.matches(request.scope)[0] != Match.NONE
             for route in request.app.router.routes
-            if getattr(route, "path", "/") != "/"
+            if getattr(route, "path", "/") != "/" and getattr(route, "path", "") not in explorer
         )
         if not matched:
             return await hp.serve(request)

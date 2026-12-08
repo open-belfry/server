@@ -164,6 +164,20 @@ def test_nsite_homepage(apex, client, router):
     assert client.post("/", headers=APEX).status_code in (404, 405)
 
 
+def test_nsite_folder_without_slash_redirects(apex, client, router):
+    # #website 2026-12-07: openbelfry.org/docs answered 404 while /docs/ served the docs
+    nsite(client, apex, router, {"/index.html": b"home", "/docs/index.html": b"docs", "/docs.txt": b"t"})
+    r = client.get("/docs", headers=APEX, follow_redirects=False)
+    assert r.status_code == 301 and r.headers["location"] == "/docs/", (r.status_code, r.headers.get("location"))
+    r = client.get("/docs?lang=fr", headers=APEX, follow_redirects=False)
+    assert r.headers["location"] == "/docs/?lang=fr"
+    # the address is the manifest's, never the request's: no other host
+    r = client.get("//evil.example/../docs", headers=APEX, follow_redirects=False)
+    assert r.status_code in (301, 404) and not r.headers.get("location", "/").startswith("//")
+    assert client.get("/docs/", headers=APEX).text == "docs"
+    assert client.get("/docs.txt", headers=APEX).text == "t"
+
+
 def test_nsite_blob_must_match_its_hash(apex, client, router):
     nsite(client, apex, router, {"/index.html": b"real"}, served={"/index.html": b"tampered"})
     assert client.get("/", headers=APEX).status_code == 502

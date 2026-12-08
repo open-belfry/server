@@ -42,7 +42,7 @@ from typing import Any
 import httpx
 from coincurve import PrivateKey
 from fastapi import Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from websockets.exceptions import WebSocketException
@@ -380,6 +380,14 @@ class Homepage:
         status = 200
         wanted = request.url.path if path is None else path
         path = next((p for p in candidate_paths(wanted) if p in site.paths), None)
+        if path and path.endswith("/index.html") and not wanted.endswith("/"):
+            # a folder asked for without its slash (/docs): send it to /docs/, so the page's
+            # relative links resolve inside the folder. The address comes from the manifest path
+            # (one leading slash), never from the request, so it can't point to another host.
+            to = path[: -len("index.html")]
+            if request.url.query:
+                to += "?" + request.url.query
+            return RedirectResponse(to, status_code=301)
         if path is None:
             path = fallback_path(wanted, site.paths)  # /<folder>/_.html for /<folder>/<name>
         if path is None:

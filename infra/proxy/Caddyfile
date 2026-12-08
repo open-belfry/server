@@ -381,6 +381,9 @@ apps.{$BELFRY_DOMAIN} {
 	# Everything else: the start page (the onboarding service's landing page, SITE_URL) and the
 	# onboarding site it links to.
 	handle {
+		# the website's documentation is /docs/: the bare /docs goes there (redir runs before the
+		# snippet's `error`, which keeps the API explorer hidden on pass.<domain>)
+		redir /docs /docs/ 301
 		import onboarding_site site
 	}
 }
