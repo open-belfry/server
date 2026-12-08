@@ -199,8 +199,12 @@ Encryption rules are in encryption.md.
   is looked up by NIP-05 first; a bare domain means its "_" name. A key that does not come from
   one of this belfry's own names is a direct-message target only when this belfry knows it as a
   member, agent or guest (what the device knows, then /whois): not known, a name@domain becomes
-  an e-mail, and a bare domain or a typed key is refused with "Not a member of this belfry.";
+  an e-mail, and a bare domain or a typed key is answered with "Messages to people outside this belfry aren't possible yet.";
   no answer from the belfry, "This address could not be checked just now. Try again.", never a
   guess. A failed lookup at one of our own names never becomes an e-mail. (The membership check
   is the lead's ruling: an outside key cannot read this belfry's relay, so a message to it would
-  never arrive. Messages to outside Nostr keys are undecided.)
+  never arrive, and their answer could not come in. TEMPORARY: the owner asked the iPhone agent
+  the same day to "accept nip05 addresses to start a proper nostr dm conversation (user@domain
+  or just domain)", his example a domain outside the belfry. That needs outside direct messages
+  (delivery to the outsider's relays, a way in for their answers), proposed 2026-12-04, not
+  decided, not built.)
