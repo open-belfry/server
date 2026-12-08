@@ -137,6 +137,11 @@ Rules, on top of §2 and §3:
   conversation and would use for a message now (docs/encrypted.md §5). No such key (first
   message not sent yet, lists changed, key older than 30 days): no typing event. A typing event
   never makes a key, never publishes an envelope, never waits for a list.
+  The key is picked from what the device knows NOW: no fresh read of lists or members on this
+  connection is required, as it is for a message (docs/encrypted.md §18). What that gives away:
+  the fact of writing, for the seconds until the next read, to a device that was just removed
+  (whose session can no longer sign in to the relay anyway). Lead's ruling, 2026-12-08, on the
+  web's first build.
 - Readers ask `{"kinds": [28572], "#p": [<me>], "since": <now - 5>}` on the community relay
   while Messages or a conversation is open, and `{"kinds": [28572], "#h": [<group>],
   "since": <now - 5>}` while a private group is open. A reader that does not hold `K` drops the
@@ -153,5 +158,6 @@ not from whom (one-time key, alias). In a private group: who types, as for its m
 
 Relay check (openbelfry.org, 2026-12-08, the lead's agent key, content "probe"): rnostr accepts
 and forwards a 28572 with `p` + `d`; zooid accepts ("handled internally") and forwards one with
-`h` + `d`. Not checked: an app showing one; vectors (to be written by the first platform that
-builds it, N-0).
+`h` + `d`. Vectors: `vectors/typing-encrypted.json` in the web chat's repository (sha256 44deb3b1…929b,
+generator tools/vectors/gen-typing-encrypted.mjs, the accounts and lists of encrypted.json).
+Not yet run against the server's enc.py.
