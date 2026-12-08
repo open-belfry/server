@@ -5,8 +5,9 @@ and §9). Three plugins, each with its own page:
   own page (``/plugins/stripe/live``, ``/plugins/stripe/test``) with their restricted key, webhook
   signing secret and webhook URL (``/hooks/stripe`` and ``/hooks/stripe/test``). Production
   refuses a test key (``sk_test_`` / ``rk_test_``), Test refuses a live one.
-  ``/plugins/stripe/odoo`` sets up the sync of Stripe into a journal of the Odoo plugin's
-  database (stripesync.py, docs/sales.md §15): the journal by name, a cutoff, a preview first.
+  ``/plugins/stripe/live/odoo`` and ``/plugins/stripe/test/odoo`` set up the sync of Stripe
+  into a journal of that environment's Odoo (stripesync.py, docs/sales.md §15): the journal by
+  name, a cutoff, contacts, a preview first.
 - **Odoo** (``/plugins/odoo``): Production and Test, each a complete connection (URL, database,
   API key, "Check") and its own picks read from that database (company, products, taxes,
   journals): a test database has other ids, so nothing Odoo-specific is shared.
@@ -72,6 +73,10 @@ MSG = {
     "sync_off": "Keep in sync is off.",
     "sync_date": "Give the day to sync from, not in the future.",
     "sync_first": "Sync once by hand before turning this on.",
+    "sync_confirm": "Confirm the journal below.",
+    "sync_cleared": "No journal: the sync is off. Card payments stay booked where they were.",
+    "sync_cancelled": "Nothing was changed.",
+    "sync_check": "Tick the box first: check in Odoo that card payments are not counted twice.",
     **{f"sync_{k}": v for k, v in stripesync.CAUSES.items()},
     "expired": "The form expired; try again.",
 }
@@ -96,6 +101,8 @@ border-radius:14px;background:var(--surface);color:inherit;text-decoration:none}
 .plugins .prow:hover,.plugins .prow:focus-visible{border-color:var(--accent)}
 .plugins .prow .go{white-space:nowrap;color:var(--fg-muted)}
 .plugins .preview{border:1px solid var(--border);border-radius:10px;padding:2px 14px 10px;margin:12px 0}
+.sales.plugins .f label.check{display:flex;flex-direction:row;gap:8px;align-items:flex-start;font-weight:400}
+.sales.plugins .f label.check input{width:auto;flex:none;margin:4px 0 0}
 .plugins .newj{margin:14px 0} .plugins .newj summary{cursor:pointer}
 </style>"""
 
@@ -295,25 +302,24 @@ def _row(href: str, title: str, badge: str, state: tuple[str, str], action: str)
     )
 
 
+def _action(state: tuple[str, str]) -> str:
+    return "Open" if state[1] == "warn" else ("Change" if state[1] == "ok" else "Set up")
+
+
 def stripe_html(svc: Services, who: dict[str, Any], msg: str, err: str) -> str:
     """The Stripe plugin's main page: what is set up, nothing to fill in."""
-    rows = ""
+    parts = ""
     for env in sales.ENVS:
-        state = _stripe_env_state(svc, env)
-        badge = f' <span class="badge {env}">{"LIVE" if env == "live" else "TEST"}</span>'
-        rows += _row(
-            f"{PATH}/stripe/{env}",
-            ENV_TITLE[env],
-            badge,
-            state,
-            "Change" if state[1] == "ok" else "Set up",
+        keys, sync = _stripe_env_state(svc, env), sync_state(svc, env)
+        parts += (
+            f'{_env_head(env)}<div class="prows">'
+            + _row(f"{PATH}/stripe/{env}", "Key and webhook", "", keys, _action(keys))
+            + _row(f"{PATH}/stripe/{env}/odoo", "Odoo sync", "", sync, _action(sync))
+            + "</div>"
         )
-    sync = sync_state(svc, "live")
     body = f"""{salesconsole.STYLE}{STYLE}<div class="sales plugins"><p><a href="{PATH}">‹ Plugins</a></p><h1>Stripe</h1>
-<p class="muted">Card payments through your own Stripe account.</p>{_note(msg, err)}
-<h2>Environments</h2><div class="prows">{rows}</div>
-<h2>Odoo sync</h2><p class="hint">Stripe's payments, fees and payouts as bank statement lines of a journal in your Odoo.</p>
-<div class="prows">{_row(f"{PATH}/stripe/odoo", "Odoo sync", "", sync, "Change" if sync[1] == "ok" else "Set up")}</div></div>"""
+<p class="muted">Card payments through your own Stripe account, and Stripe's payments, fees and payouts in a journal of your Odoo.
+Test is a safe place to try: Stripe's test mode and your test Odoo.</p>{_note(msg, err)}{parts}</div>"""
     return console.frame("Stripe", PATH, who, body)
 
 
@@ -346,8 +352,9 @@ def stripe_env_html(env: str):
 <p class="hint">At Stripe{" (in test mode)" if env == "test" else ""}, add the webhook <code>{E(hook)}</code> with the events
 <code>checkout.session.completed</code> and <code>checkout.session.async_payment_succeeded</code>.</p>
 <p class="hint">The restricted key needs <strong>Checkout Sessions: Write</strong> to take payments. For the
-<a href="{PATH}/stripe/odoo">Odoo sync</a> it also needs <strong>Read</strong> on Balance, Balance transaction sources,
-Charges and Payouts; without them payments still work and only the sync stops.</p>
+<a href="{PATH}/stripe/{env}/odoo">Odoo sync</a> it also needs <strong>Read</strong> on Balance, Balance transaction sources,
+Charges and Payouts; without them payments still work and only the sync stops. To sync right after a payout or a refund,
+also send this webhook the events <code>payout.paid</code> and <code>charge.refunded</code>.</p>
 <div class="actions"><button class="btn" type="submit">Save</button></div></form>
 <div class="actions" style="margin-top:8px">{_clears(svc, csrf, ("stripe_key", "stripe_webhook_secret"), env, f"stripe/{env}")}</div></section>"""
         body = f"""{salesconsole.STYLE}{STYLE}<div class="sales plugins"><p><a href="{PATH}/stripe">‹ Stripe</a></p><h1>Stripe: {ENV_TITLE[env]}</h1>
@@ -370,29 +377,75 @@ def _skips(skipped: dict[str, Any]) -> str:
     )
 
 
+KIND_WORDS = {
+    "payments": ("payment", "payments"),
+    "refunds": ("refund", "refunds"),
+    "fees": ("fee", "fees"),
+    "payouts": ("payout", "payouts"),
+    "others": ("other line", "other lines"),
+}
+
+
+def _kinds(kinds: dict[str, Any]) -> str:
+    got = [
+        f"{int(kinds[k])} {KIND_WORDS[k][int(kinds[k]) != 1]}"
+        for k in stripesync.KINDS
+        if kinds.get(k)
+    ]
+    return " (" + ", ".join(got) + ")" if got else ""
+
+
+def _n(n: Any, one: str, many: str) -> str:
+    return f"{int(n)} {one if int(n) == 1 else many}"
+
+
 def _sync_section(svc: Services, csrf: str, env: str) -> str:
     st = sales.settings(svc, env)
-    head = _env_head(env)
+    head = ""
     if not sales.odoo_ready(svc, env):
-        return f"""<section class="env {env}" id="{env}">{head}<p>Odoo is not connected for this environment.
-<a href="{PATH}/odoo#{env}">Connect Odoo</a> first: the sync uses that connection.</p></section>"""
+        what = "your test Odoo" if env == "test" else "Odoo"
+        return f"""<section class="env {env}" id="{env}">{head}<p>{what.capitalize()} is not connected.
+<a href="{PATH}/odoo#{env}">Connect {what}</a> first: the sync uses that connection.</p></section>"""
     try:
         names = stripesync.journals(svc, env)
     except stripesync.Stop:
         return f"""<section class="env {env}" id="{env}">{head}
 <p class="bad">Odoo did not answer just now; the journals show when it does.</p></section>"""
     state = sales.store(svc).sync(env)
-    act = f"{PATH}/stripe/odoo/{env}"
+    act = f"{PATH}/stripe/{env}/odoo"
     hidden = f'<input type="hidden" name="csrf" value="{csrf}">'
+
+    def button(
+        what: str, text: str, cls: str = "btn ghost", off: bool = False, more: str = ""
+    ) -> str:
+        return (
+            f'<form method="post" action="{act}/{what}" class="inline">{hidden}{more}'
+            f'<button class="{cls}" type="submit"{" disabled" if off else ""}>{E(text)}</button></form>'
+        )
+
+    pending = state.get("pending") or {}
+    if pending:
+        name = E(pending["label"])
+        was = f", no longer in <strong>{E(pending['was'])}</strong>" if pending.get("was") else ""
+        return f"""<section class="env {env}" id="{env}"><div class="preview">
+<p><strong>Use {name} for Stripe?</strong></p>
+<p>Stripe's payments, fees and payouts go into this journal. From now on, card payments of new orders are booked in
+<strong>{name}</strong>{was}, so Odoo can match each payment with its line. Earlier orders are not booked afterwards.</p>
+<div class="actions">{button("cancel", "Cancel")}{button("confirm", f"Use {pending['label']}", "btn")}</div></div></section>"""
     opts = "".join(f'<option value="{E(j["label"])}">' for j in names)
     current = st["stripe_journal_name"] if st["stripe_journal"] else ""
     since = st["stripe_sync_since"] or stripesync._cutoff(svc, env)
+    picked = bool(st["stripe_journal"])
     out = f"""<section class="env {env}" id="{env}">{head}
 <form method="post" action="{act}/journal" class="f">{hidden}
 <label>Journal <input type="text" name="journal" list="journals-{env}" autocomplete="off" value="{E(current)}" placeholder="Type a journal's name"></label>
 <datalist id="journals-{env}">{opts}</datalist>
+<p class="hint">Card payments are registered in this journal too. Empty it to stop the sync.</p>
 <label>Sync from <input type="date" name="since" value="{E(since)}"></label>
 <p class="hint">Stripe's transactions from this day on are added. Earlier ones stay out.</p>
+<label class="check"><input type="checkbox" name="partners" value="1"{"" if st["stripe_no_partners"] else " checked"}> Create contacts in Odoo</label>
+<p class="hint">Each payment gets its customer as the line's contact: the one with that e-mail address in your Odoo, else a new one
+(name and address). Everything in the Stripe account is synced, so customers of other projects paid into it become contacts too.</p>
 <div class="actions"><button class="btn" type="submit">Save</button></div></form>
 <details class="newj"><summary>Create a new journal</summary>
 <form method="post" action="{act}/create" class="f">{hidden}
@@ -400,53 +453,70 @@ def _sync_section(svc: Services, csrf: str, env: str) -> str:
 <p class="hint">A bank journal with this name is made in your Odoo when you press the button; Odoo gives it its code.
 If a journal has that name already, it is picked.</p>
 <div class="actions"><button class="btn ghost" type="submit">Create the journal</button></div></form></details>"""
-    if not st["stripe_journal"]:
+    if not picked:
         return out + "</section>"
-    if state.get("error") in stripesync.CAUSES:
-        out += f'<p class="st warn">{E(stripesync.CAUSES[state["error"]])}</p>'
+    failed = state.get("error") in stripesync.CAUSES
+    if failed:
+        out += f"""<div class="preview"><p class="st warn">{E(stripesync.CAUSES[state["error"]])}</p>
+<div class="actions">{button("preview", "Try again")}</div></div>"""
     seen = state.get("preview") or {}
     ready = stripesync.previewed(svc, env)
-    if ready and seen.get("done"):
-        pass  # the run below says what was added
-    elif ready:
+    last = state.get("last") or {}
+    if ready and not seen.get("done"):
         span = f" from {E(seen['from'])} to {E(seen['to'])}" if seen.get("count") else ""
         other = (
-            f"<li>{int(seen['others'])} payment{'s' if int(seen['others']) != 1 else ''} in this Stripe account "
-            "did not come from this belfry's checkout. If the account is shared with another project, "
-            "its payments are added too.</li>"
+            f"<li>{_n(seen['others'], 'payment', 'payments')} didn't come from this belfry's checkout; "
+            "they are added too.</li>"
             if seen.get("others")
             else ""
         )
-        out += f"""<div class="preview"><p><strong>Preview:</strong> {int(seen["count"])} line{"s" if int(seen["count"]) != 1 else ""} would be added{span},
-total {_money(int(seen["total"]))}. Nothing was added.</p><ul class="missing">{_skips(seen.get("skipped") or {})}{other}</ul></div>"""
+        out += f"""<div class="preview"><p><strong>Preview · nothing was added.</strong> {_n(seen["count"], "line", "lines")} would be added{span}{_kinds(seen.get("kinds") or {})},
+total {_money(int(seen["total"]))}.</p><ul class="missing">{_skips(seen.get("skipped") or {})}{other}</ul></div>"""
+    elif not ready and not failed:
+        out += '<p class="hint">Preview first: it reads Stripe and Odoo, and nothing is added.</p>'
+    first = ready and not last
+    check = (
+        '<label class="check"><input type="checkbox" name="checked" value="1" required> I checked in Odoo that a payment '
+        "registered in this journal waits in an outstanding account, and is not booked on the bank account at once "
+        "(or the money would be counted twice).</label>"
+        if first
+        else ""
+    )
+    if ready:
+        out += f"""<form method="post" action="{act}/run" class="f">{hidden}{check}
+<div class="actions"><button class="btn" type="submit">Sync now</button></div></form>
+<div class="actions">{button("preview", "Preview again")}</div>"""
     else:
-        out += '<p class="hint">Run a preview first: it reads Stripe and Odoo and adds nothing.</p>'
-    out += f"""<div class="actions"><form method="post" action="{act}/preview" class="inline">{hidden}<button class="btn ghost" type="submit">Preview</button></form>
-<form method="post" action="{act}/run" class="inline">{hidden}<button class="btn" type="submit"{"" if ready else " disabled"}>Sync now</button></form></div>"""
-    last = state.get("last") or {}
+        out += f"""<div class="actions">{button("preview", "Preview", "btn")}{button("run", "Sync now", "btn ghost", True)}</div>"""
     if last:
-        out += f"""<p><strong>Last sync:</strong> {E(last["at"][:16].replace("T", " "))} UTC · {int(last["added"])} line{"s" if int(last["added"]) != 1 else ""} added.</p>
+        made = (
+            f" · {_n(last['contacts'], 'contact', 'contacts')} made" if last.get("contacts") else ""
+        )
+        out += f"""<p><strong>Last sync:</strong> {E(last["at"][:16].replace("T", " "))} UTC · {_n(last["added"], "line", "lines")} added{_kinds(last.get("kinds") or {})}{made}.</p>
 <ul class="missing">{_skips(last.get("skipped") or {})}</ul>"""
     on = st["stripe_sync"]
-    out += f"""<form method="post" action="{act}/switch" class="f">{hidden}<input type="hidden" name="on" value="{"" if on else "1"}">
-<p><strong>Keep in sync:</strong> {"on. New transactions are added every 15 minutes." if on else "off. Lines are added only when you press Sync now."}</p>
-<div class="actions"><button class="btn ghost" type="submit"{"" if (on or last) else " disabled"}>{"Turn off" if on else "Turn on"}</button></div></form>
-<p class="hint">Lines already in Odoo are never changed or deleted. To match card payments with these lines, pick this journal as
-"Journal for card payments" on <a href="{PATH}/odoo#{env}">Plugins → Odoo</a>, and check in Odoo that a registered payment
-in this journal waits in an outstanding account and is not booked on the bank account at once.</p></section>"""
+    more = f'<input type="hidden" name="on" value="{"" if on else "1"}">'
+    out += f"""<p><strong>Keep in sync:</strong> {"on. Every hour, and after each payment or payout." if on else "off. Lines are added only when you press Sync now."}</p>
+<div class="actions">{button("switch", "Turn off" if on else "Turn on", "btn ghost", not (on or last), more)}</div>
+<p class="hint">Lines already in Odoo are never changed or deleted.</p></section>"""
     return out
 
 
-def stripe_odoo_html(svc: Services, who: dict[str, Any], msg: str, err: str) -> str:
-    csrf = E(who["csrf"])
-    parts = _sync_section(svc, csrf, "live")
-    if sales.odoo_ready(svc, "test"):
-        parts += _sync_section(svc, csrf, "test")
-    body = f"""{salesconsole.STYLE}{STYLE}<div class="sales plugins"><p><a href="{PATH}/stripe">‹ Stripe</a></p><h1>Stripe: Odoo sync</h1>
-<p class="muted">Every payment, refund, fee and payout of your Stripe account as a bank statement line of one journal in your Odoo.
-A payment is booked in full, with Stripe's fee as its own line. No name or e-mail address is sent.</p>
-{_note(msg, err)}{parts}</div>"""
-    return console.frame("Stripe", PATH, who, body)
+def stripe_odoo_html(env: str):
+    def build(svc: Services, who: dict[str, Any], msg: str, err: str) -> str:
+        other = "test" if env == "live" else "live"
+        badge = f'<span class="badge {env}">{"LIVE" if env == "live" else "TEST"}</span>'
+        crumbs = (
+            f'<a href="{PATH}">Plugins</a> › <a href="{PATH}/stripe">Stripe</a> › {ENV_TITLE[env]}'
+        )
+        body = f"""{salesconsole.STYLE}{STYLE}<div class="sales plugins"><p>{crumbs}</p><h1>Odoo sync {badge}</h1>
+<p class="muted">Every payment, refund, fee and payout of your Stripe account as a bank statement line of one journal in your Odoo,
+with its customer, ready to match with invoices. A payment is booked in full, with Stripe's fee as its own line.
+<a href="{PATH}/stripe/{other}/odoo">{ENV_TITLE[other]}'s sync ›</a></p>
+{_note(msg, err)}{_sync_section(svc, E(who["csrf"]), env)}</div>"""
+        return console.frame("Stripe", PATH, who, body)
+
+    return build
 
 
 def _picks_form(svc: Services, csrf: str, env: str) -> str:
@@ -510,6 +580,20 @@ def _picks_form(svc: Services, csrf: str, env: str) -> str:
         )
     else:
         ticket_hint = ""
+    card = (
+        f"<p>Journal for card payments: <strong>{E(st['stripe_journal_name'])}</strong>, the journal Stripe is synced "
+        f'into. <a href="{PATH}/stripe/{env}/odoo">Change it in Stripe → Odoo sync</a>.</p>'
+        if st["stripe_journal"]
+        else "<label>Journal for card payments "
+        + sel(
+            "card_journal",
+            lists["journals"],
+            lambda r: r["name"],
+            st["card_journal"],
+            "— not booked —",
+        )
+        + "</label>"
+    )
     return f"""<form method="post" action="{PATH}/odoo/{env}/picks" class="f">
 <input type="hidden" name="csrf" value="{csrf}">
 <label>Company {sel("company", lists["companies"], lambda r: r["name"], st["company"], "— the key's default —")}</label>
@@ -517,7 +601,7 @@ def _picks_form(svc: Services, csrf: str, env: str) -> str:
 <label>Event tickets are invoiced as {sel("ticket_product", tickets, lambda r: r["display_name"], st["ticket_product"], "— Belfry's own “Event ticket” —")}</label>{ticket_hint}
 <label>VAT for people (price includes it) {sel("tax_included", lists["taxes"], tax, st["tax_included"], "— pick a tax —")}</label>
 <label>VAT for organisations (on top) {sel("tax_excluded", lists["taxes"], tax, st["tax_excluded"], "— pick a tax —")}</label>
-<label>Journal for card payments {sel("card_journal", lists["journals"], lambda r: r["name"], st["card_journal"], "— not booked —")}</label>
+{card}
 <label>Journal for payments marked by hand {sel("manual_journal", lists["journals"], lambda r: r["name"], st["manual_journal"], "— not booked —")}</label>
 <p class="hint">Belfry mails each invoice with its PDF to the buyer; Odoo doesn't send it.</p>
 <div class="actions"><button class="btn" type="submit">Save</button></div></form>"""
@@ -617,9 +701,11 @@ def register(app: FastAPI) -> None:
     async def stripe_page(request: Request):
         return await page(request, "Stripe", stripe_html)
 
-    @app.get("/console/plugins/stripe/odoo", response_class=HTMLResponse)
-    async def stripe_odoo_page(request: Request):
-        return await page(request, "Stripe", stripe_odoo_html)
+    @app.get("/console/plugins/stripe/{env}/odoo", response_class=HTMLResponse)
+    async def stripe_odoo_page(request: Request, env: str):
+        if env not in sales.ENVS:
+            return RedirectResponse(f"{PATH}/stripe", status_code=303)
+        return await page(request, "Stripe", stripe_odoo_html(env))
 
     @app.get("/console/plugins/stripe/{env}", response_class=HTMLResponse)
     async def stripe_env_page(request: Request, env: str):
@@ -674,10 +760,11 @@ def register(app: FastAPI) -> None:
         refused = st["ticket_product_refused"] and not ticketsales.odoo_product(st)
         return f"{ok}_no_ticket" if refused else ok
 
-    @app.post("/console/plugins/stripe/odoo/{env}/{what}")
+    @app.post("/console/plugins/stripe/{env}/odoo/{what}")
     async def stripe_sync(request: Request, env: str, what: str):
-        """The Odoo sync's buttons: journal (pick + cutoff), create, preview, run, switch."""
-        to = f"{PATH}/stripe/odoo"
+        """The Odoo sync's buttons: journal (pick, cutoff, contacts), create, confirm, cancel,
+        preview, run, switch."""
+        to = f"{PATH}/stripe/{env}/odoo" if env in sales.ENVS else f"{PATH}/stripe"
         me, form = await admin_form(request)
         if me is None or env not in sales.ENVS:
             return back(request, to, err="expired")
@@ -693,19 +780,32 @@ def register(app: FastAPI) -> None:
                     raise stripesync.Stop("date") from None
                 if day > dt.datetime.now(dt.UTC).date():
                     raise stripesync.Stop("date")
+                if not str(form.get("journal") or "").strip():
+                    stripesync.clear_journal(s, env)
+                    log.info("plugins: %s cleared the Stripe journal (%s)", by, env)
+                    return "sync_cleared"
+                sales.save_settings(
+                    s,
+                    {"stripe_sync_since": since, "stripe_no_partners": not form.get("partners")},
+                    env,
+                )
                 stripesync.pick_journal(s, env, str(form.get("journal") or ""))
-                if sales.settings(s, env)["stripe_sync_since"] != since:
-                    sales.save_settings(s, {"stripe_sync_since": since}, env)
                 return "sync_journal"
             if what == "create":
                 stripesync.create_journal(s, env, str(form.get("name") or ""))
-                log.info("plugins: %s made or picked the Stripe journal (%s)", by, env)
                 return "sync_journal"
+            if what == "confirm":
+                stripesync.confirm_journal(s, env)
+                log.info("plugins: %s picked the Stripe journal (%s)", by, env)
+                return "sync_journal"
+            if what == "cancel":
+                stripesync.cancel_journal(s, env)
+                return "sync_cancelled"
             if what == "preview":
                 stripesync.preview(s, env)
                 return "sync_preview"
             if what == "run":
-                stripesync.run(s, env)
+                stripesync.run(s, env, checked=bool(form.get("checked")))
                 log.info("plugins: %s synced Stripe into Odoo (%s)", by, env)
                 return "sync_done"
             if what == "switch":
@@ -722,6 +822,8 @@ def register(app: FastAPI) -> None:
         try:
             return back(request, to, msg=await run_in_threadpool(do))
         except stripesync.Stop as stop:
+            if stop.cause == "confirm":
+                return back(request, to, msg="sync_confirm")
             if what in ("preview", "run") and stop.cause in stripesync.CAUSES:
                 # kept for the page; an admin pressing the button needs no mail
                 await run_in_threadpool(stripesync.failed, s, env, stop.cause, False)
@@ -787,7 +889,8 @@ def register(app: FastAPI) -> None:
                 "ticket_product_refused": False,
                 "tax_included": num("tax_included"),
                 "tax_excluded": num("tax_excluded"),
-                "card_journal": num("card_journal"),
+                # the sync's journal is the card payments' (one journal): not picked here then
+                "card_journal": sales.settings(s, env)["stripe_journal"] or num("card_journal"),
                 "manual_journal": num("manual_journal"),
             },
             env,

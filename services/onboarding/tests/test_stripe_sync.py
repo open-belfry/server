@@ -1,6 +1,7 @@
 """Stripe's money as bank statement lines of one Odoo journal (stripesync.py; the console's
 Plugins → Stripe → Odoo sync): a preview first, nothing made twice, a late refund, a chunk Odoo
-refuses, a key without rights, the lock date, another Stripe account, and no personal data."""
+refuses, a key without rights, the lock date, another Stripe account, contacts, one journal,
+the rhythm, and no personal data outside Odoo."""
 
 # ruff: noqa: F811
 from __future__ import annotations
@@ -73,7 +74,11 @@ class SyncOdoo(FakeSellerOdoo):
 
 def bt(n: int, kind: str = "charge", amount: int = 10000, fee: int = 320, **more) -> dict:
     """A balance transaction. A charge carries a customer's address, as Stripe's does."""
-    src = {"id": f"ch_{n}", "metadata": {}, "receipt_email": SECRET_MAIL}
+    src = {
+        "id": f"ch_{n}",
+        "metadata": {},
+        "billing_details": {"name": "Lina Moreau", "email": SECRET_MAIL.upper()},
+    }
     src.update(more.pop("source", {}))
     return {
         "id": f"txn_{n:03d}",
@@ -121,8 +126,22 @@ def world_(admin, router, monkeypatch):
 
     router.get("https://api.stripe.com/v1/account").mock(side_effect=acct)
     router.get("https://api.stripe.com/v1/balance_transactions").mock(side_effect=listing)
-    sales.save_settings(rsvc, {"stripe_journal": 1, "stripe_sync_since": "2026-11-01"})
+    sales.save_settings(
+        rsvc, {"stripe_journal": 1, "card_journal": 1, "stripe_sync_since": "2026-11-01"}
+    )
     return rsvc, fake, state, ada_id
+
+
+def run(rsvc):
+    """A run by an admin who ticked the box of the first run."""
+    return stripesync.run(rsvc, "live", checked=True)
+
+
+def tick(rsvc):
+    """The tick's job, an hour after the last one."""
+    st = sales.store(rsvc)
+    st.set_sync("live", {**st.sync("live"), "tried_at": 0})
+    stripesync.round_(rsvc)
 
 
 def by_id(fake) -> dict[str, dict]:
@@ -138,36 +157,106 @@ def test_a_preview_first_then_nothing_is_made_twice(world_):
         bt(4, "stripe_fee", -200, 0, category="fee", description="Billing - Usage Fee"),
     ]
     with pytest.raises(stripesync.Stop) as stop:
-        stripesync.run(rsvc, "live")
+        run(rsvc)
     assert stop.value.cause == "no_preview" and not fake.lines()
     seen = stripesync.preview(rsvc, "live")
-    assert not fake.lines()  # a preview makes nothing
+    assert not fake.lines() and len(fake.records.get("res.partner", {})) == 0  # nothing made
     assert seen["count"] == 6 and seen["from"] == "2026-11-01" and seen["others"] == 1
+    assert seen["kinds"] == {"payments": 2, "fees": 3, "payouts": 1}
     # 100.00 − 3.20, twice; the payout −150.00; the fee −2.00
     assert seen["total"] == 2 * (10000 - 320) - 15000 - 200
-    last = stripesync.run(rsvc, "live")
-    assert last["added"] == 6
+    # the very first run needs the admin's word that Odoo won't count card payments twice
+    with pytest.raises(stripesync.Stop) as stop:
+        stripesync.run(rsvc, "live")
+    assert stop.value.cause == "check" and not fake.lines()
+    last = run(rsvc)
+    assert last["added"] == 6 and last["kinds"] == {"payments": 2, "fees": 3, "payouts": 1}
     got = by_id(fake)
     # a charge at its gross amount, Stripe's fee as its own line
     assert got["stripe:acct_1own:txn_001"]["amount"] == 100.0
     assert got["stripe:acct_1own:txn_001:fee"]["amount"] == -3.2
     assert got["stripe:acct_1own:txn_001"]["payment_ref"] == "INV/2026/0001 order ord1"
-    assert got["stripe:acct_1own:txn_002"]["payment_ref"] == "Stripe charge ch_2"
+    assert got["stripe:acct_1own:txn_002"]["payment_ref"] == f"Payment from {SECRET_MAIL}"
     # anything else at its net amount, one line
     assert got["stripe:acct_1own:txn_003"]["amount"] == -150.0
     assert got["stripe:acct_1own:txn_003"]["payment_ref"] == "Stripe payout 2026-11-04"
     assert got["stripe:acct_1own:txn_004"]["payment_ref"] == "Billing - Usage Fee"
     assert "stripe:acct_1own:txn_003:fee" not in got
     assert all(r["journal_id"] == 1 and r["date"] == "2026-11-01" for r in fake.lines())
+    assert not any(k.startswith("_") for r in fake.lines() for k in r)  # nothing private sent
     assert sales.settings(rsvc)["stripe_account"] == "acct_1Own"
-    # a second run, and the tick's: nothing more
+    # a second run (no box any more), and the tick's: nothing more
     assert stripesync.run(rsvc, "live")["added"] == 0
     sales.save_settings(rsvc, {"stripe_sync": True})
-    stripesync.round_(rsvc)
+    tick(rsvc)
     assert len(fake.lines()) == 6
 
 
-def test_no_personal_data_in_odoo_the_store_or_the_log(world_, caplog):
+def test_contacts_by_the_order_then_by_address_never_by_name(world_):
+    rsvc, fake, state, _a = world_
+    old = fake.add("res.partner", name="L. Moreau", email=SECRET_MAIL)
+    fake.add("res.partner", name="Lina Moreau", email=SECRET_MAIL)  # a newer one, same address
+    fake.add("res.partner", name="Sam Okoro", email="another@example.org")
+    state["bts"] = [
+        bt(1),
+        bt(2),
+        # the same name with another address is another person
+        bt(3, source={"billing_details": {"name": "Sam Okoro", "email": "sam@example.org"}}),
+        # no address: no contact, even with a name Odoo knows
+        bt(4, source={"billing_details": {"name": "Sam Okoro"}}),
+        bt(5, source={"billing_details": {"email": "j.doe@example.org"}}),
+        bt(6, "payout", -100, 0, source={"id": "po_1"}),
+    ]
+    stripesync.preview(rsvc, "live")
+    before = len(fake.records["res.partner"])
+    last = run(rsvc)
+    got = by_id(fake)
+    partners = fake.records["res.partner"]
+    assert got["stripe:acct_1own:txn_001"]["partner_id"] == old  # the oldest with that address
+    assert got["stripe:acct_1own:txn_002"]["partner_id"] == old
+    sam = got["stripe:acct_1own:txn_003"]["partner_id"]
+    assert partners[sam] == {"id": sam, "name": "Sam Okoro", "email": "sam@example.org"}
+    assert "partner_id" not in got["stripe:acct_1own:txn_004"]
+    assert partners[got["stripe:acct_1own:txn_005"]["partner_id"]]["name"] == "J Doe"
+    assert "partner_id" not in got["stripe:acct_1own:txn_006"]
+    assert "partner_id" not in got["stripe:acct_1own:txn_001:fee"]
+    assert last["contacts"] == 2 and len(partners) == before + 2
+    # who paid is in the line's note
+    note = json.loads(got["stripe:acct_1own:txn_001"]["narration"])
+    assert note["customerName"] == "Lina Moreau" and note["customerEmail"] == SECRET_MAIL
+    # opted out: no contact is looked up or made
+    sales.save_settings(rsvc, {"stripe_no_partners": True})
+    state["bts"].append(bt(7, source={"billing_details": {"email": "new@example.org"}}))
+    stripesync.run(rsvc, "live")
+    assert "partner_id" not in by_id(fake)["stripe:acct_1own:txn_007"]
+    assert len(partners) == before + 2
+
+
+def test_a_belfry_order_keeps_its_own_contact(world_, keycast):
+    rsvc, fake, state, _a = world_
+    from coincurve import PrivateKey
+
+    with TestClient(create_app(rsvc)) as c:
+        oid = buy(c, PrivateKey(), pay="invoice").json()["order"]
+    o = sales.store(rsvc).order(oid)
+    assert o["odoo_partner"]
+    state["bts"] = [
+        bt(
+            1,
+            source={
+                "metadata": {"belfry_order": oid, "invoice": "INV/2026/0001"},
+                "billing_details": {"name": "Card Holder", "email": "payer@example.org"},
+            },
+        )
+    ]
+    stripesync.preview(rsvc, "live")
+    n = len(fake.records["res.partner"])
+    run(rsvc)
+    assert fake.lines()[0]["partner_id"] == o["odoo_partner"]
+    assert len(fake.records["res.partner"]) == n  # the card holder is not a new contact
+
+
+def test_personal_data_only_in_odoo(world_, caplog):
     rsvc, fake, state, _a = world_
     state["bts"] = [
         bt(1),
@@ -178,33 +267,36 @@ def test_no_personal_data_in_odoo_the_store_or_the_log(world_, caplog):
     mailer.SENT.clear()
     with caplog.at_level(logging.DEBUG):
         stripesync.preview(rsvc, "live")
-        stripesync.run(rsvc, "live")
+        run(rsvc)
         state["status"] = 403
         with pytest.raises(stripesync.Stop):
             stripesync.plan(rsvc, "live")
         stripesync.failed(rsvc, "live", "rights")
-    everything = json.dumps(fake.lines()) + json.dumps(sales.store(rsvc).sync("live"))
-    everything += caplog.text + "".join(m.as_string() for m in mailer.SENT)
-    assert "lina" not in everything and "@example.org" not in everything.replace(
-        "ada@example.org", ""
-    )
-    assert by_id(fake)["stripe:acct_1own:txn_003"]["payment_ref"] == "Stripe fee"
+    assert SECRET_MAIL in json.dumps(fake.lines())  # Odoo is the seller's own books
+    kept = json.dumps(sales.store(rsvc).sync("live")) + caplog.text
+    kept += "".join(m.as_string() for m in mailer.SENT)
+    assert "lina" not in kept.lower() and "moreau" not in kept.lower()
+    assert "@example.org" not in kept.replace("ada@example.org", "")
 
 
-def test_the_tick_is_off_until_turned_on_and_finds_a_late_refund(world_):
+def test_the_tick_does_nothing_while_off_then_finds_a_late_refund(world_):
     rsvc, fake, state, _a = world_
     state["bts"] = [bt(n) for n in range(1, 4)]
-    stripesync.round_(rsvc)  # the switch is off: Stripe isn't even asked
-    assert not state["asked"] and not fake.lines()
-    stripesync.preview(rsvc, "live")
-    stripesync.run(rsvc, "live")
+    calls = len(fake.calls)
+    tick(rsvc)  # the switch is off: neither Stripe nor Odoo is asked
+    assert not state["asked"] and len(fake.calls) == calls and not fake.lines()
+    # on, but never synced by hand: still nothing
     sales.save_settings(rsvc, {"stripe_sync": True})
+    tick(rsvc)
+    assert not state["asked"] and len(fake.calls) == calls
+    stripesync.preview(rsvc, "live")
+    run(rsvc)
     # weeks later a new payment, and a refund Stripe dates BEFORE the newest line we made
     state["bts"].append(bt(600))
-    stripesync.round_(rsvc)
+    tick(rsvc)
     state["bts"].append(bt(590, "refund", -10000, -320, source={"id": "re_9"}))
     state["asked"].clear()
-    stripesync.round_(rsvc)
+    tick(rsvc)
     got = by_id(fake)
     assert got["stripe:acct_1own:txn_590"]["amount"] == -100.0
     assert got["stripe:acct_1own:txn_590:fee"]["amount"] == 3.2  # Stripe gives the fee back
@@ -214,18 +306,64 @@ def test_the_tick_is_off_until_turned_on_and_finds_a_late_refund(world_):
     assert len(fake.lines()) == 2 * 5
 
 
+def test_once_an_hour_and_after_a_webhook(world_):
+    rsvc, fake, state, _a = world_
+    from belfry_onboarding.stripe_sig import sign_header
+
+    from .test_sales_stripe import WHSEC
+
+    sales.set_secret(rsvc, "stripe_webhook_secret", WHSEC)
+    state["bts"] = [bt(1)]
+    stripesync.preview(rsvc, "live")
+    run(rsvc)
+    st = sales.store(rsvc)
+
+    def hook(c, kind, secret=WHSEC, live=True):
+        body = json.dumps({"id": f"evt_{kind}_{live}", "type": kind, "livemode": live}).encode()
+        return c.post(
+            "/hooks/stripe",
+            content=body,
+            headers={**H, "Stripe-Signature": sign_header(secret, body)},
+        )
+
+    with TestClient(create_app(rsvc)) as c:
+        # off: an event sets no mark
+        assert hook(c, "payout.paid").status_code == 200
+        assert not st.sync("live").get("due")
+        sales.save_settings(rsvc, {"stripe_sync": True})
+        stripesync.round_(rsvc)  # the first tick after turning on
+        state["asked"].clear()
+        state["bts"].append(bt(2))
+        stripesync.round_(rsvc)  # within the hour, nothing heard: Stripe is not asked
+        assert not state["asked"] and len(fake.lines()) == 2
+        # an event with a wrong signature, or of the other mode, sets nothing
+        assert hook(c, "charge.refunded", secret="whsec_" + "x" * 32).status_code == 400
+        hook(c, "charge.refunded", live=False)
+        assert not st.sync("live").get("due")
+        # a verified one of a type the checkout doesn't use: 200 at once, and the mark
+        r = hook(c, "charge.refunded")
+        assert r.status_code == 200 and r.json() == {"result": "ignored"}
+        assert st.sync("live")["due"] is True
+        stripesync.round_(rsvc)
+        assert len(fake.lines()) == 4 and not st.sync("live").get("due")
+        # one mark, one sync
+        state["asked"].clear()
+        stripesync.round_(rsvc)
+        assert not state["asked"]
+
+
 def test_many_pages_and_a_chunk_odoo_refuses(world_):
     rsvc, fake, state, _a = world_
     state["bts"] = [bt(n, fee=0) for n in range(1, 231)]
     fake.refuse_ids = {"stripe:acct_1own:txn_150"}
     stripesync.preview(rsvc, "live")
     assert len(state["asked"]) == 3  # 230 transactions, 100 a page
-    last = stripesync.run(rsvc, "live")
+    last = run(rsvc)
     # the chunk with the refused line went one by one: only that line is missing
     assert last["added"] == 229 and last["skipped"] == {"refused": 1}
     assert "stripe:acct_1own:txn_150" not in by_id(fake)
     fake.refuse_ids = set()
-    assert stripesync.run(rsvc, "live")["added"] == 1  # it stayed due
+    assert run(rsvc)["added"] == 1  # it stayed due
     assert len(fake.lines()) == 230
 
 
@@ -235,34 +373,34 @@ def test_odoo_down_halfway_leaves_the_rest_due(world_):
     stripesync.preview(rsvc, "live")
     fake.down_at_create = 2  # the second chunk
     with pytest.raises(stripesync.Stop) as stop:
-        stripesync.run(rsvc, "live")
+        run(rsvc)
     assert stop.value.cause == "odoo_down" and len(fake.lines()) == 100
-    assert stripesync.run(rsvc, "live")["added"] == 50
+    assert run(rsvc)["added"] == 50
 
 
 def test_a_key_without_rights_stops_the_sync_with_one_mail(world_):
     rsvc, fake, state, _a = world_
     state["bts"] = [bt(1)]
     stripesync.preview(rsvc, "live")
-    stripesync.run(rsvc, "live")
+    run(rsvc)
     sales.save_settings(rsvc, {"stripe_sync": True})
     state["status"] = 403
     mailer.SENT.clear()
-    stripesync.round_(rsvc)
+    tick(rsvc)
     assert sales.store(rsvc).sync("live")["error"] == "rights"
     mails = [m for m in mailer.SENT if "Stripe sync" in str(m["Subject"])]
-    assert len(mails) == 1
-    stripesync.round_(rsvc)  # the next tick waits, and says nothing more
+    assert len(mails) == 1 and "/plugins/stripe/live/odoo" in mails[0].as_string()
+    tick(rsvc)  # the next tick waits, and says nothing more
     assert len([m for m in mailer.SENT if "Stripe sync" in str(m["Subject"])]) == 1
-    # an hour past the wait: tried again, the same cause is not mailed twice
+    # past the wait: tried again, the same cause is not mailed twice
     st = sales.store(rsvc)
     st.set_sync("live", {**st.sync("live"), "error_at": 1})
-    stripesync.round_(rsvc)
+    tick(rsvc)
     assert len([m for m in mailer.SENT if "Stripe sync" in str(m["Subject"])]) == 1
     state["status"] = 200
     st.set_sync("live", {**st.sync("live"), "error_at": 1})
     state["bts"].append(bt(2))
-    stripesync.round_(rsvc)
+    tick(rsvc)
     assert not sales.store(rsvc).sync("live")["error"] and len(fake.lines()) == 4
 
 
@@ -272,22 +410,22 @@ def test_the_lock_date_skips_and_reports_without_moving_the_cutoff(world_):
     state["bts"] = [bt(1, fee=0), bt(30, fee=0)]  # 1 Nov (locked) and 2 Nov
     seen = stripesync.preview(rsvc, "live")
     assert seen["count"] == 1 and seen["skipped"] == {"locked": 1}
-    last = stripesync.run(rsvc, "live")
+    last = run(rsvc)
     assert last["added"] == 1 and last["skipped"] == {"locked": 1}
     assert sales.settings(rsvc)["stripe_sync_since"] == "2026-11-01"
     fake.records["res.company"][1]["fiscalyear_lock_date"] = False
-    assert stripesync.run(rsvc, "live")["added"] == 1  # the accountant reopened: it was due
+    assert run(rsvc)["added"] == 1  # the accountant reopened: it was due
 
 
 def test_another_stripe_account_or_currency_is_refused(world_):
     rsvc, fake, state, _a = world_
     state["bts"] = [bt(1)]
     stripesync.preview(rsvc, "live")
-    stripesync.run(rsvc, "live")
+    run(rsvc)
     state["account"] = "acct_2Other"
-    for fn in (stripesync.preview, stripesync.run):
+    for fn in (lambda: stripesync.preview(rsvc, "live"), lambda: run(rsvc)):
         with pytest.raises(stripesync.Stop) as stop:
-            fn(rsvc, "live")
+            fn()
         assert stop.value.cause == "wrong_account"
     assert len(fake.lines()) == 2
     state["account"], state["currency"] = "acct_1Own", "usd"
@@ -312,7 +450,8 @@ def test_checkout_works_with_a_key_that_may_not_read_the_balance(world_, router)
     state["status"] = 403  # every read of the account or the balance is refused
     sales.save_settings(rsvc, {"stripe_sync": True})
     st = sales.store(rsvc)
-    st.set_sync("live", {"preview": {"journal": 1, "cutoff": "2026-11-01", "account": "acct_1Own"}})
+    seen = {"journal": 1, "cutoff": "2026-11-01", "account": "acct_1Own"}
+    st.set_sync("live", {"preview": seen, "last": {"at": "2026-11-02T00:00:00Z", "added": 1}})
     with TestClient(create_app(rsvc)) as c:
         sales.tick(rsvc, force=True)
         assert st.sync("live")["error"] == "rights"
@@ -320,28 +459,81 @@ def test_checkout_works_with_a_key_that_may_not_read_the_balance(world_, router)
         assert r.status_code == 201 and r.json()["card_url"].endswith("cs_1")
 
 
-def test_a_journal_by_name_and_a_new_one_only_on_the_button(world_):
+def test_one_journal_for_the_sync_and_card_payments_after_a_confirmation(world_):
     rsvc, fake, state, _a = world_
-    sales.save_settings(rsvc, {"stripe_journal": None})
-    assert [j["label"] for j in stripesync.journals(rsvc, "live")] == ["Bank (BNK1)"]
-    with pytest.raises(stripesync.Stop):
+    other = fake.add("account.journal", name="Cards", code="CRD", type="bank", company_id=[1, "X"])
+    sales.save_settings(rsvc, {"stripe_journal": None, "card_journal": None})
+    assert [j["label"] for j in stripesync.journals(rsvc, "live")] == ["Bank (BNK1)", "Cards (CRD)"]
+    with pytest.raises(stripesync.Stop) as stop:
         stripesync.pick_journal(rsvc, "live", "Nope")
-    assert stripesync.pick_journal(rsvc, "live", " bank (bnk1) ")["id"] == 1
+    assert stop.value.cause == "journal_gone"
+    # (a) no card journal yet: asked first, nothing saved
+    with pytest.raises(stripesync.Stop) as stop:
+        stripesync.pick_journal(rsvc, "live", " bank (bnk1) ")
+    assert stop.value.cause == "confirm"
+    st = sales.settings(rsvc)
+    assert st["stripe_journal"] is None and st["card_journal"] is None
+    assert sales.store(rsvc).sync("live")["pending"] == {"id": 1, "label": "Bank (BNK1)", "was": ""}
+    stripesync.cancel_journal(rsvc, "live")
+    assert not sales.store(rsvc).sync("live").get("pending")
+    with pytest.raises(stripesync.Stop):
+        stripesync.pick_journal(rsvc, "live", "Bank")
+    stripesync.confirm_journal(rsvc, "live")
+    st = sales.settings(rsvc)
+    assert st["stripe_journal"] == 1 and st["card_journal"] == 1
+    # the same journal again (the cutoff changed): nothing to confirm
+    assert stripesync.pick_journal(rsvc, "live", "Bank")["id"] == 1
+    # (b) another journal than the card payments': confirmed with both names
+    stripesync.preview(rsvc, "live")
+    with pytest.raises(stripesync.Stop):
+        stripesync.pick_journal(rsvc, "live", "Cards")
+    pending = sales.store(rsvc).sync("live")["pending"]
+    assert pending == {"id": other, "label": "Cards (CRD)", "was": "Bank (BNK1)"}
+    assert sales.settings(rsvc)["card_journal"] == 1 and stripesync.previewed(rsvc, "live")
+    stripesync.confirm_journal(rsvc, "live")
+    st = sales.settings(rsvc)
+    assert st["stripe_journal"] == other and st["card_journal"] == other
+    assert not stripesync.previewed(rsvc, "live") and not st["stripe_sync"]  # a new preview
+    # (c) clearing the sync's journal leaves the card payments' journal
+    stripesync.clear_journal(rsvc, "live")
+    st = sales.settings(rsvc)
+    assert st["stripe_journal"] is None and st["card_journal"] == other
+
+
+def test_picking_a_journal_books_nothing_back(world_, keycast):
+    rsvc, fake, _state, _a = world_
+    from coincurve import PrivateKey
+
+    sales.save_settings(rsvc, {"stripe_journal": None, "card_journal": None})
+    with TestClient(create_app(rsvc)) as c:
+        oid = buy(c, PrivateKey(), pay="invoice").json()["order"]
+    st = sales.store(rsvc)
+    sales.mark_paid(rsvc, oid, "card", "pi_1")
+    o = st.order(oid)
+    assert "payment_not_booked" in o["flags"]
+    stripesync.pick_journal(rsvc, "live", "Bank", confirmed=True)
+    sales.tick(rsvc, force=True)
+    # (d) the order paid before the pick stays as it was: no payment is registered for it
+    assert "payment_not_booked" in st.order(oid)["flags"]
+    assert not fake.records.get("account.payment.register")
+
+
+def test_a_new_journal_only_on_the_button(world_):
+    rsvc, fake, state, _a = world_
     for bad in ("", "x" * 61):
         with pytest.raises(stripesync.Stop) as stop:
             stripesync.create_journal(rsvc, "live", bad)
         assert stop.value.cause == "name"
-    made = stripesync.create_journal(rsvc, "live", "Stripe")
+    with pytest.raises(stripesync.Stop) as stop:
+        stripesync.create_journal(rsvc, "live", "Stripe")  # made, and to be confirmed
+    assert stop.value.cause == "confirm" and len(fake.records["account.journal"]) == 3
+    made = stripesync.confirm_journal(rsvc, "live")
     assert fake.records["account.journal"][made["id"]]["type"] == "bank"
     st = sales.settings(rsvc)
     assert st["stripe_journal"] == made["id"] and st["stripe_journal_name"] == "Stripe (STRI)"
     # the same name again picks it: no second journal
     assert stripesync.create_journal(rsvc, "live", "stripe")["id"] == made["id"]
     assert len(fake.records["account.journal"]) == 3
-    # another journal than the one previewed: a new preview is needed
-    stripesync.preview(rsvc, "live")
-    stripesync.pick_journal(rsvc, "live", "Bank")
-    assert not stripesync.previewed(rsvc, "live")
     # a Stripe account in another currency gets no journal
     state["currency"] = "usd"
     with pytest.raises(stripesync.Stop) as stop:
@@ -351,56 +543,91 @@ def test_a_journal_by_name_and_a_new_one_only_on_the_button(world_):
 
 def test_the_pages(world_):
     rsvc, fake, state, ada_id = world_
-    sales.save_settings(rsvc, {"stripe_journal": None})
+    sales.save_settings(rsvc, {"stripe_journal": None, "card_journal": None})
     state["bts"] = [bt(1)]
+    sync = "/plugins/stripe/live/odoo"
     with TestClient(create_app(rsvc), base_url="https://belfry.belfry.test") as c:
         signed_in(c, rsvc, ada_id)
         t = c.get("/plugins/stripe", headers=H).text
         # the main page: a summary, no form, no webhook address
         assert "<form" not in t.split('class="sales plugins"')[1]
-        assert "/plugins/stripe/live" in t and "/plugins/stripe/test" in t
-        assert "/plugins/stripe/odoo" in t and "Off: no journal picked" in t
+        assert 'href="/plugins/stripe/live"' in t and 'href="/plugins/stripe/test"' in t
+        assert 'href="/plugins/stripe/live/odoo"' in t and 'href="/plugins/stripe/test/odoo"' in t
+        assert "Off: no journal picked" in t and "Odoo is not connected" in t  # live, test
         t = c.get("/plugins/stripe/live", headers=H).text
         assert "https://belfry.belfry.test/hooks/stripe" in t and "hooks/stripe/test" not in t
         assert "Balance transaction sources" in t and "k" * 20 not in t
         assert "hooks/stripe/test" in c.get("/plugins/stripe/test", headers=H).text
-        r = c.get("/plugins/stripe/nope", headers=H, follow_redirects=False)
-        assert r.status_code == 303
-        t = c.get("/plugins/stripe/odoo", headers=H).text
-        assert 'value="Bank (BNK1)"' in t and "Sync now" not in t and "Test</h2>" not in t
+        for gone in ("/plugins/stripe/nope", "/plugins/stripe/nope/odoo", "/plugins/stripe/odoo"):
+            assert c.get(gone, headers=H, follow_redirects=False).status_code == 303
+        # the test environment has its own page; without a test Odoo it only says so
+        t = c.get("/plugins/stripe/test/odoo", headers=H).text
+        assert "Connect your test Odoo" in t and 'name="journal"' not in t
+        t = c.get(sync, headers=H).text
+        assert 'value="Bank (BNK1)"' in t and "Sync now" not in t
         # saving a key lands back on that environment's page
         r = post(c, "/plugins/stripe/test", key="rk_test_" + "t" * 24)
         assert r.headers["location"].endswith("/plugins/stripe/test")
-        # the journal, a preview, then the run
-        r = post(c, "/plugins/stripe/odoo/live/journal", journal="Bank (BNK1)", since="2026-11-01")
-        assert r.status_code == 303 and sales.settings(rsvc)["stripe_journal"] == 1
-        t = c.get("/plugins/stripe/odoo", headers=H).text
-        assert "Sync now</button>" in t and "disabled>Sync now" in t
-        post(c, "/plugins/stripe/odoo/live/run")
+        # the journal is confirmed in the page's own words before anything changes
+        r = post(c, sync + "/journal", journal="Bank (BNK1)", since="2026-11-01", partners="1")
+        assert r.status_code == 303 and sales.settings(rsvc)["stripe_journal"] is None
+        t = c.get(sync, headers=H).text
+        assert (
+            "Use Bank (BNK1) for Stripe?" in t and "card payments of new orders are booked in" in t
+        )
+        post(c, sync + "/confirm")
+        st = sales.settings(rsvc)
+        assert st["stripe_journal"] == 1 and st["card_journal"] == 1
+        assert not st["stripe_no_partners"]
+        # Plugins → Odoo shows the card payments' journal as text, and saving there keeps it
+        t = c.get("/plugins/odoo", headers=H).text
+        assert "Change it in Stripe → Odoo sync" in t and 'name="card_journal"' not in t
+        post(c, "/plugins/odoo/live/picks", tax_included="10", tax_excluded="11")
+        assert sales.settings(rsvc)["card_journal"] == 1
+        # a preview, then the run
+        t = c.get(sync, headers=H).text
+        assert "disabled>Sync now" in t and "Preview first" in t
+        post(c, sync + "/run", checked="1")
         assert not fake.lines()  # no preview yet
-        post(c, "/plugins/stripe/odoo/live/switch", on="1")
+        post(c, sync + "/switch", on="1")
         assert not sales.settings(rsvc)["stripe_sync"]  # never synced by hand yet
-        post(c, "/plugins/stripe/odoo/live/preview")
-        t = c.get("/plugins/stripe/odoo", headers=H).text
-        assert "2 lines would be added" in t and "total 96.80" in t
-        assert "did not come from this belfry" in t and "disabled>Sync now" not in t
-        post(c, "/plugins/stripe/odoo/live/run")
+        post(c, sync + "/preview")
+        t = c.get(sync, headers=H).text
+        assert "2 lines would be added" in t and "(1 payment, 1 fee)" in t and "total 96.80" in t
+        assert "come from this belfry" in t and 'name="checked"' in t
+        post(c, sync + "/run")
+        assert not fake.lines()  # the first run needs the box
+        assert "Tick the box first" in c.get(sync, headers=H).text
+        post(c, sync + "/run", checked="1")
         assert len(fake.lines()) == 2
-        t = c.get("/plugins/stripe/odoo", headers=H).text
-        assert "2 lines added" in t
-        post(c, "/plugins/stripe/odoo/live/switch", on="1")
+        t = c.get(sync, headers=H).text
+        assert "2 lines added (1 payment, 1 fee) · 1 contact made" in t
+        assert 'name="checked"' not in t and "would be added" not in t
+        # the page never shows who paid
+        assert "Lina" not in t and "lina" not in t
+        post(c, sync + "/switch", on="1")
         assert sales.settings(rsvc)["stripe_sync"]
+        assert "Every hour, and after each payment or payout" in c.get(sync, headers=H).text
         assert "On · Bank (BNK1)" in c.get("/plugins/stripe", headers=H).text
-        # a refusal is a state on the page, in fixed words
+        # contacts off
+        post(c, sync + "/journal", journal="Bank (BNK1)", since="2026-11-01")
+        assert sales.settings(rsvc)["stripe_no_partners"]
+        # a refusal is a state on the page, in fixed words, with Try again
         state["status"] = 403
-        post(c, "/plugins/stripe/odoo/live/preview")
-        t = c.get("/plugins/stripe/odoo", headers=H).text
-        assert "may not read the balance" in t and SECRET_MAIL not in t
+        post(c, sync + "/preview")
+        t = c.get(sync, headers=H).text
+        assert "may not read the balance" in t and "Try again" in t and SECRET_MAIL not in t
+        assert "Needs attention" in c.get("/plugins/stripe", headers=H).text
         # without the csrf, or as a member, nothing happens
-        r = c.post("/plugins/stripe/odoo/live/switch", data={"on": ""}, headers=H)
+        c.post(sync + "/switch", data={"on": ""}, headers=H)
         assert sales.settings(rsvc)["stripe_sync"]
         _bob, bob_id = person(rsvc, "bob@example.org", "Bob")
         signed_in(c, rsvc, bob_id)
-        assert c.get("/plugins/stripe/odoo", headers=H).status_code == 403
-        post(c, "/plugins/stripe/odoo/live/create", name="Mine")
+        assert c.get(sync, headers=H).status_code == 403
+        post(c, sync + "/create", name="Mine")
         assert len(fake.records["account.journal"]) == 2
+        # an admin empties the journal: the sync is off, card payments stay where they were
+        signed_in(c, rsvc, ada_id)
+        post(c, sync + "/journal", journal="", since="2026-11-01")
+        st = sales.settings(rsvc)
+        assert st["stripe_journal"] is None and st["card_journal"] == 1 and not st["stripe_sync"]

@@ -91,6 +91,7 @@ ODOO_KEYS = (
     "stripe_account",
     "stripe_sync",
     "stripe_sync_since",
+    "stripe_no_partners",
 )
 HOLD_DAYS = 7
 REMIND_DAYS = 2  # one reminder this long before the hold ends
@@ -700,6 +701,7 @@ def settings(svc: Services, env: str = "live") -> dict[str, Any]:
         "stripe_account": st.get("stripe_account") or None,
         "stripe_sync": bool(st.get("stripe_sync")),
         "stripe_sync_since": st.get("stripe_sync_since") or "",
+        "stripe_no_partners": bool(st.get("stripe_no_partners")),
     }
     if _env(env) == "test":
         t = _param(svc, TEST_SETTINGS_PARAM)
@@ -713,6 +715,7 @@ def settings(svc: Services, env: str = "live") -> dict[str, Any]:
         out["stripe_journal_name"] = out["stripe_journal_name"] or ""
         out["stripe_sync"] = bool(out["stripe_sync"])
         out["stripe_sync_since"] = out["stripe_sync_since"] or ""
+        out["stripe_no_partners"] = bool(out["stripe_no_partners"])
         out["company_name"] = t.get("company_name") or out.get("company_name") or ""
         out["fallback_products"] = {}  # the server's ACCOUNTING_PRODUCTS are production's
     return out

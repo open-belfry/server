@@ -251,6 +251,12 @@ def register(app: FastAPI) -> None:
             return JSONResponse({"error": "not JSON"}, status_code=400)
         if not isinstance(event, dict) or not event.get("id"):
             return JSONResponse({"error": "not a Stripe event"}, status_code=400)
+        from . import stripesync
+
+        # something moved at Stripe, in this environment's mode: the Odoo sync, when it is on,
+        # runs at the next tick. Any event type counts (a payout, a refund), used here or not.
+        if livemode_ok(s, event, env):
+            await run_in_threadpool(stripesync.nudge, s, env)
         st = sales.store(s)
         # Stripe's ids are unique per account and mode; the environment keeps the two apart
         eid = str(event["id"]) if env == "live" else f"test:{event['id']}"
