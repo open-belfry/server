@@ -142,6 +142,15 @@ def ticket(w: World, host: PrivateKey, tid: str, title: str, **opts):
     return w.put(host, 30402, tags)
 
 
+def apply_new(c, key, tid, name, email):
+    """Someone with no account applies: the code mailed to their address, then the account
+    (events.apply_verify). The second answer."""
+    r = call(c, key, "POST", f"/{D}/apply", {"ticket": tid, "name": name, "email": email})
+    assert r.status_code == 202 and r.json() == {"state": "code_sent"}, r.text
+    code = mailer.SENT[-1]["Subject"][:6]
+    return call(c, key, "POST", f"/{D}/apply/verify", {"email": email, "code": code})
+
+
 def call(c, key, method, path, data=None):
     body = json.dumps(data).encode() if data is not None else b""
     time.sleep(1.05)  # the same signed request twice in a second is a replay
@@ -353,13 +362,7 @@ def test_an_application_from_someone_new_and_the_hosts_answer(rsvc, world, keyca
         assert r.json()["error"] == "needs_application"
         r = call(c, session, "POST", f"/{D}/apply", {"ticket": "sp", "name": "Gus"})
         assert r.status_code == 422 and r.json()["error"] == "email_needed"
-        r = call(
-            c,
-            session,
-            "POST",
-            f"/{D}/apply",
-            {"ticket": "sp", "name": "Gus", "email": "gus@example.org"},
-        )
+        r = apply_new(c, session, "sp", "Gus", "gus@example.org")
         assert r.status_code == 200 and r.json()["needs_request"] is True
         ident = r.json()["pubkey"]
         row = rsvc.odoo.search_read(
@@ -423,13 +426,7 @@ def test_a_declined_application_and_a_members_own_request(rsvc, world, keycast):
         # a member publishes their own 9021 (they are on the relay)
         r = call(c, bea, "POST", f"/{D}/apply", {"ticket": "sp"})
         assert r.status_code == 409 and r.json()["error"] == "publish_yourself"
-        r = call(
-            c,
-            PrivateKey(),
-            "POST",
-            f"/{D}/apply",
-            {"ticket": "sp", "name": "Ivy", "email": "ivy@example.org"},
-        )
+        r = apply_new(c, PrivateKey(), "sp", "Ivy", "ivy@example.org")
         ivy = r.json()["pubkey"]
         world.put(ada, 9001, [["h", GROUP], ["p", ivy]])
         mailer.SENT.clear()
@@ -454,13 +451,7 @@ def test_the_waitlist_when_full(rsvc, world, keycast):
         )
         assert r.json()["error"] == "use_join"  # places left: take one
         assert call(c, bea, "POST", f"/{D}/join", {"ticket": "std"}).status_code == 200
-        r = call(
-            c,
-            PrivateKey(),
-            "POST",
-            f"/{D}/apply",
-            {"ticket": "std", "name": "Ivy", "email": "ivy@example.org"},
-        )
+        r = apply_new(c, PrivateKey(), "std", "Ivy", "ivy@example.org")
         assert r.status_code == 200 and r.json()["waitlist"] is True
 
 

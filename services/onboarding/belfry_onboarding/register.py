@@ -1741,9 +1741,7 @@ class Register(OdooApi):
         has no end while the card is theirs (``card_retire`` / ``card_reset`` put the usual
         end back). Returns the pass's end date."""
         with self._lock:
-            self._write(
-                "belfry.pass", [int(pass_id)], {"date_end": FOREVER, "guest_card": card_id}
-            )
+            self._write("belfry.pass", [int(pass_id)], {"date_end": FOREVER, "guest_card": card_id})
         return FOREVER
 
     def _card_steward_back(self, card_id: str) -> None:
@@ -1856,8 +1854,7 @@ class Register(OdooApi):
     def card_claim_by_token(self, card_id: str, token_hash: str) -> dict[str, Any] | None:
         with self._lock:
             row = self._db.execute(
-                f"SELECT {self.CLAIM_FIELDS} FROM card_claims "
-                "WHERE card_id = ? AND token_hash = ?",
+                f"SELECT {self.CLAIM_FIELDS} FROM card_claims WHERE card_id = ? AND token_hash = ?",
                 (card_id, token_hash),
             ).fetchone()
         return self._claim_row(row) if row else None
@@ -2382,7 +2379,8 @@ class Register(OdooApi):
     def _m_belfry_key_code_send(
         self, model, email, pubkey, app_name=False, purpose=False, data=False, *_a, **_k
     ):
-        """PURPOSE ``apply`` / ``login`` (applyverified.py) / ``card`` (cards.py): the mail's
+        """PURPOSE ``apply`` / ``login`` (applyverified.py) / ``card`` (cards.py) / ``event``
+        (an application to an event by someone new, events.py): the mail's
         own words, and a code that only ``check_key_code`` with the same purpose takes; DATA
         rides on the code and comes back with the right one (what the person filled in before
         proving the address)."""
@@ -2426,6 +2424,27 @@ class Register(OdooApi):
         if purpose == "card" and isinstance(card_mail, dict):
             self._card_code_mail(email, code, card_mail)
             return {"state": "sent", "expires_at": expires}
+        if purpose == "event":
+            # the event's title comes from the event itself (events.apply), never from a URL
+            words = card_mail if isinstance(card_mail, dict) else {}
+            title = " ".join(str(words.get("title") or "").split())[:120] or "the event"
+            what = (
+                f"to join the waitlist of {title}"
+                if words.get("waitlist")
+                else f"to apply to {title}"
+            )
+            self.mailer.send(
+                email,
+                f"{code} is your code {what}",
+                [
+                    f"Your code {what}: {code}",
+                    "Enter it on the page where you applied: your application is sent once "
+                    "the code is right.",
+                    f"It works for {minutes} minutes. If you did not ask for it, "
+                    "ignore this mail: nothing is kept.",
+                ],
+            )
+            return {"state": "sent", "expires_at": expires}
         if purpose in ("apply", "login", "card"):  # card: a printed card's first scan (cards.py)
             what = (
                 f"to apply to {self.mailer.name}"
@@ -2437,8 +2456,7 @@ class Register(OdooApi):
                 f"{code} is your code {what}",
                 [
                     f"Your code {what}: {code}",
-                    f"It works for {minutes} minutes. If you did not ask for it, "
-                    "ignore this mail.",
+                    f"It works for {minutes} minutes. If you did not ask for it, ignore this mail.",
                 ],
             )
             return {"state": "sent", "expires_at": expires}
@@ -2494,6 +2512,86 @@ class Register(OdooApi):
                     and not c.get("used_at")
                 ):
                     self._write("belfry.key.code", [c["id"]], {"used_at": stamp()})
+
+    def key_code_used(self, email: str, pubkey: str, code: str, purpose: str) -> Any:
+        """The data of the code of EMAIL for PUBKEY and PURPOSE when CODE is that code and it
+        was used already, within its own lifetime: the same device asking again after an answer
+        that got lost (events.apply_verify). None otherwise. Counts no try: only who gave the
+        right code once, signing with the same key, gets here."""
+        email, pubkey = self._clean(email, pubkey)
+        typed = re.sub(r"\s", "", str(code or ""))
+        with self._lock:
+            used = [
+                c
+                for c in self._all("belfry.key.code")
+                if c["email"].lower() == email.lower()
+                and c["pubkey"] == pubkey
+                and c.get("purpose") == purpose
+                and c.get("used_at")
+            ]
+            rec = used[-1] if used else None
+            if (
+                rec is None
+                or rec["expires_at"] <= stamp()
+                or not hmac.compare_digest(rec["code_hash"], self._hash(rec["id"], typed))
+            ):
+                return None
+            return rec.get("data") or {}
+
+    def event_applicant(self, email: str) -> dict[str, Any] | None:
+        """The contact that has EMAIL (proven: only a right code puts an address on a contact)
+        and waits for an answer to an application to an event: ``{"partner", "pubkey"}``. Their
+        pass is pending, so the members' lookup (apps.member_by_email) does not see them."""
+        email = (email or "").strip().lower()
+        if "@" not in email:
+            return None
+        with self._lock:
+            ids = {
+                p["id"] for p in self._all("res.partner") if (p.get("email") or "").lower() == email
+            }
+            for p in self._all("belfry.pass"):
+                if (
+                    p.get("partner_id") in ids
+                    and p.get("guest_event")
+                    and p.get("state") == "pending"
+                    and p.get("keycast_pubkey")
+                ):
+                    return {"partner": p["partner_id"], "pubkey": p["keycast_pubkey"]}
+        return None
+
+    def event_applicant_pass(self, pubkey: str, channel: str, date_end: str) -> int | None:
+        """A pending guest pass of the event group CHANNEL for someone whose only passes wait
+        for an answer (an applicant to another event): on the same contact. None when the key
+        holds no pending event pass; the existing pass's id when they have one here."""
+        with self._lock:
+            mine = [
+                p
+                for p in self._all("belfry.pass")
+                if p.get("keycast_pubkey") == pubkey
+                and p.get("state") == "pending"
+                and p.get("guest_event")
+            ]
+            if not mine:
+                return None
+            here = [p for p in mine if p.get("guest_channel") == channel]
+            if here:
+                return here[0]["id"]
+            return self._create(
+                "belfry.pass",
+                {
+                    "partner_id": mine[0].get("partner_id"),
+                    "tier": "guest",
+                    "guest_channel": channel,
+                    "guest_days": 0,
+                    "guest_inviter": "",
+                    "guest_event": True,
+                    "keycast_pubkey": pubkey,
+                    "event_email": mine[0].get("event_email") or False,
+                    "date_start": now().date().isoformat(),
+                    "date_end": date_end,
+                    "state": "pending",
+                },
+            )
 
     def check_key_code(
         self, email: str, pubkey: str, code: str, purpose: str | None = None

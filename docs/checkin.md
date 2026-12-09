@@ -397,6 +397,69 @@ for every `/api/*` (the chat's origin is allowed). Cached 60 s by clients.
 - A zooid patch (0005) letting per-group admins moderate on the relay and listing them in 39001
   would make clients that only read 39001 see co-hosts too. Not done: a relay rebuild on every box.
 
+## Applying to an event (2026-12-09: someone new confirms a code)
+
+`POST /api/v1/events/<d>/apply`, NIP-98. For a ticket that takes an application (`closed`,
+or a price to ask for) or a full one (the waitlist). Rule EV-70.
+
+**Refusals, always first** (before any mail, before anything is stored): 404 `not_found` (no
+such event), 409 `cancelled`, 410 `ended`, 404 `no_ticket`, 403 `members_only`, 409
+`not_on_sale`, 409 `requires`, 409 `use_join` (the ticket is open and has places), 409
+`use_chat` (a website session), 409 `unsupported` (not the belfry's own register), 429
+`too_many`. A key that holds a ticket of the event already: 200 `{"already": true, "ticket"}`.
+
+**A key that has an account** (a member, a guest, or someone whose application to an event
+waits): unchanged, no code. A member gets 409 `publish_yourself` (their own 9021 goes to the
+group). Anyone else sends `{"ticket", "request"}`, `request` being their signed kind 9021 (`h`
+= the event's group, `ticket`, `waitlist` when the ticket is full, at most 2000 characters, at
+most 10 minutes old; 422 `request_needed` / `bad_request`) → 200 `{"applied": true,
+"waitlist", "ticket"}`; the hosts are mailed. 503 `relay` when it can't be handed in.
+
+**A key nobody knows** (someone new): two calls.
+
+1. `POST /events/<d>/apply` `{"ticket", "name", "email"}` → **202 `{"state": "code_sent"}`**. A
+   6-digit code is mailed to the address; the mail names the event by its own title. Nothing is
+   written to the register: no contact, no pass, no account in the signer. What was sent
+   (ticket, name) is kept only with the code, bound to the event, the address and the signing
+   key; the code works for 10 minutes and five tries, and only the newest one works. Errors:
+   422 `name_needed`, 422 `email_needed`, 422 `invalid` (not an e-mail address), 429 `too_many`
+   (the limits of `/apply/start`: 20 code mails an hour from one address of the network, 5 per
+   e-mail address and 10 per key in 30 minutes). The answer never says whether the address has
+   an account. With a `client_id` a repeat is answered 202 again and mails no second code
+   (docs/retries.md).
+2. `POST /events/<d>/apply/verify` `{"email", "code", "client"?, "device"?}`, signed by the
+   same key. Errors: 422 `wrong_code` with `tries_left`; 410 `expired` (also: a code of another
+   key, another address or another event); and the refusals above, checked again for the
+   account the application will be on. Then:
+   - **nobody has the address here** → the guest account: a contact with the name and the
+     proven address as its own e-mail (so the account is saved: `/login/start` and
+     `/login/verify` sign them in again, also while the application waits), a pending guest
+     pass of the event's group (`event_email` = the same address, where the event's mails go),
+     an identity in the signer and a session bound to the signing key. 200 `{"pubkey",
+     "bunker_url", "new": true, "needs_request": true, "waitlist", "ticket", "saved": true}`.
+     The application follows as for an account: the identity signs its 9021 and sends it to
+     `/apply` (above).
+   - **an account has the address** (a member, a saved guest, or someone whose application to
+     an event waits) → no new account: the signing key becomes a session of that account, as
+     the guest code does (docs/guests.md "An address that has an account"), and the
+     application is that account's. 200 `{"signed_in": true, "bunker_url", "pubkey", "npub",
+     "nip05", "new": false, "saved": true, …}` with one of: `"already": true, "ticket"` (the
+     account holds a ticket of the event); `"applied": true, "waitlist", "ticket"` (its request
+     waits already); `"needs_request": true, "member", "waitlist", "ticket"` (the account signs
+     its 9021 next: a guest's goes to `/apply`, a member's straight to the group). A guest
+     account gets a pending guest pass of the event's group on its own contact; the name typed
+     on the form is not written on an existing account. Errors: 409 `own_key` (with `nip05`:
+     the account holds its own key and signs in with its own signer), 409 `key_taken` (the
+     signing key is another account's session), 503 `signer`.
+   - **the answer got lost**: the same key with the same code again, while that code would
+     still have worked, gets the same answer (the same account, a session for the same key);
+     nothing is made twice. Any other code: 410 `expired`. This call takes no `client_id`
+     replay (its answer is a session).
+
+The old first answer (200 with `bunker_url` and `needs_request` straight from `/apply`, the
+address kept unproven on the pass) is gone. People who applied that way before keep their
+account as it is: no address on the contact until they save it (`/guest/save`).
+
 ## Ticket prices
 
 A ticket type (kind 30402) may carry NIP-99's price tag: `["price", "<amount>", "<currency>"]`.

@@ -1316,7 +1316,12 @@ def new_guest(
     if state == "active":
         vals["state"] = "active"
     svc.odoo.write("belfry.pass", [made["pass_id"]], vals)
-    return {"pubkey": pubkey, "bunker_url": bunker["bunker_url"], "again": bool(made.get("again"))}
+    return {
+        "pubkey": pubkey,
+        "bunker_url": bunker["bunker_url"],
+        "again": bool(made.get("again")),
+        "partner": pid,
+    }
 
 
 def join(svc: Services, ev: Event, caller: str, data: dict[str, Any]) -> dict[str, Any]:
@@ -1416,54 +1421,87 @@ def check_request(ev: Event, caller: str, t: Ticket, req: Any, waitlist: bool) -
     return req
 
 
-def apply(svc: Services, ev: Event, caller: str, data: dict[str, Any]) -> dict[str, Any]:
-    """An application (a ticket that needs one) or a place on the waitlist (a full one).
-    Someone with no account: first a guest identity (e-mail required) and its session; then,
-    signed by that identity, the join request itself, which the belfry hands to the group."""
+APPLY_CODE = "event"  # the purpose of the code a new applicant proves their address with
+_verify_lock = threading.Lock()  # one applicant's code at a time: never two accounts for one
+
+
+def _may_apply(
+    svc: Services, ev: Event, who: str, wanted: str | None
+) -> tuple[Ticket, bool, str | None, People]:
+    """Whether WHO may apply for the ticket WANTED (or queue for it): every refusal of an
+    application, before anything is mailed or stored. → (the ticket, whether it is the
+    waitlist, the ticket WHO holds already if any, the event's people)."""
     from .holder_invites import ApiError
 
     _check_open(ev)
-    tks = tickets(svc, ev)
-    t = _pick(tks, str(data.get("ticket") or "") or None)
+    t = _pick(tickets(svc, ev), wanted or None)
     if t is None:
         raise ApiError(404, "no_ticket", "Pick one of the event's tickets.")
-    member = is_member(svc, caller)
-    if (t.members or ev.visibility == "members") and not member and caller not in ev.hosts:
+    if (
+        (t.members or ev.visibility == "members")
+        and not is_member(svc, who)
+        and who not in ev.hosts
+    ):
         raise ApiError(403, "members_only", "This ticket is for members.")
     ppl = people(svc, ev)
-    if caller in ppl.holders:
-        return {"already": True, "ticket": ppl.holders[caller]}
+    if who in ppl.holders:
+        return t, False, ppl.holders[who], ppl
     if t.priced and not t.on_sale:
         raise ApiError(409, "not_on_sale", "This ticket is not on sale now.")
-    refuse_requires(svc, t, caller)  # also for the waitlist: only who could take it queues
+    refuse_requires(svc, t, who)  # also for the waitlist: only who could take it queues
     full = t.quantity is not None and ppl.taken(t.d) >= t.quantity
     if not t.asks and not full:
         raise ApiError(409, "use_join", "This ticket is open: take it.")
-    waitlist = full
+    return t, full, None, ppl
+
+
+def apply(
+    svc: Services, ev: Event, caller: str, data: dict[str, Any], ip: str = ""
+) -> dict[str, Any]:
+    """An application (a ticket that needs one) or a place on the waitlist (a full one).
+    Someone with no account (EV-70): a 6-digit code to the address they typed, ``{"state":
+    "code_sent"}``, and nothing in the register; ``apply_verify`` makes their account once the
+    code is right. Someone with an account: the join request itself, signed by their identity,
+    which the belfry hands to the group."""
+    from .holder_invites import ApiError
+
+    t, waitlist, held, _ppl = _may_apply(svc, ev, caller, str(data.get("ticket") or ""))
+    if held:
+        return {"already": True, "ticket": held}
     mine = passes_of(svc, caller)
+    # an account: an active pass, or one that waits for a host's answer (this event's or
+    # another's: an applicant is a person here already)
     known = any(p.get("state") == "active" for p in mine) or any(
-        p.get("state") == "pending" and p.get("guest_channel") == ev.group for p in mine
+        p.get("state") == "pending" and p.get("guest_channel") for p in mine
     )
     if not known:
+        from . import applyverified
+
         name = " ".join(str(data.get("name") or "").split())[:100]
         email = str(data.get("email") or "").strip()[:254]
         if not name:
             raise ApiError(422, "name_needed", "Tell us your name.")
         if "@" not in email or len(email) < 3:
             raise ApiError(422, "email_needed", "An application needs your e-mail address.")
-        made = new_guest(svc, ev, name, email, caller, "pending")
-        return {
-            "pubkey": made["pubkey"],
-            "bunker_url": made["bunker_url"],
-            "new": True,
-            "needs_request": True,
-            "waitlist": waitlist,
+        if not applyverified.EMAIL.match(email) or len(email) > 200:
+            raise ApiError(422, "invalid", "That is not an e-mail address.")
+        # what they filled in rides on the code (bound to this address and this key) and
+        # nowhere else; the mail names the event by its own title
+        form = {
+            "d": ev.d,
+            "ticket": t.d,
+            "name": name,
+            "mail": {"title": ev.title, "waitlist": waitlist},
         }
-    if member:
+        applyverified._send(svc, email, caller, APPLY_CODE, form, ip)
+        return {"state": "code_sent"}
+    if is_member(svc, caller):
         raise ApiError(409, "publish_yourself", "Members send their join request themselves.")
     req = check_request(ev, caller, t, data.get("request"), waitlist)
     if not any(p.get("guest_channel") == ev.group for p in mine):
-        svc.odoo.event_guest_pass(caller, ev.group, ev.guest_until(), "pending")
+        if svc.odoo.event_guest_pass(caller, ev.group, ev.guest_until(), "pending") is None:
+            # their only passes wait for an answer (an applicant to another event)
+            svc.odoo.event_applicant_pass(caller, ev.group, ev.guest_until())
     email = str(data.get("email") or "").strip()[:254]
     if email and "@" in email:
         for p in mine:
@@ -1478,6 +1516,111 @@ def apply(svc: Services, ev: Event, caller: str, data: dict[str, Any]) -> dict[s
             raise ApiError(503, "relay", "The event could not be reached. Try again.") from exc
     _tell_hosts(svc, ev, caller, waitlist)
     return {"applied": True, "waitlist": waitlist, "ticket": t.d}
+
+
+def _apply_code(svc: Services, ev: Event, email: str, key: str, code: str) -> dict[str, Any]:
+    """What rode on the right code (the application KEY sent for this event): 422
+    ``wrong_code`` with ``tries_left`` / 410 ``expired``, as /apply/verify. The same key with
+    the same code again, while that code would still have worked: the same data (an answer
+    that got lost), so the caller does its work again and makes nothing twice."""
+    from .holder_invites import ApiError
+
+    gone = ApiError(410, "expired", "That code expired. Send a new one.")
+    try:
+        out = svc.odoo.check_key_code(email, key, code, APPLY_CODE)
+        state = out.get("state")
+        form = out.get("data") if state == "ok" else None
+        if state not in ("ok", "wrong_code"):
+            form = svc.odoo.key_code_used(email, key, code, APPLY_CODE)
+    except OdooError as exc:
+        raise gone from exc
+    if state == "wrong_code":
+        left = int(out.get("tries_left") or 0)
+        exc = ApiError(422, "wrong_code", f"That code is not right ({left} tries left).")
+        exc.extra["tries_left"] = left
+        raise exc
+    if not isinstance(form, dict) or form.get("d") != ev.d or not form.get("ticket"):
+        raise gone
+    return form
+
+
+def apply_verify(svc: Services, ev: Event, caller: str, data: dict[str, Any]) -> dict[str, Any]:
+    """``{"email", "code"}`` by the key that applied (``apply`` answered ``code_sent``): the
+    address is proven now.
+
+    - Nobody has it here → the guest account ``apply`` used to make at once (contact, pending
+      guest pass of the event's group, an identity in the signer, a session bound to CALLER),
+      with the proven address as the contact's own: the account is saved. The answer is the
+      old first answer of ``apply`` plus ``"saved": true``; the application itself follows as
+      before (``needs_request``: the identity signs its 9021, ``apply`` hands it in).
+    - An account has it → CALLER becomes a session of that account (guests._sign_in_as) and
+      the application is that account's: ``signed_in``, ``bunker_url``, ``nip05`` …, and
+      ``already`` (it holds a ticket), ``applied`` (its request waits) or ``needs_request``.
+    """
+    from . import applyverified, guests
+    from .holder_invites import ApiError
+
+    email = str(data.get("email") or "").strip()
+    client = str(data.get("client") or "")
+    with _verify_lock:
+        form = _apply_code(svc, ev, email, caller, str(data.get("code") or ""))
+        wanted = str(form["ticket"])
+        # this device finished this step before (its answer got lost): the same account
+        mine = [
+            p
+            for p in svc.odoo.search_read(
+                "belfry.pass",
+                [["guest_channel", "=", ev.group], ["guest_client", "=", caller]],
+                ["state"],
+            )
+            if p.get("state") in ("pending", "active")
+        ]
+        account = None
+        if not mine:
+            account = applyverified._account(svc, email) or svc.odoo.event_applicant(email)
+        if account is None:
+            t, waitlist, _held, _ppl = _may_apply(svc, ev, caller, wanted)
+            name = " ".join(str(form.get("name") or "").split())[:100] or "Guest"
+            made = new_guest(svc, ev, name, email, caller, "pending")
+            # the address is proven: it is the contact's own (they sign in with it again)
+            row = svc.odoo.read_one("res.partner", made["partner"], ["email"]) or {}
+            taken = mine and (applyverified._account(svc, email) or svc.odoo.event_applicant(email))
+            if not row.get("email") and not taken:
+                svc.odoo.write("res.partner", [made["partner"]], {"email": email})
+            log.info("events %s: a new applicant, address proven (key %s…)", ev.d, caller[:8])
+            return {
+                "pubkey": made["pubkey"],
+                "bunker_url": made["bunker_url"],
+                "new": True,
+                "needs_request": True,
+                "waitlist": waitlist,
+                "ticket": t.d,
+                "saved": True,
+            }
+        pubkey, partner = str(account["pubkey"]), int(account["partner"])
+        t, waitlist, held, ppl = _may_apply(svc, ev, pubkey, wanted)
+        opened = guests._sign_in_as(svc, partner, caller, client)
+        if not opened:
+            exc = ApiError(
+                409, "own_key", "This address has an account with its own key: sign in with it."
+            )
+            if nip05 := guests._account_nip05(svc, partner):
+                exc.extra["nip05"] = nip05
+            raise exc
+        out: dict[str, Any] = {**opened, "new": False, "saved": True}
+        if held:
+            return {**out, "already": True, "ticket": held}
+        member = is_member(svc, pubkey)
+        if not member:
+            # a guest here: one more guest pass, this event's, waiting for the hosts
+            if svc.odoo.event_guest_pass(pubkey, ev.group, ev.guest_until(), "pending") is None:
+                svc.odoo.event_applicant_pass(pubkey, ev.group, ev.guest_until())
+        out.update(waitlist=waitlist, ticket=t.d)
+        if pubkey in ppl.applications:
+            return {**out, "applied": True}
+        # their own 9021 next, signed by the account: a guest's through ``apply``, a member's
+        # straight to the group (``apply`` answers 409 publish_yourself)
+        return {**out, "needs_request": True, "member": member}
 
 
 def _tell_hosts(svc: Services, ev: Event, who: str, waitlist: bool) -> None:
@@ -2243,6 +2386,7 @@ async def _signed(request: Request, method: str, path: str) -> tuple[Services, s
 def register(app: FastAPI) -> None:
     from . import retries
     from .holder_invites import ApiError
+    from .sales import client_ip
 
     def own(s: Services) -> None:
         from . import invite
@@ -2462,8 +2606,8 @@ def register(app: FastAPI) -> None:
     @retries.repeatable
     async def event_apply(request: Request, d: str) -> JSONResponse:
         """An application or a waitlist place: ``{"ticket", "name"?, "email"?, "request"?}``.
-        Without an account: the guest identity first (``needs_request``), then the request
-        signed by it."""
+        Without an account: 202 ``{"state": "code_sent"}``, a 6-digit code to the address
+        (nothing stored), then ``/apply/verify``; with one: the request signed by it."""
         s, caller, data = await _signed(request, "POST", f"{API}/{d}/apply")
         from . import device as device_mod
 
@@ -2481,11 +2625,38 @@ def register(app: FastAPI) -> None:
         if ev is None:
             raise ApiError(404, "not_found", "No such event.")
         try:
-            out = await run_in_threadpool(apply, s, ev, caller, data)
+            out = await run_in_threadpool(apply, s, ev, caller, data, client_ip(request))
         except ApiError:
             raise
         except Exception as exc:
             log.exception("events %s: apply failed", d)
+            raise ApiError(503, "failed", "That did not work just now. Try again.") from exc
+        code = 202 if out.get("state") == "code_sent" else 200
+        return JSONResponse(out, status_code=code, headers={"Cache-Control": "no-store"})
+
+    @app.post(API + "/{d}/apply/verify")
+    async def event_apply_verify(request: Request, d: str) -> JSONResponse:
+        """``{"email", "code"}`` by the key ``/apply`` mailed a code for: the account (new and
+        saved, or the one that has the address) and its session. A code step: no ``client_id``
+        replay (its answer is a session); the same code again from the same key is answered
+        the same way while the code would still have worked."""
+        s, caller, data = await _signed(request, "POST", f"{API}/{d}/apply/verify")
+        from . import device as device_mod
+
+        device_mod.heard(request.headers.get("user-agent"), data.get("device"))
+        own(s)
+        _limit(request, d)
+        if (await _acting(s, caller))[1]:
+            raise ApiError(409, "use_chat", "Apply for this ticket in the chat.")
+        ev = await run_in_threadpool(load, s, d)
+        if ev is None:
+            raise ApiError(404, "not_found", "No such event.")
+        try:
+            out = await run_in_threadpool(apply_verify, s, ev, caller, data)
+        except ApiError:
+            raise
+        except Exception as exc:
+            log.exception("events %s: apply verify failed", d)
             raise ApiError(503, "failed", "That did not work just now. Try again.") from exc
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 

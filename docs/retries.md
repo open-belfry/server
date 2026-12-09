@@ -76,7 +76,8 @@ All under `/api/v1/…` on `belfry.<domain>`, signed with NIP-98 unless said oth
 | `POST /welcome` | the same 200 for 24 hours, then 409 `already_set` | same |
 | `POST /message-delete` | not checked | the first answer |
 | `POST /events/<d>/join` | 200 `{"already": true}` ¹; someone new: the same account, a new session ¹ | the first answer ¹; someone new: runs again, same account ¹ |
-| `POST /events/<d>/apply`, the signed request | 200 `applied`, and **the hosts are mailed again** | the first answer; the first step's answer carries a session and runs again |
+| `POST /events/<d>/apply`, the signed request | 200 `applied`, and **the hosts are mailed again** | the first answer |
+| `POST /events/<d>/apply`, someone new | **a new code**; the first one stops working | the first answer (202 `code_sent`), one mail |
 | `POST /events/<d>/decide` | approve: `{"already": true}`; decline: a second 9001, no second mail | the first answer |
 | `POST /events/<d>/checkin` | 200 with `already: true` | the first answer |
 | `POST /group-roles` | the same 200; `removed`: 409 `not_in_group` | the first answer |
@@ -95,6 +96,9 @@ All under `/api/v1/…` on `belfry.<domain>`, signed with NIP-98 unless said oth
 
 - `POST /apply/verify`, `/login/verify`, `/cards/<id>/claim-verify`, `/claim-confirm`,
   `/session/verify`: their answer is a session. A repeat spends a code that was used (410).
+- `POST /events/<d>/apply/verify`: its answer is a session too, so no `client_id` replay; but
+  the same key with the same code again, while the code would still have worked, is answered
+  the same way and makes nothing twice (docs/checkin.md "Applying to an event").
 - `POST /cards/<id>/claim-start`, `/login/start`: a repeat mails a new code.
 - The calls that set a state and say so again when repeated (`/membership`, `/mail-alias`,
   `/notifications`, `/me/follows`, `/branding`, `/me/sessions/revoke`,

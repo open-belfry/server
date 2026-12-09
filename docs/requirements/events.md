@@ -141,4 +141,8 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
 - **EV-69** [server] (owner, 2026-12-07, said to the lead) The reward for offering a place to
   stay is measured in person-nights (two people for one night count like one person for two
   nights). The steps and what each gives are not decided yet.
-
+- **EV-70** [all] A new person who applies to an event confirms a 6-digit code sent to their
+  address right after sending the application; nothing is kept before the code is right; the
+  account they get is saved (it has their proven address). (Owner, 2026-12-09.) (server:
+  docs/checkin.md "Applying to an event"; the web chat's screens to follow, the phone apps
+  only apply signed in.)
