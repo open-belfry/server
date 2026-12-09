@@ -244,7 +244,9 @@ when the applicant takes the invite and their membership opens, their ticks are 
 
 `POST /api/v1/group-requests/decide` (NIP-98) with `{"channel", "pubkey", "action": "approve" |
 "decline"}`, by an admin of that channel (on the relay's list, its creator, or an admin by role:
-see docs/checkin.md) or a belfry admin. The belfry answers the person's latest unanswered
+see docs/checkin.md) or a belfry admin; for a closed channel or group only its own stewards
+(its creator and its stewards by role), not a belfry admin who is neither (2026-12-09,
+docs/checkin.md "Who runs a closed group"). The belfry answers the person's latest unanswered
 request (their 9021) as the groups key: a 9000 (`["p", <key>, "member"]`) or a 9001, with
 `["by", <who decided>]` and `["e", <the 9021>]`. Answers `{"approved": true}`,
 `{"declined": true}` or `{"already": true}` (approved since). Errors: 403 `not_allowed`, 409

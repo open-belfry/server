@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 
 import pytest
 from coincurve import PrivateKey
@@ -43,7 +42,13 @@ def al(services, tmp_path, settings, monkeypatch):
     monkeypatch.setattr(mail, "active_pubkey", lambda svc, p: p == LINA)
     monkeypatch.setattr(whois, "kinds", lambda svc: {ROOT: "member", ADA: "member", BEA: "member"})
     monkeypatch.setattr(checkin, "_belfry_admins", lambda svc: {ROOT})
-    monkeypatch.setattr(checkin, "group_state", lambda svc, g: SimpleNamespace(admins={ADA}))
+    monkeypatch.setattr(
+        checkin,
+        "group_state",
+        lambda svc, g: checkin.GroupState(
+            group=g, relay_admins={ADA}, creator=None, by_role=set(), stewards=set(), members=set()
+        ),
+    )
     monkeypatch.setattr(checkin, "is_archived", lambda svc, g: False)
     monkeypatch.setattr(
         services.keycast, "pubkey_for_name", lambda name: LINA if name == "lina" else None

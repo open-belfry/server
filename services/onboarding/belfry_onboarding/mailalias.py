@@ -166,7 +166,9 @@ def info(svc: Services, caller: str, channel: str) -> dict[str, Any]:
         "alias": name,
         "address": f"{name}@{(svc.settings.nip05_domain or '').lower()}",
         "custom": bool(custom(svc, channel)),
-        "may_set": caller in checkin._belfry_admins(svc),
+        # a belfry admin; in a closed group only one who also runs it (mailforward.may_edit)
+        "may_set": caller in checkin._belfry_admins(svc)
+        and mailforward.may_edit(svc, caller, channel),
     }
 
 

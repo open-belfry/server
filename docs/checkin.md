@@ -21,7 +21,7 @@ All calls are NIP-98 signed, under `https://belfry.<domain>/api/v1/`. Errors are
 
 | Role | What it is | UI word |
 | --- | --- | --- |
-| `admin` | a channel / group: the relay's 39001, plus everyone put in with the admin role (below). An event (`ev-`, `ws-`): only its creator and its co-hosts by role (below, "An event's hosts") | Admin; in an event the creator is "Host", the others "Co-host" |
+| `admin` | an open channel / group: the relay's 39001, plus everyone put in with the admin role (below). A closed group: only its creator and its stewards by role (below, "Who runs a closed group"). An event (`ev-`, `ws-`): only its creator and its co-hosts by role (below, "An event's hosts") | Admin; in an event the creator is "Host", the others "Co-host" |
 | `steward` | events only: may check people in and see the attendee list | Steward |
 | `member` | everyone else in the group | Member; in an event "Attendee" |
 
@@ -37,6 +37,90 @@ the relay goes through the belfry, signed by the groups key (decisions on applic
 check-in, roles, deleting a message or a thread: `POST /message-delete`,
 [moderation.md](moderation.md)); moderation events they sign themselves (a 9000, a 9002 metadata edit) are
 refused by the relay. A relay patch would lift that; not done (see "Open" below).
+
+**Who runs a closed group (2026-12-09).** The owner: a belfry steward (a belfry admin) is not
+automatically a steward of a closed group, as they are not of an event (requirements MOD-9,
+MOD-10; MOD-11 is the lead's ruling, to confirm by the owner). A **closed group** is any group
+that is not an event's and whose metadata carries `closed`: a group by application (`pod-…`),
+a closed channel, a private group (`closed` + `private`). Two kinds of action:
+
+- **Running it** belongs to the group's **own stewards** only: its **creator** (the author of
+  its first 9007, or, when the groups key made it for someone, a printed card or an approved
+  stay, the key in its `by` tag) and the **stewards by role** (the latest 9000/9001 per key is
+  a 9000 with `["p", key, "admin"]`). The relay's 39001 counts for nothing here: it names every
+  belfry admin. A belfry steward runs a closed group only by being one of those.
+- **Keeping the belfry safe** stays with the belfry's stewards everywhere they can see, next
+  to the group's own stewards.
+
+| In a closed group | Its own steward (creator, steward by role) | A belfry steward who is neither | A member of it |
+| --- | --- | --- | --- |
+| Settings: `POST /group-meta` name, about, picture, `closed`, `private`, `prompt`, `vouches` | yes | 403 `not_allowed` | 403 |
+| Requests to join: `POST /group-requests/decide` (admission by vouches is unchanged, [membership.md](membership.md)) | yes | 403 `not_allowed` | 403 |
+| Roles: `POST /group-roles` `admin` / `member` | yes | 403 `not_allowed` (but see "No steward left") | 403 |
+| Inviting: `POST /channel-invites`, `POST /channel-guests` | yes | 403 `not_allowed` | yes (whoever has the channel, 2026-11-10) |
+| Forwarding its mail, checking an address: `POST /mail-forward`, `POST /mail-alias` `check` | yes | 403 `not_allowed` | 403 |
+| Choosing its address: `POST /mail-alias` `alias` | only when also a belfry admin | 403 `not_allowed` | 403 |
+| Shared inbox on / off (the 30078 `belfry:inbox:<channel>` the server reads), answering as the channel by e-mail | yes | not counted / refused | no |
+| Its printed card, who joined by it: `GET /groups/<id>/card` | yes | 403 `not_allowed` | 403 |
+| Remove a message: `POST /message-delete` | yes | **yes** | own messages |
+| Remove a person: `POST /group-roles` `removed` (never the creator: 409 `always_admin`; never its last steward: 409 `last_admin`) | yes | **yes** | 403 |
+| Archive / unarchive: `POST /group-meta` with `archived` and nothing else | yes | **yes** | 403 |
+| Delete it while nobody wrote in it: `POST /group-delete` | yes | **yes** | 403 |
+| Retire its printed card (its link brings nobody in any more): `POST /cards/<id>/retire` | yes | **yes** | 403 |
+
+**No steward left** (MOD-11, the lead's ruling, to confirm by the owner). When none of a closed
+group's own stewards holds an active pass on this belfry any more (the creator left, the
+group was made by the belfry's own key for nobody, the relay keeps no 9007 for it), a belfry
+steward may appoint **one of the group's members** as steward (`POST /group-roles` `admin`;
+the person must be in the group and hold an active pass: 409 `not_in_group`, 409 `not_member`;
+the usual 409 `agent`, 409 `guest_not_saved`), and nothing else: not themselves unless they are
+a member of the group, no settings, no requests. Once a steward with a pass exists, the
+appointing power is gone.
+
+In a closed group the belfry's admins are no longer "always admins": only the creator is (409
+`always_admin`), so a belfry admin who joined a closed group is a member like any other, can be
+made steward of it, made member again, or taken out by its stewards. A belfry steward is not a
+member of a closed group and joins it like anyone.
+
+**Open channels and open groups are unchanged**: the relay's 39001, the creator, the admins by
+role and the belfry's admins run them. A belfry steward who closes an open channel they did not
+make hands it to its own stewards from then on (and may need the rule above to get one).
+**Events are unchanged** (below).
+
+One place decides (`checkin.runs`, `checkin.keeps_safe`, `checkin.orphaned`;
+`GroupState.running` is the set of people who run a group; `mail.group_admins` returns it).
+
+**What an app reads to show or hide controls.** Everything is computable on the device: the
+group's `closed` tag (39000), its creator (first 9007, `by` when the groups key signed it), the
+stewards by role (latest 9000/9001 per key), belfry.json `admins`. Run-controls (settings,
+requests, roles, invite-as-steward, mail, card) show for creator ∪ stewards by role when the
+group is closed, and as before when it is open; the safety controls (delete a message, remove a
+person, archive, delete) also show for belfry admins. The server says the same, and the one
+thing a device can't know (whether a steward still has a pass), through
+`POST /api/v1/group-powers {"channel"}` (NIP-98, anyone with an active pass or a belfry admin):
+
+```json
+{"channel": "pod-garden", "closed": true, "runs": false, "safety": true, "appoint": false,
+ "stewards": ["<hex>", "…"]}
+```
+
+`runs`: the caller runs it (any group, an event included: its hosts). `safety`: the caller has
+the safety actions (for an event: only its hosts here; a belfry admin still deletes a message
+there, [moderation.md](moderation.md)). `appoint`: the caller is a belfry steward who may
+appoint a steward now ("No steward left"). `stewards`: who runs it; empty for a caller who is
+neither in the group nor a belfry admin. Errors: 403 `not_allowed`, 404 `not_found`,
+422 `invalid`. `POST /mail-alias`'s `may_set` follows the rule too.
+
+**Known limits.** The rule is enforced by the server's endpoints and by the apps, not by the
+relay: zooid (patch `moderategroups`) still accepts a 9000 / 9001 / 9002 / 9005 / 9008 that a
+belfry admin signs and sends to the relay directly, and its 39001 still lists them for every
+group. In particular a 9000 with `["p", key, "admin"]` makes a steward by role whoever signed
+it, so a belfry admin who signs one for themselves on the relay becomes a steward of the group
+in the server's eyes too (it leaves a signed trace in the group). The server-read settings signed on the device (the shared inbox) count only from the group's own
+stewards; the web page setting (`belfry:web:<channel>`) and pins still count from a belfry
+admin, in closed groups too. A private group's messages can't be seen by a belfry steward who
+is not in it: there the safety actions are archiving, deleting an empty group, removing a
+person, and deleting a message whose id they were given.
 
 **An event's hosts (2026-11-26).** Xavier: "Only the person who created the event and the person
 invited as co-hosts should be admins of the event and seen as co-hosts. Any co-host can remove
@@ -109,7 +193,8 @@ name drops `closed`, `prompt`, `vouches`, `picture`.
 
 `POST /group-meta {"channel", "name"?, "about"?, "picture"?, "closed"?, "prompt"?, "vouches"?}` by
 an admin of the group (any kind, including by role) or a belfry admin (for an event: one of its
-hosts only). The server takes the
+hosts only; for a closed group: its own stewards only, a belfry admin who is none of them
+sends `archived` alone: "Who runs a closed group"). The server takes the
 group's current metadata (the relay's latest 39000, without `d`), replaces only the fields sent
 (`name` 1–100 characters, `about` up to 2000, `picture` an https:// URL or "" to remove,
 `closed` true/false → `closed` / `open`, `prompt` "" to remove, `vouches` 0–5, 0 removes) and

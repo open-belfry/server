@@ -51,6 +51,16 @@ designs toward the same picture and stops adding to the old one.
   2026-12-07) (to confirm: who counts as the inviter when a person comes in through an
   accepted request, a printed card or an approved stay: MOD-4, CARD-35, ONB-87)
 
+- **MOD-9** [all] A belfry steward is not automatically a steward of a closed group or of an
+  event. Running a closed group (settings, requests to join, roles, inviting) belongs to its
+  own stewards: its creator and the people they made steward. (Owner, 2026-12-09.) As built:
+  docs/checkin.md "Who runs a closed group" (also its mail and card settings; events: EV-14).
+- **MOD-10** [all] Belfry stewards keep the safety actions everywhere they can see: remove a
+  message, remove a person, archive or delete a group. (Owner, 2026-12-09.)
+- **MOD-11** [all] When a closed group has no steward left who still has an active pass on
+  this belfry, a belfry steward may appoint one of the group's members as its steward, and
+  nothing else. (The lead's ruling, 2026-12-09; to confirm by the owner.)
+
 Parked by the owner on 2026-12-07 ("Ignore for now"), written here only so they are not lost;
 nobody designs or builds them:
 

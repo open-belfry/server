@@ -44,7 +44,7 @@ For a transition (an old mailbox moves into a channel but must keep getting ever
 
 A channel's address is derived: the plain slug of its name when that reaches it (`bugs@`), else its id (`bugs-c3e5@`). A belfry admin can give a channel another address (`hello@` for #contact). The setting is the belfry's own (register params `belfry.mail_alias.<channel>` and `belfry.mail_alias_of.<alias>`), not a Nostr event; own register only (`409 unsupported` with Odoo).
 
-`POST /api/v1/mail-alias` on `belfry.<domain>`, NIP-98, by whoever may edit the channel (the rule of `/mail-forward`: its admins, admins by role, the belfry's admins; members only):
+`POST /api/v1/mail-alias` on `belfry.<domain>`, NIP-98, by whoever may edit the channel (the rule of `/mail-forward`: its admins, admins by role, the belfry's admins; members only; for a closed group only its own stewards, and `may_set` / setting an address then needs a belfry admin who is one of them: docs/checkin.md "Who runs a closed group", 2026-12-09):
 
 - `{"channel"}` → `{"channel", "alias", "address": "<alias>@<domain>", "custom": true|false, "may_set": true|false}`. `may_set`: the caller is a belfry admin. Apps show `address` wherever they show the channel's address, and send a shared inbox's replies from it.
 - `{"channel", "check": "<wanted>"}` → `{"state": "available" | "taken" | "invalid" | "reserved", "alias": "<normalised>"}`; nothing is written.

@@ -892,14 +892,17 @@ def claim_poll(svc: Services, card_id: str, key: str) -> tuple[dict[str, Any], i
 
 
 # ── for the group's stewards ────────────────────────────────────────────────────────────────
-def _may_manage(svc: Services, caller: str, group: str) -> bool:
-    """The group's stewards (its admins, by the relay's list, as its creator or by role) and the
-    belfry's admins."""
+def _may_manage(svc: Services, caller: str, group: str, safety: bool = False) -> bool:
+    """Whoever runs the group (checkin.runs): an open one's admins and the belfry's; a closed
+    group's own stewards only (its creator, also through a card's ``by``, and admins by role).
+    SAFETY (retiring the card, which stops its link bringing people in): the belfry's admins
+    too, in a closed group as well (checkin.keeps_safe)."""
     from . import checkin
 
-    if caller in checkin._belfry_admins(svc):
-        return True
-    return bool(group) and caller in checkin.group_state(svc, group).admins
+    if not group:
+        return caller in checkin._belfry_admins(svc)
+    st = checkin.group_state(svc, group)
+    return checkin.keeps_safe(svc, st, caller) if safety else checkin.runs(svc, st, caller)
 
 
 def group_card(svc: Services, caller: str, group: str) -> dict[str, Any]:
@@ -932,7 +935,7 @@ def retire(svc: Services, card_id: str, caller: str) -> dict[str, Any]:
     group or a belfry admin (a card nobody claimed: a belfry admin)."""
     _need_own(svc)
     card = _card(svc, card_id)
-    if not _may_manage(svc, caller, card.get("group") or ""):
+    if not _may_manage(svc, caller, card.get("group") or "", safety=True):
         raise ApiError(403, "not_allowed", "Only the group's stewards retire its card.")
     if svc.odoo.card_retire(card["id"]):
         log.info("cards: %s retired by %s…", card["id"], caller[:8])

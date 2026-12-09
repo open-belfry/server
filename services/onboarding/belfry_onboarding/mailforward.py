@@ -195,9 +195,9 @@ def may_edit(svc: Services, caller: str, channel: str) -> bool:
 
     if whois.kinds(svc).get(caller) != "member":
         return False
-    if caller in checkin._belfry_admins(svc):
-        return True
-    return caller in checkin.group_state(svc, channel).admins
+    # whoever runs the channel: an open one's admins and the belfry's; a closed group's own
+    # stewards only (checkin.runs, 2026-12-09)
+    return checkin.runs(svc, checkin.group_state(svc, channel), caller)
 
 
 def _ours(dom: str, mine: str) -> bool:

@@ -11,8 +11,14 @@ Roles per group (a channel, a group, an event's ``ev-<d>``):
   (below), nobody else: not the relay's 39001 (the relay owner, the belfry's admins), who
   administer every group on the relay but host no event they didn't make or weren't invited to.
   The creator can't be removed; any other host can be, by any host.
-- ``admin`` of a channel or group: the relay's 39001 (the relay owner, the community's admins
-  through zooid patch 0003, the group's creator) plus everyone put in with the admin role.
+- ``admin`` of an OPEN channel or group: the relay's 39001 (the relay owner, the community's
+  admins through zooid patch 0003, the group's creator) plus everyone put in with the admin role.
+- ``admin`` (steward) of a CLOSED group (its metadata carries ``closed``: a group by application,
+  a closed channel, a private group; the owner, 2026-12-09): like an event, only its creator and
+  the people put in with the admin role. A belfry admin who is neither does not run it
+  (``runs``); they keep the safety actions (``keeps_safe``: remove a message, remove a person,
+  archive, delete) and, when no steward of the group has an active pass any more, may appoint
+  one of its members (``orphaned``). docs/checkin.md "Who runs a closed group".
 - put in with the admin role: the latest 9000/9001 for that key in the group is a 9000 whose
   ``p`` tag says ``admin`` (co-host links and accepted co-host invitations do this, guests.py,
   cohost.py; so does ``POST /group-roles`` and the hosts migration below). A 9000 tagged
@@ -135,19 +141,32 @@ class GroupState:
     stewards: set[str]
     members: set[str]  # 39002, plus anyone whose latest 9000/9001 is a 9000
     checked: dict[str, int] = field(default_factory=dict)  # pubkey → checked in at
+    closed: bool = False  # its metadata (39000) carries ``closed``
+
+    @property
+    def own(self) -> set[str]:
+        """The group's own stewards: its creator and the people put in with the admin role."""
+        return self.by_role | ({self.creator} if self.creator else set())
 
     @property
     def admins(self) -> set[str]:
-        """An event's hosts (creator + co-hosts by role); a channel's admins (39001 too)."""
-        mine = self.by_role | ({self.creator} if self.creator else set())
-        return mine if is_event_group(self.group) else self.relay_admins | mine
+        """An event's hosts (creator + co-hosts by role); a channel's admins (39001 too). For a
+        closed group this still holds the relay's list (so every belfry admin): who RUNS it is
+        ``running`` / ``runs``."""
+        return self.own if is_event_group(self.group) else self.relay_admins | self.own
+
+    @property
+    def running(self) -> set[str]:
+        """Who runs the group: an event's hosts; a closed group's own stewards (never the
+        relay's 39001, which lists every belfry admin); an open channel's admins."""
+        return self.own if self.closed or is_event_group(self.group) else self.admins
 
 
 def group_state(svc: Services, group: str) -> GroupState:
     found = events.groups(
         svc,
         [
-            {"kinds": [39001, 39002], "#d": [group]},
+            {"kinds": [39000, 39001, 39002], "#d": [group]},
             {"kinds": [9007, 9000, 9001], "#h": [group]},
             {"kinds": [1985], "#h": [group], "#L": [ROLE_NS, TICKET_NS]},
         ],
@@ -155,8 +174,12 @@ def group_state(svc: Services, group: str) -> GroupState:
     relay_admins: set[str] = set()
     listed: set[str] = set()
     latest_list: dict[int, int] = {}
+    closed, meta_at = False, -1
     for e in found:
         k = e.get("kind")
+        if k == 39000 and events.tag(e, "d") == group and e.get("created_at", 0) >= meta_at:
+            meta_at = e.get("created_at", 0)
+            closed = any(t[:1] == ["closed"] for t in e.get("tags", []))
         if k in (39001, 39002) and events.tag(e, "d") == group:
             if e.get("created_at", 0) < latest_list.get(k, 0):
                 continue
@@ -190,6 +213,7 @@ def group_state(svc: Services, group: str) -> GroupState:
         else set(),
         members=listed | {p for p, on in put.items() if on},
         checked={p: at for p, (v, at) in checks.items() if v == "checked-in"},
+        closed=closed,
     )
 
 
@@ -200,6 +224,58 @@ def _belfry_admins(svc: Services) -> set[str]:
         return set(apps.admin_pubkeys(svc))
     except Exception:  # noqa: BLE001 — without the list, only the group's own admins
         return set()
+
+
+# ── who runs a group, who keeps it safe (the owner, 2026-12-09; docs/checkin.md) ────────────
+def runs(svc: Services, st: GroupState, pubkey: str) -> bool:
+    """Whether PUBKEY runs the group: its settings, its requests to join, its roles, inviting,
+    its mail and card settings. An event: its hosts. A closed group: its own stewards only (its
+    creator and the people made steward of it); a belfry admin only by being one of those. An
+    open channel or group: its admins and the belfry's, as before."""
+    if not pubkey:
+        return False
+    if st.closed or is_event_group(st.group):
+        return pubkey in st.own
+    return pubkey in st.admins or pubkey in _belfry_admins(svc)
+
+
+def keeps_safe(svc: Services, st: GroupState, pubkey: str) -> bool:
+    """The safety actions (remove a message, remove a person, archive, delete the group): whoever
+    runs the group, and the belfry's admins everywhere."""
+    return bool(pubkey) and (runs(svc, st, pubkey) or pubkey in _belfry_admins(svc))
+
+
+def orphaned(svc: Services, st: GroupState) -> bool:
+    """A closed group none of whose own stewards has an active pass on this belfry any more
+    (the lead's ruling, to confirm by the owner): then, and only then, a belfry admin may appoint
+    one of its members as steward. False when the register can't say: nothing on a guess."""
+    if not st.closed or is_event_group(st.group):
+        return False
+    from . import whois
+
+    try:
+        active = set(whois.kinds(svc))
+    except Exception:  # noqa: BLE001
+        return False
+    return not (st.own & active)
+
+
+def powers(svc: Services, st: GroupState, pubkey: str) -> dict[str, Any]:
+    """What PUBKEY may do in the group, for an app to show or hide its controls."""
+    admin = pubkey in _belfry_admins(svc)
+    run = runs(svc, st, pubkey)
+    event = is_event_group(st.group)
+    return {
+        "channel": st.group,
+        "closed": st.closed,
+        "runs": run,
+        "safety": run if event else keeps_safe(svc, st, pubkey),
+        "appoint": admin and not run and orphaned(svc, st),
+        # who runs it; a private group's only for its own people and the belfry's admins
+        "stewards": sorted(st.running)
+        if admin or pubkey in st.members or pubkey in st.running
+        else [],
+    }
 
 
 def viewer_roles(
@@ -308,12 +384,25 @@ def set_role(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
     # an event's roles are its hosts' business only: the belfry's admins host no event they
     # didn't make or weren't invited to (Xavier, 2026-11-26); any host changes any co-host
     belfry_admins = set() if event else _belfry_admins(svc)
-    if caller not in st.admins and caller not in belfry_admins:
-        raise ApiError(403, "not_allowed", "Only the group's admins change roles.")
+    appointing = False
+    if not runs(svc, st, caller):
+        # a closed group is run by its own stewards. A belfry admin who is none of them keeps
+        # the safety action (taking a person out) and, when no steward of the group has an
+        # active pass any more, appoints one of its members; nothing else (2026-12-09)
+        refused = ApiError(403, "not_allowed", "Only the group's admins change roles.")
+        if caller not in belfry_admins:
+            raise refused
+        if role == "admin":
+            if not orphaned(svc, st):
+                raise refused
+            appointing = True
+        elif role != "removed":
+            raise refused
     refuse_archived(svc, group)
     if role == "steward" and not is_event_group(group):
         raise ApiError(409, "events_only", "Stewards are for events.")
-    inside = target in st.members or target in st.admins
+    # in a closed group the relay's list (every belfry admin) puts nobody inside
+    inside = target in st.members or target in st.running
     if not inside and group.startswith("ev-") and events.D_RE.match(group[3:]):
         ev = events.load(svc, group[3:])
         if ev is not None:
@@ -322,10 +411,10 @@ def set_role(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
     if not inside:
         raise ApiError(409, "not_in_group", "This person is not in the group.")
     creator = {st.creator} if st.creator else set()
-    always = creator if event else st.relay_admins | creator | belfry_admins
+    always = creator if event or st.closed else st.relay_admins | creator | belfry_admins
     if event and target in creator and role != "admin":
         raise ApiError(409, "always_admin", "The event's creator stays its host.")
-    was_admin = target in st.admins
+    was_admin = target in st.running
     was_steward = target in st.stewards
     relay_fail = ApiError(503, "relay", "The group could not be reached. Try again.")
     if role == "admin":
@@ -333,6 +422,11 @@ def set_role(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
             raise ApiError(409, "agent", "An agent can't be an admin.")
         if not guests._saved_email(svc, target):
             raise ApiError(409, "guest_not_saved", "This person has no e-mail address yet.")
+        if appointing:
+            from . import whois
+
+            if target not in whois.kinds(svc):  # the new steward must be here to run it
+                raise ApiError(409, "not_member", "This person has no active pass here.")
         if not was_admin and not events.publish(
             svc,
             9000,
@@ -347,7 +441,7 @@ def set_role(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
         # back, as a host's removal does): co-hosts can't publish a 9001 on the relay themselves
         if target in always:
             raise ApiError(409, "always_admin", "The creator and the belfry's admins stay admins.")
-        if was_admin and not (st.admins - {target}):
+        if was_admin and not (st.running - {target}):
             raise ApiError(409, "last_admin", "A group keeps at least one admin.")
         if not events.publish(svc, 9001, [["h", group], ["p", target], ["by", caller]]):
             raise relay_fail
@@ -358,7 +452,7 @@ def set_role(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
     if was_admin:
         if target in always:
             raise ApiError(409, "always_admin", "The creator and the belfry's admins stay admins.")
-        if not (st.admins - {target}):
+        if not (st.running - {target}):
             raise ApiError(409, "last_admin", "A group keeps at least one admin.")
         if not events.publish(
             svc,
@@ -468,8 +562,9 @@ REQUESTS_PATH = "/api/group-requests/decide"
 
 
 def decide_request(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]:
-    """``{"channel", "pubkey", "action": "approve" | "decline"}`` by an admin of the channel (by
-    the relay's list, as its creator, or by role) or a belfry admin: the request (the person's
+    """``{"channel", "pubkey", "action": "approve" | "decline"}`` by whoever runs the channel
+    (``runs``: an open one's admins and the belfry's; a closed one's own stewards only, its
+    creator and its admins by role): the request (the person's
     latest unanswered 9021) is answered by the groups key, naming who decided. The relay takes
     a 9000 / 9001 only from the few admins it knows, so an admin by role decides through here."""
     from .holder_invites import ApiError
@@ -484,7 +579,7 @@ def decide_request(svc: Services, caller: str, data: dict[str, Any]) -> dict[str
     if is_event_group(group):
         raise ApiError(409, "event", "An event's requests are answered on the event.")
     st = group_state(svc, group)
-    if caller not in st.admins and caller not in _belfry_admins(svc):
+    if not runs(svc, st, caller):
         raise ApiError(403, "not_allowed", "Only the admins of this channel answer its requests.")
     refuse_archived(svc, group)
     found = events.groups(
@@ -561,8 +656,14 @@ def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
     if ARCHIVED in data and not isinstance(data[ARCHIVED], bool):
         raise ApiError(422, "invalid", "archived: true or false.")
     st = group_state(svc, group)
-    if caller not in st.admins and (is_event_group(group) or caller not in _belfry_admins(svc)):
-        raise ApiError(403, "not_allowed", "Only the group's admins change it.")
+    editable = ("name", "about", "picture", "closed", "private", "prompt", "vouches")
+    others = [k for k in editable if k in data]
+    if not runs(svc, st, caller):
+        # a closed group's settings are its own stewards'; a belfry admin who is none of them
+        # only archives or unarchives it (safety, 2026-12-09)
+        only_archive = ARCHIVED in data and not others
+        if not only_archive or is_event_group(group) or not keeps_safe(svc, st, caller):
+            raise ApiError(403, "not_allowed", "Only the group's admins change it.")
     tags = current_meta(svc, group)
     if tags is None:
         raise ApiError(404, "not_found", "No such group.")
@@ -572,8 +673,6 @@ def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
         if not archivable(group):
             raise ApiError(422, "invalid", "Events and proposals can't be archived.")
     was_archived = is_archived(svc, group)
-    editable = ("name", "about", "picture", "closed", "private", "prompt", "vouches")
-    others = [k for k in editable if k in data]
     if was_archived and (others or data.get(ARCHIVED) is not False):
         raise ApiError(409, "archived", "This group is archived. Unarchive it first.")
 
@@ -637,6 +736,7 @@ def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
 # ── deleting an empty channel (Xavier, 2026-11-17: Settings → Channels deletes a channel nobody
 # wrote in, archives one with messages) ─────────────────────────────────────────────────────────
 DELETE_PATH = "/api/group-delete"
+POWERS_PATH = "/api/group-powers"
 # what people post in a group: an empty group has none of these (its own metadata, roles, web
 # setting, labels and reactions don't count)
 CONTENT_KINDS = [9, 10, 11, 12, 20, 1063, 1068, 1111, 9802, 30023, 31922, 31923]
@@ -663,7 +763,7 @@ def delete_group(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, 
     if not archivable(group):
         raise ApiError(422, "invalid", "Events and proposals can't be deleted here.")
     st = group_state(svc, group)
-    if caller not in st.admins and caller not in _belfry_admins(svc):
+    if not keeps_safe(svc, st, caller):
         raise ApiError(403, "not_allowed", "Only the group's admins delete it.")
     if current_meta(svc, group) is None:
         raise ApiError(404, "not_found", "No such group.")
@@ -865,6 +965,26 @@ def register(app: FastAPI) -> None:
         out = await run_in_threadpool(delete_group, s, caller, data)
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
+    @app.post(POWERS_PATH)
+    async def group_powers(request: Request) -> JSONResponse:
+        """``{"channel"}`` → what the caller may do there (``powers``); reads only."""
+        from . import whois
+
+        s, caller, data = await signed(request, POWERS_PATH)
+        group = str(data.get("channel") or "").strip()
+        if not GROUP_RE.match(group):
+            raise ApiError(422, "invalid", 'Send {"channel"}.')
+
+        def read() -> dict[str, Any]:
+            if caller not in whois.kinds(s) and caller not in _belfry_admins(s):
+                raise ApiError(403, "not_allowed", "Only people of this belfry can ask.")
+            if current_meta(s, group) is None:
+                raise ApiError(404, "not_found", "No such group.")
+            return powers(s, group_state(s, group), caller)
+
+        out = await run_in_threadpool(read)
+        return JSONResponse(out, headers={"Cache-Control": "no-store"})
+
     @app.post(events.API + "/{d}/attendees")
     async def event_attendees(request: Request, d: str) -> JSONResponse:
         s, caller, _data = await signed(request, f"{events.API}/{d}/attendees")
@@ -892,4 +1012,8 @@ __all__ = [
     "group_state",
     "is_archived",
     "refuse_archived",
+    "runs",
+    "keeps_safe",
+    "orphaned",
+    "powers",
 ]

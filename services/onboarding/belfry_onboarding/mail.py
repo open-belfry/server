@@ -299,20 +299,10 @@ def group_admins(svc: Services, channel: str) -> set[str]:
     if checkin.is_event_group(channel):
         # an event's admins are its hosts only: creator + co-hosts by role (Xavier, 2026-11-26)
         return checkin.group_state(svc, channel).admins
-    got = followers._relay(svc)
-    if got is None:
-        return set()
-    relay, sign = got
-    found = relay.query(
-        [{"kinds": [39001], "#d": [channel], "limit": 1}, {"kinds": [9000, 9001], "#h": [channel]}],
-        sign,
-    )
-    lists = [e for e in found if e.get("kind") == 39001]
-    out = {t[1] for e in lists[:1] for t in e.get("tags", []) if t[0] == "p" and len(t) > 1}
-    # and whoever was put in with the admin role (co-hosts; zooid's 39001 never lists them)
-    from .checkin import role_admins
-
-    return out | role_admins([e for e in found if e.get("kind") in (9000, 9001)])
+    # an open channel: the relay's 39001, its creator and whoever was put in with the admin
+    # role (zooid's 39001 never lists them). A closed group: its own stewards only, creator and
+    # admins by role, never the relay's list, which names every belfry admin (2026-12-09)
+    return checkin.group_state(svc, channel).running
 
 
 def inbox_on(svc: Services, channel: str) -> bool:
@@ -325,7 +315,12 @@ def inbox_on(svc: Services, channel: str) -> bool:
     on = False
     if got is not None:
         relay, sign = got
-        admins = group_admins(svc, channel)
+        # the groups key too: ``belfry inbox`` and the console write the setting with it
+        admins = set(group_admins(svc, channel))
+        with contextlib.suppress(Exception):
+            from . import webthreads
+
+            admins.add(webthreads._groups_pubkey(svc))
         found = relay.query(
             [{"kinds": [30078], "#d": [INBOX_D, inbox_d(channel)], "#h": [channel], "limit": 40}],
             sign,
@@ -356,9 +351,9 @@ def inbox_now(svc: Services, channel: str) -> bool:
 
 def set_inbox(svc: Services, channel: str, on: bool) -> bool:
     """Turn CHANNEL's shared inbox on or off without a client (``belfry inbox``, the console):
-    the 30078 setting signed by the groups key, which is in every channel's 39001 (so inbox_on
-    counts it). Returns the state read back from the relay. Raises RuntimeError without a groups
-    relay, LookupError for an unknown channel."""
+    the 30078 setting signed by the groups key, which inbox_on always counts. Returns the state
+    read back from the relay. Raises RuntimeError without a groups relay, LookupError for an
+    unknown channel."""
     got = followers._relay(svc)
     if got is None:
         raise RuntimeError("no groups relay")

@@ -6,7 +6,6 @@ import json
 import re
 import smtplib
 import time
-from types import SimpleNamespace
 
 import pytest
 from coincurve import PrivateKey
@@ -61,7 +60,18 @@ def fw(services, tmp_path, settings, monkeypatch):
     monkeypatch.setattr(mail, "_made_by_admin", lambda svc, c: True)
     monkeypatch.setattr(whois, "kinds", lambda svc: {ADA: "member", BEA: "member", GUS: "guest"})
     monkeypatch.setattr(checkin, "_belfry_admins", lambda svc: set())
-    monkeypatch.setattr(checkin, "group_state", lambda svc, g: SimpleNamespace(admins={ADA, GUS}))
+    monkeypatch.setattr(
+        checkin,
+        "group_state",
+        lambda svc, g: checkin.GroupState(
+            group=g,
+            relay_admins={ADA, GUS},
+            creator=None,
+            by_role=set(),
+            stewards=set(),
+            members=set(),
+        ),
+    )
     monkeypatch.setattr(checkin, "is_archived", lambda svc, g: False)
     mails: list = []
     monkeypatch.setattr(mailer.Mailer, "_smtp", lambda self, msg, rcpts: mails.append(msg))

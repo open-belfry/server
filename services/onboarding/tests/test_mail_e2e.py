@@ -214,7 +214,18 @@ def world(services, settings, router, tmp_path, monkeypatch):
     # who may set the forward (the /group-meta rule): Ada, a member and the channel's admin
     monkeypatch.setattr(whois, "kinds", lambda svc: {ADA_PUB: "member"})
     monkeypatch.setattr(checkin, "_belfry_admins", lambda svc: set())
-    monkeypatch.setattr(checkin, "group_state", lambda svc, g: SimpleNamespace(admins={ADA_PUB}))
+    monkeypatch.setattr(
+        checkin,
+        "group_state",
+        lambda svc, g: checkin.GroupState(
+            group=g,
+            relay_admins={ADA_PUB},
+            creator=None,
+            by_role=set(),
+            stewards=set(),
+            members=set(),
+        ),
+    )
     monkeypatch.setattr(checkin, "is_archived", lambda svc, g: False)
     monkeypatch.setattr(apps, "admin_pubkeys", lambda svc: {ADA_PUB})
 

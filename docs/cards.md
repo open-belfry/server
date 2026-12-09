@@ -238,7 +238,8 @@ The claim checks again (`409 hashtag_taken`).
 ### 2.5 The group's card: `GET /groups/<group>/card`
 
 NIP-98 by one of the group's stewards (its admins: the relay's list, its creator, by role) or a
-belfry admin. `200 {"id", "kind", "started_by": {"name", "pubkey"}, "joined_by_scan"}`:
+belfry admin; for a closed group only its own stewards (creator, also through the card's `by`,
+and stewards by role: docs/checkin.md "Who runs a closed group"). `200 {"id", "kind", "started_by": {"name", "pubkey"}, "joined_by_scan"}`:
 `joined_by_scan` = how many times the card's link was used (people in guest mode who only opened
 it count, as for any guest link). `403 not_allowed` for anyone else; `404 not_found` when the
 group has no card in use (none, retired, or reset).
@@ -246,6 +247,8 @@ group has no card in use (none, retired, or reset).
 ### 2.6 Retiring a card: `POST /cards/<id>/retire`
 
 NIP-98 by one of its group's stewards or a belfry admin (a card nobody claimed: a belfry admin).
+Retiring stops a link that brings people in, so it is a safety action: a belfry admin retires
+the card of a closed group too.
 `200 {"state": "retired"}`; again on a retired card: the same. The card's link is revoked:
 joining with it answers `410`. The group and the people in it stay. `403 not_allowed`,
 `404 not_found`.

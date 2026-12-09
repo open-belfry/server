@@ -936,8 +936,9 @@ def test_passes_that_ended_are_closed_by_the_service_itself(rsvc, published, aut
 
 
 def test_only_someone_who_has_the_channel_makes_a_guest_link(rsvc, monkeypatch):
-    """Any member for an open channel; a closed one only its members and admins; the community's
-    admins always; nobody but an admin when the relay can't say."""
+    """Any member for an open channel; a closed one only its members and its own stewards, not
+    the community's admins who are neither (2026-12-09); the community's admins for every event;
+    nobody when the relay can't say."""
     from belfry_onboarding import apps
 
     state = {"closed": True, "inside": set(), "admins": set(), "belfry_admins": set()}
@@ -952,12 +953,16 @@ def test_only_someone_who_has_the_channel_makes_a_guest_link(rsvc, monkeypatch):
     state["inside"], state["admins"] = set(), {me}
     assert guests.may_invite(rsvc, me, "pod-x", False) is True
     state["admins"], state["belfry_admins"] = set(), {me}
-    assert guests.may_invite(rsvc, me, "pod-x", False) is True
-    state["belfry_admins"], state["closed"] = set(), False
+    assert guests.may_invite(rsvc, me, "pod-x", False) is False  # a belfry admin, not in it
+    assert guests.may_invite(rsvc, me, "pod-x", True) is False
+    assert guests.may_invite(rsvc, me, "ev-2026-abc123", False) is True  # an event: as before
+    state["inside"] = {me}
+    assert guests.may_invite(rsvc, me, "pod-x", False) is True  # a belfry admin who joined
+    state["inside"], state["belfry_admins"], state["closed"] = set(), set(), False
     assert guests.may_invite(rsvc, me, "garden", False) is True  # an open channel: any member
     state["closed"] = None
     assert guests.may_invite(rsvc, me, "garden", False) is False  # the relay can't say
-    assert guests.may_invite(rsvc, me, "garden", True) is True
+    assert guests.may_invite(rsvc, me, "garden", True) is False
 
 
 def test_a_guests_session_says_what_device_it_is(rsvc, published, keycast, monkeypatch):

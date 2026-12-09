@@ -140,9 +140,11 @@ def _children(svc: Services, channel: str, parents: list[dict[str, Any]]) -> lis
 
 def may_moderate(svc: Services, st: checkin.GroupState, pubkey: str) -> bool:
     """A steward of the channel, by the rule the rest of the belfry uses for that kind of group
-    (``GroupState.admins``: a channel's 39001, creator and admins by role; an event's creator and
-    co-hosts), or one of the belfry's admins (moderation, not hosting: EV-14 keeps it)."""
-    return bool(pubkey) and (pubkey in st.admins or pubkey in checkin._belfry_admins(svc))
+    (``checkin.runs``: an open channel's 39001, creator and admins by role; a closed group's
+    creator and admins by role; an event's creator and co-hosts), or one of the belfry's admins:
+    removing a message is a safety action, theirs everywhere (EV-14 keeps it for events, the
+    owner's rule of 2026-12-09 for closed groups)."""
+    return checkin.keeps_safe(svc, st, pubkey)
 
 
 def delete(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]:
