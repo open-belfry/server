@@ -346,3 +346,23 @@ def test_cors_chat_host_only(rsvc, cw):
             headers={"Origin": "https://belfry.test", "Access-Control-Request-Method": "GET"},
         )
         assert r.status_code == 204
+
+
+def test_invited_then_made_a_cohost_another_way(rsvc, cw, phones):
+    """An invitation still waiting when its invitee becomes a co-host by a link or a role reads
+    as accepted for the hosts and is no longer offered to the invitee (reported 2026-12-09)."""
+    from belfry_onboarding import guests
+
+    ada = member(rsvc, "ada@belfry.test", "Ada")
+    bea = member(rsvc, "bea@belfry.test", "Bea")
+    make_event(cw, ada)
+    with TestClient(create_app(rsvc)) as c:
+        assert post(c, ada, "", {"pubkey": pk(bea)}).status_code == 200
+        assert call(c, bea, "GET", f"/{D}").json()["me"]["cohost_invite"] is not None
+        assert guests._make_host(rsvc, GROUP, pk(bea), {})  # the co-host link's own way in
+        me = call(c, bea, "GET", f"/{D}").json()["me"]
+        assert me["host"] is True and me["cohost_invite"] is None
+        [row] = call(c, ada, "GET", f"/{D}").json()["me"]["cohost_invites"]
+        assert row["state"] == "accepted" and row["pubkey"] == pk(bea)
+        r = post(c, bea, "/answer", {"accept": True})
+        assert r.status_code == 404 and r.json()["error"] == "no_invite"

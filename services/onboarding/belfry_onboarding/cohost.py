@@ -77,6 +77,8 @@ def pending(svc: Services, ev: events.Event, pubkey: str) -> dict[str, Any] | No
     row = svc.odoo.cohost_get(ev.d, pubkey)
     if row is None or row["state"] != "pending" or lapsed(ev, row):
         return None
+    if pubkey in ev.hosts:  # became a co-host another way (a link, a role): nothing to answer
+        return None
     return row
 
 
@@ -258,7 +260,11 @@ def viewer_fields(svc: Services, ev: events.Event, viewer: str) -> dict[str, Any
                 "pubkey": r["pubkey"],
                 "person": _who(found, r["pubkey"]),
                 "by": _who(found, r["by"]),
-                "state": r["state"],
+                # invited, then made a co-host another way (a co-host link, /group-roles):
+                # the invitation reads as accepted, never as still waiting
+                "state": "accepted"
+                if r["state"] == "pending" and r["pubkey"] in ev.hosts
+                else r["state"],
                 "at": int(r["answered"] or r["at"]),
             }
             for r in rows

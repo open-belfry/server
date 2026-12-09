@@ -357,8 +357,8 @@ def stripe_env_html(env: str):
 <a href="{PATH}/stripe/{env}/odoo">Odoo sync</a> it also needs <strong>Read</strong> on Balance, Balance transaction sources,
 Charges and Payouts; without them payments still work and only the sync stops. To sync right after a payout or a refund,
 also send this webhook the events <code>payout.paid</code> and <code>charge.refunded</code>.</p>
-<div class="actions"><button class="btn" type="submit">Save</button></div></form>
-<div class="actions" style="margin-top:8px">{_clears(svc, csrf, ("stripe_key", "stripe_webhook_secret"), env, f"stripe/{env}")}</div></section>"""
+<div class="actions"><button class="btn" type="submit">Save</button>
+<a class="btn ghost" href="{PATH}/stripe">Cancel</a></div></form></section>"""
         body = f"""{salesconsole.STYLE}{STYLE}<div class="sales plugins"><p><a href="{PATH}/stripe">‹ Stripe</a></p><h1>Stripe: {ENV_TITLE[env]}</h1>
 {_note(msg, err)}{part}</div>"""
         return console.frame("Stripe", PATH, who, body)
