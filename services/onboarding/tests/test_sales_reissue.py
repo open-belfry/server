@@ -331,30 +331,37 @@ def test_an_example_goes_to_the_admin_and_the_buyer_only_when_asked(day, sent):
     o = salesodoo.reissue(rsvc, o, notify=f"admin:{ADMIN}", by="Ada")
     ((msg, rcpts),) = sent
     assert rcpts == [ADMIN] and msg["To"] == ADMIN
-    assert msg["Subject"] == f"[Example] Corrected invoice {rec['new_number']}: Day pass"
+    assert msg["Subject"] == "[Example] Corrected invoice: Day pass"  # no invoice number
     text = body(msg)
     assert (
-        f"Your invoice {rec['old_number']} charged VAT twice by our mistake. The amount you "
-        f"paid was right. Attached: the credit note {rec['credit_number']} that cancels it and "
-        f"the corrected invoice {rec['new_number']}. Nothing to pay."
+        f'Your invoice {rec["old_number"]} for "Day pass" charged VAT twice by our mistake. '
+        f"Attached: the credit note {rec['credit_number']} that cancels it, and the correct "
+        f"invoice {rec['new_number']} for your records. No action needed. It's already paid."
     ) in " ".join(text.split())
     assert pdfs(msg) == sorted(
-        f"{n.replace('/', '-')}.pdf" for n in (rec["credit_number"], rec["new_number"])
+        [
+            f"Credit note {rec['credit_number'].replace('/', '-')}.pdf",
+            f"Invoice {rec['new_number'].replace('/', '-')}.pdf",
+        ]
     )
+    assert "looking forward" not in text  # no closing line unless the community set one
     assert all(a.get_content().startswith(b"%PDF") for a in msg.iter_attachments())
     rec = order(rsvc, oid)["reissued"][0]
     assert rec["example_sent"] and not rec.get("buyer_sent")
     assert BUYER not in str(rec) and ADMIN not in str(order(rsvc, oid))  # no address kept
-    # a second example: another mail, still only to the admin
+    # a second example: another mail, still only to the admin; with the community's closing line
+    sales.save_settings(rsvc, {"mail_closing": "See you at the  village!"})
     salesmail.reissue_notify(rsvc, oid, f"admin:{ADMIN}", "Ada")
     assert len(sent) == 2 and sent[1][1] == [ADMIN]
+    assert "See you at the village!" in " ".join(body(sent[1][0]).split())
+    sales.save_settings(rsvc, {"mail_closing": ""})
     sales.tick(rsvc, force=True)
     assert len(sent) == 2
     # the buyer, in a step of its own: the same mail without the mark, once
     salesodoo.reissue(rsvc, o, notify="buyer", by="Ada")
     assert len(sent) == 3
     msg, rcpts = sent[2]
-    assert rcpts == [BUYER] and msg["Subject"] == f"Corrected invoice {rec['new_number']}: Day pass"
+    assert rcpts == [BUYER] and msg["Subject"] == "Corrected invoice: Day pass"
     assert body(msg) == text and pdfs(msg) == pdfs(sent[0][0])
     rec = order(rsvc, oid)["reissued"][0]
     assert rec["buyer_sent"] and rec["buyer_by"] == "Ada"
@@ -440,7 +447,7 @@ def test_an_organisations_invoice(day, sent):
     salesmail.reissue_notify(rsvc, oid, "buyer")
     assert [r for _m, r in sent] == [[ADMIN], ["books@acme.test"]]  # where its invoices go
     text = " ".join(body(sent[1][0]).split())
-    assert f"Your invoice {old['name']} had a mistake. Attached:" in text
+    assert f'Your invoice {old["name"]} for "Day pass" had a mistake. Attached:' in text
     assert "To pay: €73.21." in text and "VAT twice" not in text
 
 
@@ -463,7 +470,7 @@ def test_a_test_order_is_reissued_in_the_test_odoo(envs, keycast, monkeypatch):
     assert live_odoo.records == live_before  # production's Odoo never touched
     ((msg, rcpts),) = sent
     assert rcpts == [ADMIN] and len(pdfs(msg)) == 2
-    assert msg["Subject"].startswith("[TEST] [Example] Corrected invoice ")
+    assert msg["Subject"].startswith("[TEST] [Example] Corrected invoice: ")
 
 
 # ── the console ─────────────────────────────────────────────────────────────────────────────

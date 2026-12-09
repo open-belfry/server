@@ -739,6 +739,9 @@ def settings(svc: Services, env: str = "live") -> dict[str, Any]:
         "ticket_product_refused": bool(st.get("ticket_product_refused")),
         # what a place to stay is worth (stays.py, docs/stays.md §3); None: stays are off
         "stay_reward": st.get("stay_reward") if isinstance(st.get("stay_reward"), dict) else None,
+        # one closing line of the community's own under a corrected invoice's mail
+        # (salesmail._invoice_reissued), e.g. "We are looking forward to seeing you at …!"
+        "mail_closing": " ".join(str(st.get("mail_closing") or "").split())[:200],
         # the Stripe → Odoo sync (stripesync.py, docs/sales.md §15): off until an admin turns it on
         "stripe_journal": _int(st.get("stripe_journal")),
         "stripe_journal_name": st.get("stripe_journal_name") or "",
@@ -3136,9 +3139,7 @@ def make_offer(
             raise ApiError(422, "invalid", 'place: only with "label": "stay".')
         for field in ("product", "ticket", "tickets", "percent"):
             if data.get(field) is not None:
-                raise ApiError(
-                    422, "invalid", f"{field}: not for a place to stay (leave it out)."
-                )
+                raise ApiError(422, "invalid", f"{field}: not for a place to stay (leave it out).")
         if data.get("kind") not in (None, "in_kind") or rtype not in (None, "in_kind"):
             raise ApiError(422, "invalid", "A place to stay is an offer in kind.")
         place = stays.clean_place(data["place"])
@@ -3538,8 +3539,10 @@ async def offer_decide_press(p: Any) -> Any:
     percent = 0 if bid == "offer-no" else int(bid.removeprefix("offer-") or 0)
     from . import stays
 
-    if percent and percent not in OFFER_ASKED and not (
-        stays.is_stay(f) and percent == f.get("percent")
+    if (
+        percent
+        and percent not in OFFER_ASKED
+        and not (stays.is_stay(f) and percent == f.get("percent"))
     ):
         return actions.Result.error("no_target")
     name = await run_in_threadpool(actions._name, svc, p.press["pubkey"])

@@ -592,27 +592,25 @@ def _invoice_reissued(svc: Services, ref: str, address: str) -> Mail | None:
         return None
     env = sales.env_of(o)
     files = []
-    for number, move_id in (
-        (rec["credit_number"], rec["credit_move_id"]),
-        (rec["new_number"], rec["new_move_id"]),
+    for label, number, move_id in (
+        ("Credit note", rec["credit_number"], rec["credit_move_id"]),
+        ("Invoice", rec["new_number"], rec["new_move_id"]),
     ):
         pdf = salesodoo.invoice_pdf(svc, int(move_id), env)
         if not pdf:
             raise NotYet(ref)
-        files.append((f"{number.replace('/', '-')}.pdf", pdf, "application/pdf"))
+        files.append((f"{label} {number.replace('/', '-')}.pdf", pdf, "application/pdf"))
     paid = o["state"] in ("paid", "active")
     wrong = REISSUE_WHY.get(rec.get("why") or "", REISSUE_WHY["mistake"])
-    text = f"Your invoice {rec['old_number']} {wrong}. "
-    if paid and rec.get("new_gross") == o["total"]["gross"]:
-        text += "The amount you paid was right. "
-    text += (
-        f"Attached: the credit note {rec['credit_number']} that cancels it and the corrected "
-        f"invoice {rec['new_number']}. "
+    text = (
+        f'Your invoice {rec["old_number"]} for "{o["product_name"]}" {wrong}. '
+        f"Attached: the credit note {rec['credit_number']} that cancels it, and the correct "
+        f"invoice {rec['new_number']} for your records. "
     )
     button = None
     lines = [f"Hello {_first(o['name'])},"]
     if paid:
-        lines.append(text + "Nothing to pay.")
+        lines.append(text + "No action needed. It's already paid.")
     else:
         lines.append(text + f"To pay: {_money(o['total']['gross'])}.")
         inv = o.get("invoice") or {}
@@ -624,13 +622,12 @@ def _invoice_reissued(svc: Services, ref: str, address: str) -> Mail | None:
             button = (sales.pay_url(svc, o["id"]), "How to pay")
         else:
             lines.append(_held(o))
+    closing = sales.settings(svc).get("mail_closing")
+    if closing:
+        lines.append(closing)
     example = EXAMPLE if len(ref.split(":")) > 2 else ""
-    return (
-        f"{example}Corrected invoice {rec['new_number']}: {o['product_name']}",
-        lines,
-        button,
-        files,
-    )
+    # no invoice number in the subject (the owner, 2026-12-09)
+    return (f"{example}Corrected invoice: {o['product_name']}", lines, button, files)
 
 
 def reissue_notify(svc: Services, oid: str, notify: str, by: str = "") -> None:

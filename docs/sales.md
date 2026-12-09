@@ -981,11 +981,14 @@ invoice's `number` and `why` (`vat_twice` | `mistake`).
 The tick leaves an order alone while its invoice is being replaced: the credit note closes no
 pass and takes nobody out of an event.
 
-**The mail** (kind `invoice_reissued`, through the outbox): subject `Corrected invoice <new>:
-<product>`, one paragraph ("Your invoice <old> charged VAT twice by our mistake. The amount you
-paid was right. Attached: the credit note <cn> that cancels it and the corrected invoice <new>.
-Nothing to pay."; for `mistake`: "had a mistake"; not paid yet: "To pay: <amount>." and how,
-instead of the last sentence), with both PDFs attached. Never without both: while Odoo has no
+**The mail** (kind `invoice_reissued`, through the outbox): subject `Corrected invoice:
+<product>` (no invoice number; the owner, 2026-12-09), one paragraph ("Your invoice <old> for
+"<product>" charged VAT twice by our mistake. Attached: the credit note <cn> that cancels it, and
+the correct invoice <new> for your records. No action needed. It's already paid."; for
+`mistake`: "had a mistake"; not paid yet: "To pay: <amount>." and how, instead of the last two
+sentences), then the community's own closing line when the sales setting `mail_closing` (one
+line, 200 characters) is set, with both PDFs attached, named `Credit note <cn>.pdf` and
+`Invoice <new>.pdf`. Never without both: while Odoo has no
 PDF of one of them the mail waits and is tried again, like `invoice_pdf`. The example is the
 same mail with `[Example] ` before the subject, to the admin's address only
 (`notify="admin:<address>"`); the buyer's goes to where the order's invoices go
