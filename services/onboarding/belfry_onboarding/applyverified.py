@@ -438,6 +438,15 @@ def login_verify(svc: Services, key: str, body: dict[str, Any], agent: str = "")
         return opened
     if take_over(svc, email, key, verified_only=True):
         return {"state": "pending"}
+    # someone whose application to an event waits: their account is saved (the address was
+    # proven when they applied, events.apply_verify), so they log in to it
+    waiting = svc.odoo.event_applicant(email)
+    if waiting is not None:
+        from . import guests
+
+        again = guests._sign_in_as(svc, int(waiting["partner"]), key, str(body.get("client") or ""))
+        if again:
+            return {"state": "signed_in", **{k: v for k, v in again.items() if k != "signed_in"}}
     return {"state": "unknown", "proof": make_proof(svc, email, key)}
 
 

@@ -121,3 +121,8 @@ with the code:
   answers 202 either way, and the mail reads the same.
 - The proof is the same as the e-mail-code sign-in's (a 6-digit code mailed to the address, the
   same tries), so this opens nothing a sign-in would not.
+
+The same happens when someone new applies to an event and the address they prove has an account
+(`POST /events/<d>/apply/verify`, docs/checkin.md "Applying to an event"): the key that signed
+the request becomes a session of that account. There the refusal for an account with its own
+key is 409 `own_key`.
