@@ -198,6 +198,16 @@ docs/website-accounts.md, docs/setup.md, docs/agents.md. Canvas: onboarding, inv
   outcome is written on the message (kind 1985, `belfry/request`, `accepted` | `declined`).
   A person who is not a member is never left standing in the group: the belfry puts their
   key in for each write and takes it out again. (lead, 2026-12-05) → docs/join-requests.md
+- **ONB-89** [apps] Members shows ONE line "N pending requests" that opens a separate
+  screen listing the pending requests; the explanation of who sees which request is an info
+  bubble that can be dismissed (remembered on the device). Opening any request, a group's
+  included, lets everyone who sees it chat about it (ONB-85): group requests are not left
+  for later. "When opening a request anyone should be able to chat about it. I thought that
+  was clear in the canvas. Only change compared to canvas is to limit to one line with number
+  of pending requests and introduce a separate view with list of pending requests." (owner,
+  2026-12-09, said to the iPhone agent). For a group's request the person's own 9021 is the
+  message, with reactions and replies in that group (docs/join-requests.md §7); the person
+  asking takes part only once the belfry carries their side (not built).
 - **ONB-87** [server] [apps] A person who offers a place to stay becomes a member once their
   offer is approved, and the steward of the closed group of their house, where they invite
   people and accept those who ask; a guest can apply to join such a group. "Host is indeed a
