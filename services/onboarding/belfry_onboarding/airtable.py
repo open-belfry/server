@@ -23,6 +23,13 @@ the list of answers."
   10 records per call, 30 s back-off on 429. Airtable refusing the token (401 / 403) stops the
   connection until its owner saves a token again.
 
+- **The members list** (Xavier, 2026-12-19: "Stewards of the belfry should also be able to
+  sync the list of members of the belfry with their email address and name and roles and
+  profile data"): a third table, ``Belfry members``, for a connection whose owner is a steward
+  (an admin of the belfry) and turned it on. One row per member, as the console's Members page
+  lists them to a steward, e-mail address included; no guest, agent or tester. Read-only: a
+  change in Airtable is written over. A steward who stops being one loses the rows.
+
 Pages show fixed words chosen by the server (flash.py); nothing from the URL.
 """
 
@@ -58,6 +65,10 @@ SECRETS_FILE = "airtable-secrets.json"
 STORE_FILE = "airtable.sqlite"
 APPS = "Belfry applications"
 ANSWERS = "Belfry answers"
+MEMBERS = "Belfry members"
+MEMBERS_D = "@members"  # the members list among a connection's switches (no event has this d)
+EVENT_TABLES = (APPS, ANSWERS)
+ABOUT_MAX, URL_MAX = 2000, 500
 # the states the server has for a person of an event (events.people): a ticket that asked
 # (an application approved, a price settled) is Approved; one taken freely (or an RSVP) Going
 STATUSES = ("Pending", "Approved", "Declined", "Going", "Waitlist")
@@ -103,8 +114,22 @@ FIELDS: dict[str, list[dict[str, Any]]] = {
         {"name": "At", "type": "dateTime", "options": _DT},
         {"name": "Belfry id", "type": "singleLineText", "description": _KEY_ABOUT},
     ],
+    MEMBERS: [
+        {"name": "Name", "type": "singleLineText"},
+        {"name": "Email", "type": "email"},
+        {"name": "Username", "type": "singleLineText"},
+        {"name": "Role", "type": "singleLineText"},
+        {"name": "Member number", "type": "singleLineText"},
+        {"name": "Member since", "type": "date", "options": {"dateFormat": {"name": "iso"}}},
+        {"name": "About", "type": "multilineText"},
+        {"name": "Website", "type": "url"},
+        {"name": "Picture", "type": "url"},
+        {"name": "Belfry id", "type": "singleLineText", "description": _KEY_ABOUT},
+    ],
 }
 ABOUT = {
+    MEMBERS: "The members of your belfry, kept in step by your belfry. Changes made here are "
+    "written over: change a member in the belfry.",
     APPS: "The people of the events you host, kept in step by your belfry. Change Status to "
     "Approved or Declined to decide.",
     ANSWERS: "What people answered when they applied, kept in step by your belfry.",
@@ -113,6 +138,17 @@ ABOUT = {
 OWN = {
     APPS: ("Name", "Event", "Username", "Ticket", "Applied at", "Decided by", "Answer"),
     ANSWERS: ("Name", "Event", "Question", "Answer", "At"),
+    MEMBERS: (
+        "Name",
+        "Email",
+        "Username",
+        "Role",
+        "Member number",
+        "Member since",
+        "About",
+        "Website",
+        "Picture",
+    ),
 }
 
 # fixed sentences: the Sync note, the page's results (by key, never text from anywhere else)
@@ -131,6 +167,8 @@ RESULT = {
     "unreadable": "The event could not be read just now; tried again at the next round.",
     "failed": "Airtable did not take the changes; tried again at the next round.",
     "refused": "Airtable refused the token. Save a token again.",
+    "not_steward": "You are no longer a steward: the members were removed from your base.",
+    "members_unreadable": "The members could not be read just now; tried again at the next round.",
 }
 
 
@@ -260,11 +298,12 @@ class Client:
             self.call("DELETE", f"/v0/{self.base}/{table}", params=params)
 
 
-def ensure_tables(client: Client) -> dict[str, str]:
-    """The two tables, made if missing, with any field they miss: {table name: id}."""
+def ensure_tables(client: Client, names: tuple[str, ...] = EVENT_TABLES) -> dict[str, str]:
+    """The tables NAMES, made if missing, with any field they miss: {table name: id}."""
     have = {str(t.get("name")): t for t in client.tables()}
     out: dict[str, str] = {}
-    for name, fields in FIELDS.items():
+    for name in names:
+        fields = FIELDS[name]
         t = have.get(name)
         if t is None:
             out[name] = client.make_table(name, fields)
@@ -473,30 +512,90 @@ def _iso(ts: int | None) -> str:
     return dt.datetime.fromtimestamp(int(ts), dt.UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
-def _usernames(svc: Services, keys: list[str]) -> dict[str, str]:
-    """name@domain from each profile's NIP-05, when it is one of this belfry's addresses."""
+def _link(v: Any) -> str:
+    v = str(v or "").strip()
+    return v if v.startswith("https://") and len(v) <= URL_MAX and " " not in v else ""
+
+
+def _profiles(svc: Services, keys: list[str]) -> dict[str, dict[str, str]]:
+    """Each key's profile (its newest kind 0): username (name@domain from its NIP-05, when it is
+    one of this belfry's addresses), about, website, picture. Raises when the relay does not
+    answer."""
     from . import events
 
     if not keys:
         return {}
     domain = (svc.settings.nip05_domain or "").lower()
+    newest: dict[str, tuple[int, dict[str, Any]]] = {}
+    for e in events.community(svc, [{"kinds": [0], "authors": keys}]):
+        try:
+            data = json.loads(e.get("content") or "{}")
+        except ValueError:
+            continue
+        if isinstance(data, dict) and e["created_at"] >= newest.get(e["pubkey"], (0, {}))[0]:
+            newest[e["pubkey"]] = (e["created_at"], data)
+    out = {}
+    for key, (_at, data) in newest.items():
+        nip05 = str(data.get("nip05") or "").strip().lower()
+        out[key] = {
+            "username": nip05 if domain and nip05.endswith("@" + domain) else "",
+            "about": str(data.get("about") or "").strip()[:ABOUT_MAX],
+            "website": _link(data.get("website")),
+            "picture": _link(data.get("picture")),
+        }
+    return out
+
+
+def _usernames(svc: Services, keys: list[str]) -> dict[str, str]:
+    """name@domain of each key that has one."""
     try:
-        found = events.community(svc, [{"kinds": [0], "authors": keys}])
+        found = _profiles(svc, keys)
     except Exception:  # noqa: BLE001 — a username is a nicety
         return {}
-    out: dict[str, tuple[int, str]] = {}
-    for e in found:
-        try:
-            nip05 = str(json.loads(e.get("content") or "{}").get("nip05") or "").strip().lower()
-        except (ValueError, AttributeError):
-            continue
-        if (
-            domain
-            and nip05.endswith("@" + domain)
-            and e["created_at"] >= out.get(e["pubkey"], (0, ""))[0]
-        ):
-            out[e["pubkey"]] = (e["created_at"], nip05)
-    return {k: v[1] for k, v in out.items()}
+    return {k: p["username"] for k, p in found.items() if p["username"]}
+
+
+def is_steward(svc: Services, owner: str) -> bool:
+    """OWNER is an admin of the belfry: who may send the members list (asked each round)."""
+    from . import apps
+
+    return bool(owner) and owner in apps.admin_pubkeys(svc)
+
+
+def member_rows(svc: Services) -> dict[str, dict[str, Any]]:
+    """The belfry's members as rows, {Belfry id: fields}: who the console's Members page lists
+    to a steward, without the guests, the agents and the testers. Raises when the profiles
+    cannot be read (the rows then stay as they are)."""
+    from . import console, roles
+
+    key_of = {r["partner"]: r["key"] for r in roles._member_rows(svc)}
+    role_of = roles.members(svc)
+    label = {r["id"]: r["label"] for r in roles.listing(svc)[0]}
+    people = [
+        m
+        for m in console.members(svc)
+        if m["tier"] not in ("guest", "agent") and not m.get("tester")
+    ]
+    profiles = _profiles(
+        svc, sorted({key_of[m["partner"]] for m in people if m["partner"] in key_of})
+    )
+    out: dict[str, dict[str, Any]] = {}
+    for m in people:
+        key = key_of.get(m["partner"], "")
+        p = profiles.get(key, {})
+        role = roles.ADMIN if m["admin"] else role_of.get(key, roles.MEMBER)
+        out[f"{MEMBERS_D}:{m['partner']}"] = {
+            "Name": m["name"],
+            "Email": m["email"],
+            "Username": p.get("username", ""),
+            "Role": label.get(role, label[roles.MEMBER]),
+            "Member number": str(m["number"] or ""),
+            "Member since": m["since"],
+            "About": p.get("about", ""),
+            "Website": p.get("website", ""),
+            "Picture": p.get("picture", ""),
+        }
+    return out
 
 
 def _removed(svc: Services, keys: list[str]) -> set[str]:
@@ -742,21 +841,41 @@ def _sync(svc: Services, owner: str) -> dict[str, Any]:
         return {"ran": False}
     client = Client(token, conn["base"])
     try:
-        tables = ensure_tables(client)
+        written = st.written(owner)
+        # the members' table: when the list is on, or was and its rows are still to remove
+        names = EVENT_TABLES + (
+            (MEMBERS,)
+            if MEMBERS_D in conn["events"] or any(b.startswith(MEMBERS_D + ":") for b in written)
+            else ()
+        )
+        tables = ensure_tables(client, names)
         recs = {name: client.records(tid) for name, tid in tables.items()}
-        by_bid: dict[str, dict[str, list[dict[str, Any]]]] = {APPS: {}, ANSWERS: {}}
+        by_bid: dict[str, dict[str, list[dict[str, Any]]]] = {n: {} for n in FIELDS}
         for name, rows in recs.items():
             for r in rows:
                 bid = _cell((r.get("fields") or {}).get("Belfry id")).strip()
                 if bid:
                     by_bid[name].setdefault(bid, []).append(r)
-        written = st.written(owner)
-        want: dict[str, dict[str, dict[str, Any]]] = {APPS: {}, ANSWERS: {}}
+        want: dict[str, dict[str, dict[str, Any]]] = {n: {} for n in FIELDS}
         status: dict[str, str] = {}
         notes: dict[str, str] = {}
         keep: set[str] = set()  # events whose rows stay as they are this round
         mine: set[str] = set()  # events read and in step: any other row of theirs goes
         for d in conn["events"]:
+            if d == MEMBERS_D:
+                if not is_steward(svc, owner):
+                    results[d] = {"at": now, "key": "not_steward"}
+                    continue
+                try:
+                    want[MEMBERS] = member_rows(svc)
+                except Exception as exc:  # noqa: BLE001 — the rows stay as they are
+                    log.warning("airtable: the members were not read: %s", type(exc).__name__)
+                    results[d] = {"at": now, "key": "members_unreadable"}
+                    keep.add(d)
+                    continue
+                results[d] = {"at": now, "key": "ok", "people": len(want[MEMBERS])}
+                mine.add(d)
+                continue
             ev = events.load(svc, d)
             if ev is None:
                 results[d] = {"at": now, "key": "unreadable"}
@@ -787,7 +906,7 @@ def _sync(svc: Services, owner: str) -> dict[str, Any]:
             mine.add(d)
         stamp = _iso(now)
         new_written: dict[str, str | None] = {}
-        for name in (APPS, ANSWERS):
+        for name in names:
             make: list[dict[str, Any]] = []
             change: list[tuple[str, dict[str, Any]]] = []
             drop: list[str] = []
@@ -936,22 +1055,26 @@ def status(svc: Services, owner: str, evs: list[Any] | None = None) -> dict[str,
     on = set(conn["events"]) if conn else set()
     results = conn["results"] if conn else {}
     out_events = []
+
+    def last(d: str) -> dict[str, Any] | None:
+        r = results.get(d) or {}
+        if not r:
+            return None
+        return {
+            "at": r.get("at"),
+            "ok": r.get("key") == "ok",
+            "text": RESULT.get(r.get("key", ""), ""),
+            "people": r.get("people"),
+        }
+
     for ev in evs:
-        r = results.get(ev.d) or {}
         out_events.append(
             {
                 "d": ev.d,
                 "title": ev.title,
                 "start": events._iso(ev.start),
                 "on": ev.d in on,
-                "last": {
-                    "at": r.get("at"),
-                    "ok": r.get("key") == "ok",
-                    "text": RESULT.get(r.get("key", ""), ""),
-                    "people": r.get("people"),
-                }
-                if r
-                else None,
+                "last": last(ev.d),
             }
         )
     return {
@@ -963,6 +1086,12 @@ def status(svc: Services, owner: str, evs: list[Any] | None = None) -> dict[str,
         else None,
         "refused": bool(conn and conn["refused"]),
         "round_at": (conn["round_at"] or None) if conn else None,
+        # the members list: a steward's to turn on (``event`` with d ``@members``)
+        "members": {
+            "allowed": is_steward(svc, owner),
+            "on": MEMBERS_D in on,
+            "last": last(MEMBERS_D),
+        },
         "events": out_events,
     }
 
@@ -972,7 +1101,7 @@ def connect(svc: Services, owner: str, token: str, base_text: str) -> dict[str, 
     base = base_of(base_text)
     if not TOKEN_RE.match(token) or not base:
         raise _err(422, "invalid", "Send the token and the base (its id app… or its address).")
-    if not hosted(svc, owner):
+    if not hosted(svc, owner) and not is_steward(svc, owner):
         raise _err(409, "no_events", "Connect Airtable once you host an event.")
     client = Client(token, base)
     try:
@@ -1016,7 +1145,10 @@ def switch(svc: Services, owner: str, d: str, on: bool) -> dict[str, Any]:
     if conn is None:
         raise _err(409, "not_connected", "Connect an Airtable base first.")
     evs = hosted(svc, owner)
-    if d not in {ev.d for ev in evs}:
+    if d == MEMBERS_D:
+        if on and not is_steward(svc, owner):
+            raise _err(403, "not_steward", "Only stewards send the members list.")
+    elif d not in {ev.d for ev in evs}:
         raise _err(404, "unknown_event", "That is not an event you host.")
     ds = set(conn["events"])
     (ds.add if on else ds.discard)(d)

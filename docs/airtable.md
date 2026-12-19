@@ -100,6 +100,30 @@ switched off; the member no longer hosts it. A row without a `Belfry id` (made b
 never touched. If two hosts write into one base, each removes only rows of events it keeps or rows
 it wrote itself. Disconnecting leaves the tables as they are.
 
+### The members list (a steward's)
+
+> "Stewards of the belfry should also be able to sync the list of members of the belfry with
+> their email address and name and roles and profile data. Add that as an option with toggle
+> above the list of events." (owner, 2026-12-19)
+
+A third table, `Belfry members`, made in the base only when its switch is turned on. The switch
+is among the connection's own (`d` = `@members`, which no event has), and only a **steward**
+(an admin of the belfry, `apps.admin_pubkeys`) may turn it on: `403 not_steward` for anyone
+else. A steward connects a base even when they host no event.
+
+One row per member, as the console's Members page lists them to a steward: active passes,
+without guests, agents and testers. Fields: Name, **Email**, Username (name@domain, when they
+have one), Role (the role's label, `roles.py`), Member number, Member since, About, Website,
+Picture (the three from their profile, kind 0; a link is kept only when it is `https://`), and
+the key `Belfry id` (`@members:<the register's contact number>`). This is the one place an
+e-mail address goes to Airtable; the event tables never carry one.
+
+Read-only: nothing changed in Airtable comes back, and a changed cell is written over at the
+next round. Each round asks again whether the owner is a steward; when not, the rows are
+removed and the page says "You are no longer a steward: the members were removed from your
+base." Turned off: the rows are removed (the empty table stays). Profiles that can't be read:
+the rows stay as they are this round.
+
 ## 4. A status changed in Airtable is the host deciding
 
 Each round reads the rows. Where `Status` differs both from the belfry's and from what the belfry
@@ -159,13 +183,15 @@ airtable for me"):
 2. **Your connection**: not connected, "nothing of yours goes to Airtable" and the connect form
    (token as a password field, base, the scopes to tick). Connected: the base's name, "Token
    saved, ending in abcd", the last round, **Sync now**, **Disconnect** (asks first).
-3. **Events to sync**: the events the member hosts, each with a **toggle** (the console's one
+3. **Members** (stewards only): one toggle, "Members of the belfry", above the events, with
+   the warning that it sends every member's e-mail address to the base.
+4. **Events to sync**: the events the member hosts, each with a **toggle** (the console's one
    toggle, `consoleui`: a switch that saves at once) and its last result ("In step · 12 people").
-4. **What Airtable gets**: the fields of a row in a person's words, what is sent now ("Now: 2
+5. **What Airtable gets**: the fields of a row in a person's words, what is sent now ("Now: 2
    events, 37 people", from the last round), that whoever can open the base sees it, and what is
    never sent (e-mail addresses, events turned off or not hosted, the rest of the belfry,
    end-to-end encrypted answers).
-5. **What Airtable may do in your name**: the one thing, Status to Approved or Declined on a
+6. **What Airtable may do in your name**: the one thing, Status to Approved or Declined on a
    pending row, recorded as "<Name> via Airtable".
 
 Fixed sentences only, chosen by key (`airtablepage.MSG`, signed flash cookie); nothing from the
@@ -180,6 +206,7 @@ button and toggle locks while its action runs (busy.js).
 | `connect` | `{token, base}` | the status |
 | `disconnect` | | the status |
 | `event` | `{d, on: true \| false}` | the status |
+| `event` | `{d: "@members", on}` | the members list (stewards; `403 not_steward`) |
 | `sync` | | the status, after one round |
 
 Status: `{available: true, connected, base: {id, name} | null, token: {saved: true, last4} |

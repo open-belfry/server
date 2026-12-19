@@ -6,6 +6,7 @@ levels apart:
   nothing: the belfry has no Airtable account of its own.
 - **Your connection**: the member's own token and base (token "saved", its last 4 at most),
   "Sync now", "Disconnect". It works like an agent of theirs: for them, with their rights.
+- **Members** (stewards only): one toggle, the members list with e-mail addresses.
 - **Events to sync**: the events they host, a toggle each, and each one's last round.
 - **What Airtable gets** and **What Airtable may do in your name**: the fields sent, what is
   never sent, and the one thing a change in Airtable does.
@@ -50,6 +51,7 @@ MSG = {
     "airtable_unavailable": "Airtable did not answer. Try again.",
     "not_connected": "Connect an Airtable base first.",
     "unknown_event": "That is not an event you host.",
+    "not_steward": "Only stewards send the members list.",
     "busy": "A round is running. Try again in a moment.",
     "failed": "That did not work. Try again.",
 }
@@ -62,8 +64,13 @@ SENT = (
     "when they applied, and who decided",
     "their answer to the ticket's question",
 )
+MEMBER_SENT = (
+    "their name and their e-mail address",
+    "their username, their role, their member number and since when they are a member",
+    "their profile: what they wrote about themself, their website, their picture's address",
+)
 NEVER = (
-    "e-mail addresses",
+    "the e-mail address of someone who applied to an event",
     "events you turned off, and events you do not host",
     "messages, groups, payments and anything else of the belfry",
     "answers that are end-to-end encrypted: the belfry cannot read them itself",
@@ -123,7 +130,10 @@ def _belfry_part(svc: Services, who: dict[str, Any]) -> str:
     return out
 
 
-def _sharing_part(name: str, events_on: int, people: int | None) -> str:
+def _sharing_part(
+    name: str, events_on: int, people: int | None, members: dict[str, Any] | None = None
+) -> str:
+    """MEMBERS: the members list's state for a steward (airtable.status), None for anyone else."""
     ui = consoleui
     if events_on:
         now = f"Now: {events_on} event{'s' if events_on != 1 else ''}"
@@ -132,6 +142,25 @@ def _sharing_part(name: str, events_on: int, people: int | None) -> str:
         now += "."
     else:
         now = "Now: nothing, no event is turned on."
+    listed = ""
+    if members is not None:
+        r = members.get("last") or {}
+        if not members.get("on"):
+            mnow = "Now: off, no member's e-mail address is in your base."
+        elif r.get("ok") and r.get("people") is not None:
+            n = int(r["people"])
+            mnow = f"Now: on, {n} member{'s' if n != 1 else ''} with their e-mail address."
+        else:
+            mnow = "Now: on."
+        listed = (
+            '<p class="hint">As a steward, if you turn on <strong>Members of the belfry</strong>: '
+            "one row per member, as the Members page shows them to you. Guests, agents and "
+            "testers are not listed.</p>"
+            + _pts(MEMBER_SENT)
+            + f'<p class="hint"><strong>{E(mnow)}</strong> This is the one place e-mail '
+            "addresses go. The list is read-only there: a change made in Airtable is written "
+            "over.</p>"
+        )
     return (
         ui.cap("What Airtable gets")
         + '<p class="hint">For each event you turn on, one row per person who applied or holds '
@@ -139,6 +168,7 @@ def _sharing_part(name: str, events_on: int, people: int | None) -> str:
         + _pts(SENT)
         + f'<p class="hint"><strong>{E(now)}</strong> Whoever can open your base at Airtable '
         "sees these rows: that is yours to manage there.</p>"
+        + listed
         + '<p class="hint">Never sent:</p>'
         + _pts(NEVER, "no")
         + ui.cap("What Airtable may do in your name")
@@ -167,15 +197,17 @@ def column_html(svc: Services, who: dict[str, Any], owner: str, msg: str, err: s
     st = airtable.status(svc, owner)
     csrf = who["csrf"]
     hidden = f'<input type="hidden" name="csrf" value="{E(csrf)}">'
+    steward = bool(st["members"]["allowed"])
+    members = st["members"] if steward or st["members"]["on"] else None
     if not st["connected"]:
-        if not st["events"]:
+        if not st["events"] and not steward:
             body = '<p class="hint">You host no event yet. Once you do, connect a base here.</p>'
         else:
             body = (
                 '<p class="hint">Not connected: nothing of yours goes to Airtable.</p>'
                 + _connect_form(csrf)
             )
-        return top + mine + body + _sharing_part(name, 0, None)
+        return top + mine + body + _sharing_part(name, 0, None, members)
     base = st["base"] or {}
     tok = st["token"] or {}
     shown = f"Token saved, ending in {tok['last4']}" if tok.get("last4") else "Token saved"
@@ -221,7 +253,30 @@ def column_html(svc: Services, who: dict[str, Any], owner: str, msg: str, err: s
     evs = ui.cap("Events to sync") + (
         rows or '<p class="hint">You host no event now: nothing is sent.</p>'
     )
-    return top + mine + conn + evs + _sharing_part(name, events_on, people if counted else None)
+    mem = ""
+    if members is not None:  # a steward, or someone who was one and still has it on
+        r, on = members["last"], members["on"]
+        if not on:
+            sub = "Names, e-mail addresses, roles and profiles · not in Airtable"
+        elif not r:
+            sub = "Waiting for the next round"
+        else:
+            sub = r["text"]
+            if r["ok"] and r.get("people") is not None:
+                sub += f" · {int(r['people'])} member{'s' if r['people'] != 1 else ''}"
+            sub = f"{_when(r['at'])} · {sub}"
+        mem = (
+            ui.cap("Members") + f'<form method="post" action="{PATH}/event" class="swrow">{hidden}'
+            f'<input type="hidden" name="d" value="{E(airtable.MEMBERS_D)}">'
+            f'<input type="hidden" name="on" value="{"0" if on else "1"}">'
+            f"<span><b>Members of the belfry</b><small>{E(sub)}</small></span>"
+            f'<button class="sw" type="submit" role="switch" aria-checked="{"true" if on else "false"}" '
+            'aria-label="Sync the members of the belfry"><span class="tr"></span></button></form>'
+            '<p class="hint">For stewards. It sends every member\'s e-mail address to your '
+            "base: whoever can open the base at Airtable reads them.</p>"
+        )
+    share = _sharing_part(name, events_on, people if counted else None, members)
+    return top + mine + conn + mem + evs + share
 
 
 def page_html(svc: Services, who: dict[str, Any], owner: str, msg: str, err: str) -> str:

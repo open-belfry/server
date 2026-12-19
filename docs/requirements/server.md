@@ -405,6 +405,11 @@ Prefix `SRV`. The belfry server (`open-belfry/server`, branch `main`; until 2026
   member's own connection, which works like an agent of theirs; it lists what Airtable gets,
   what it never gets and what a change in Airtable does in the member's name. The events to
   sync are toggles. Owner, 2026-12-17.
+- **SRV-106** [server] A steward (an admin of the belfry) may also send the list of the belfry's
+  members to their own Airtable base: name, e-mail address, username, role, member number,
+  member since and profile (about, website, picture). Off until they turn it on; stewards only,
+  asked again at every round; read-only in Airtable; no guest, agent or tester. It is the one
+  place an e-mail address goes to Airtable. Owner, 2026-12-19.
 - **SRV-115** [server] (EV-77) How a belfry invoices is chosen per environment (production,
   test) on Plugins → Invoicing: its own PDF invoices, or Odoo. Nothing chosen: Odoo when one is
   connected, else a receipt and no invoice, as before. The way is fixed on each order when it

@@ -512,7 +512,8 @@ def test_the_page_connects_switches_and_never_shows_the_token(rsvc, aw, fake):
         # the two levels, and what is shared, said before anything is connected
         assert "On this belfry" in t and "Your connection" in t
         assert "nothing of yours goes to Airtable" in t
-        assert "What Airtable gets" in t and "e-mail addresses" in t
+        assert "What Airtable gets" in t and "the e-mail address of someone who applied" in t
+        assert "Members of the belfry" not in t  # the members list is the stewards'
         assert "What Airtable may do in your name" in t and "via Airtable" in t
         assert "connected a base" not in t  # the count is the admins'
         # a wrong csrf: nothing done
@@ -546,3 +547,81 @@ def test_the_page_connects_switches_and_never_shows_the_token(rsvc, aw, fake):
         assert "That is not an event you host." in t and "<b>zz" not in t
         t = c.post("/plugins/airtable/disconnect", headers=H, data={"csrf": csrf}).text
         assert "Disconnected." in t and "Personal access token" in t
+
+
+# ── the members list: a steward's ──────────────────────────────────────────────────────────
+def test_a_steward_sends_the_members_list_and_only_a_steward(rsvc, aw, fake, monkeypatch):
+    from belfry_onboarding import airtablepage, apps
+
+    ada, bea, cy = setup_event(rsvc, aw)
+    on(rsvc)
+    stewards = {"ada@belfry.test"}
+    monkeypatch.setattr(console, "admin_emails", lambda svc: set(stewards))
+    apps.forget()
+    aw.put(
+        cy,
+        0,
+        [],
+        json.dumps({"name": "Cy", "about": "Grows beans.", "website": "javascript:alert(1)"}),
+    )
+    M = airtable.MEMBERS_D
+    # a member who is no steward: not offered, and refused
+    assert airtable.status(rsvc, pk(bea))["members"] == {
+        "allowed": False,
+        "on": False,
+        "last": None,
+    }
+    airtable.store(rsvc).connect(pk(bea), BASE2, "Speakers")
+    with pytest.raises(Exception) as exc:
+        airtable.switch(rsvc, pk(bea), M, True)
+    assert exc.value.error == "not_steward"
+    # the steward
+    airtable.connect(rsvc, pk(ada), TOKEN, BASE)
+    assert airtable.MEMBERS not in [t["name"] for t in fake.bases[BASE]["tables"].values()]
+    st = airtable.switch(rsvc, pk(ada), M, True)
+    assert st["members"]["allowed"] and st["members"]["on"]
+    airtable.sync(rsvc, pk(ada))
+    rows = {r["fields"]["Name"]: r["fields"] for r in fake.rows(airtable.MEMBERS)}
+    assert sorted(rows) == ["Ada", "Bea", "Cy"]
+    assert (
+        rows["Bea"]["Email"] == "bea@belfry.test" and rows["Bea"]["Username"] == "bea@belfry.test"
+    )
+    assert rows["Bea"]["Role"] == "Member" and rows["Ada"]["Role"] == "Admin"
+    assert rows["Cy"]["About"] == "Grows beans." and "Website" not in rows["Cy"]
+    assert rows["Cy"]["Belfry id"].startswith("@members:")
+    assert airtable.status(rsvc, pk(ada))["members"]["last"]["people"] == 3
+    # no e-mail address anywhere else
+    assert all("Email" not in r["fields"] for r in fake.rows(airtable.APPS))
+    # read-only: a change made in Airtable is written over
+    next(r for r in fake.rows(airtable.MEMBERS) if r["fields"]["Name"] == "Bea")["fields"][
+        "Email"
+    ] = "other@belfry.test"
+    airtable.sync(rsvc, pk(ada))
+    rows = {r["fields"]["Name"]: r["fields"] for r in fake.rows(airtable.MEMBERS)}
+    assert rows["Bea"]["Email"] == "bea@belfry.test"
+    # no longer a steward: the rows go, and it says so
+    stewards.clear()
+    apps.forget()
+    airtable.sync(rsvc, pk(ada))
+    assert fake.rows(airtable.MEMBERS) == []
+    last = airtable.status(rsvc, pk(ada))["members"]["last"]
+    assert not last["ok"] and "no longer a steward" in last["text"]
+    # a steward again, then turned off: the rows go
+    stewards.add("ada@belfry.test")
+    apps.forget()
+    airtable.sync(rsvc, pk(ada))
+    assert len(fake.rows(airtable.MEMBERS)) == 3
+    airtable.switch(rsvc, pk(ada), M, False)
+    airtable.sync(rsvc, pk(ada))
+    assert fake.rows(airtable.MEMBERS) == []
+    # the page, for a steward: the toggle above the events, and what it sends
+    html = airtablepage.column_html(
+        rsvc, {"name": "Ada", "admin": True, "csrf": "c" * 16}, pk(ada), "", ""
+    )
+    assert html.index("Members of the belfry") < html.index("Events to sync")
+    assert 'value="@members"' in html and "their name and their e-mail address" in html
+    assert "Now: off, no member" in html
+    html = airtablepage.column_html(
+        rsvc, {"name": "Bea", "admin": False, "csrf": "c" * 16}, pk(bea), "", ""
+    )
+    assert "Members of the belfry" not in html
