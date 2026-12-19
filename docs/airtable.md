@@ -116,7 +116,9 @@ without guests, agents and testers. Fields: Name, **Email**, Username (name@doma
 have one), Role (the role's label, `roles.py`), Member number, Member since, About, Website,
 Picture (the three from their profile, kind 0; a link is kept only when it is `https://`), and
 the key `Belfry id` (`@members:<the register's contact number>`). This is the one place an
-e-mail address goes to Airtable; the event tables never carry one.
+e-mail address goes to Airtable; the event tables never carry one. An address that is not
+proven yet is never sent: the register keeps it apart (`belfry_pending_email`), and a contact
+with one waiting has an empty Email.
 
 Read-only: nothing changed in Airtable comes back, and a changed cell is written over at the
 next round. Each round asks again whether the owner is a steward; when not, the rows are

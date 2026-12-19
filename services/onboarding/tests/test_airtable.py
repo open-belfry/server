@@ -599,6 +599,24 @@ def test_a_steward_sends_the_members_list_and_only_a_steward(rsvc, aw, fake, mon
     airtable.sync(rsvc, pk(ada))
     rows = {r["fields"]["Name"]: r["fields"] for r in fake.rows(airtable.MEMBERS)}
     assert rows["Bea"]["Email"] == "bea@belfry.test"
+    # an address that is not proven yet (it waits in belfry_pending_email) is never sent
+    cy_id = next(m["partner"] for m in console.members(rsvc) if m["name"] == "Cy")
+    rsvc.odoo.write(
+        "res.partner", [cy_id], {"email": False, "belfry_pending_email": "cy@belfry.test"}
+    )
+    airtable.sync(rsvc, pk(ada))
+    rows = {r["fields"]["Name"]: r["fields"] for r in fake.rows(airtable.MEMBERS)}
+    assert not rows["Cy"].get("Email") and rows["Bea"]["Email"] == "bea@belfry.test"
+    assert all("cy@belfry.test" not in str(r["fields"]) for r in fake.rows(airtable.MEMBERS))
+    rsvc.odoo.write(
+        "res.partner",
+        [cy_id],
+        {"email": "cy@belfry.test", "belfry_pending_email": "new@belfry.test"},
+    )
+    airtable.sync(rsvc, pk(ada))
+    rows = {r["fields"]["Name"]: r["fields"] for r in fake.rows(airtable.MEMBERS)}
+    assert not rows["Cy"].get("Email")
+    rsvc.odoo.write("res.partner", [cy_id], {"belfry_pending_email": False})
     # no longer a steward: the rows go, and it says so
     stewards.clear()
     apps.forget()

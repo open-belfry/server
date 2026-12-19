@@ -277,6 +277,11 @@ def _member_rows(svc: Services) -> list[dict[str, Any]]:
     return [{"key": k, "partner": p} for k, p in out.items() if k not in agents]
 
 
+def member_rows(svc: Services) -> list[dict[str, Any]]:
+    """Every member with a key, ``{key, partner}``: no guest, no agent (airtable.py)."""
+    return _member_rows(svc)
+
+
 def _stored_roles(svc: Services, partners: list[int]) -> dict[int, str]:
     if not own(svc) or not partners:
         return {}

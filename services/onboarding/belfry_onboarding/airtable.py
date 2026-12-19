@@ -568,7 +568,7 @@ def member_rows(svc: Services) -> dict[str, dict[str, Any]]:
     cannot be read (the rows then stay as they are)."""
     from . import console, roles
 
-    key_of = {r["partner"]: r["key"] for r in roles._member_rows(svc)}
+    key_of = {r["partner"]: r["key"] for r in roles.member_rows(svc)}
     role_of = roles.members(svc)
     label = {r["id"]: r["label"] for r in roles.listing(svc)[0]}
     people = [
@@ -579,6 +579,19 @@ def member_rows(svc: Services) -> dict[str, dict[str, Any]]:
     profiles = _profiles(
         svc, sorted({key_of[m["partner"]] for m in people if m["partner"] in key_of})
     )
+    # an address that is not proven yet is never sent: the register keeps it apart, in
+    # ``belfry_pending_email`` (sales.py), and a contact that has one waiting sends none
+    waiting = (
+        {
+            r["id"]
+            for r in svc.odoo.read(
+                "res.partner", [m["partner"] for m in people], ["belfry_pending_email"]
+            )
+            if r.get("belfry_pending_email")
+        }
+        if people
+        else set()
+    )
     out: dict[str, dict[str, Any]] = {}
     for m in people:
         key = key_of.get(m["partner"], "")
@@ -586,7 +599,7 @@ def member_rows(svc: Services) -> dict[str, dict[str, Any]]:
         role = roles.ADMIN if m["admin"] else role_of.get(key, roles.MEMBER)
         out[f"{MEMBERS_D}:{m['partner']}"] = {
             "Name": m["name"],
-            "Email": m["email"],
+            "Email": "" if m["partner"] in waiting else m["email"],
             "Username": p.get("username", ""),
             "Role": label.get(role, label[roles.MEMBER]),
             "Member number": str(m["number"] or ""),
