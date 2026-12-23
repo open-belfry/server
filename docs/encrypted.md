@@ -927,3 +927,26 @@ This uses what every released app already sends to: the `self` list (§17.1, §1
    account has a phone app"); whether `nip44_decrypt` of an envelope entry by the signer needs a
    narrower method than the general one; the hand-over in 5b when no browser is open; guests
    (§25, §32); agents' reader entries next to `self`.
+
+## 34. A last look before a group event leaves (2026-12-23, found on the iPhone, then in the web)
+
+Between the decision (clear or encrypted, who gets a key) and the publish, uploads and the signer can take
+minutes. So the decision is asked again with the event signed, right before it leaves:
+
+- **Clear:** the group is still known and still clear. Otherwise nothing is published; the next try encrypts
+  the event, and a file that went up in clear for it is encrypted and uploaded again, never reused.
+- **Encrypted:** the members and their devices are still the ones the key was made for. Asked before each
+  envelope (8571) and before the 8572. Otherwise the next try makes it again, with a new key when someone is out.
+- The same for what is sent outside the outbox (a button's press).
+
+Web: chat `fb279cc` (`stillClear` and `publish`'s `last` in `sync.ts`, `still` in `enc/runtime.ts`).
+
+Known limits:
+
+- **A file already up in clear stays on the file server.** When a group becomes private after a file finished
+  uploading in clear and before its post left, the post never points at that file, but the file is not deleted:
+  the server keeps one copy per content, so the same file can be in another post of that person. Nothing
+  points at it from this post, and its address (its sha256) can't be guessed without having the file.
+- **Events already signed when they are queued are not asked again.** For groups these are the key events of
+  event threads and hosts groups (web: `enc/threads.ts`), made for the people named at that moment.
+- **The look is at what the device knows.** A change the relay has not delivered yet is not seen.
