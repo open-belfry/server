@@ -37,6 +37,9 @@ invite pages, print views) and the canvas, unless the line says otherwise.
 - **UI-14** [all] Short labels that don't wrap ("Comment", not "Comment for the team").
 - **UI-15** [all] On a list screen the "add one" action is an icon at the top right (Members,
   Groups…), not a row or a big button in the list. (owner, 2026-11-22) → canvas v185
+  The console's Members too: "it should be just "+" like on chat /#/members" (owner, 2026-12-23).
+  Exception, his the same day: on the console's Website page "Propose a new version" is the first row,
+  "since it's where it would show up".
 - **UI-16** [apps] Copying gives feedback (a check mark; on phones the success haptic).
 - **UI-17** [apps] Confirmation inside the app, never the browser's `confirm()`; a dangerous
   choice that is one tap away (making someone a steward, deleting) asks first. (lead, 2026-11-10,

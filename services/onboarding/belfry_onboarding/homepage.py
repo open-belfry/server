@@ -236,6 +236,7 @@ class Site:
     servers: list[str]
     fetched_at: float
     event_id: str
+    created_at: int = 0  # the manifest's own date; 0: not known
 
 
 @dataclass
@@ -317,7 +318,13 @@ class Homepage:
             for s in dict.fromkeys(servers)
             if s.startswith("https://") or s == servers[0]
         ]
-        return Site(manifest_paths(manifest), servers, time.monotonic(), manifest["id"])
+        return Site(
+            manifest_paths(manifest),
+            servers,
+            time.monotonic(),
+            manifest["id"],
+            manifest["created_at"],
+        )
 
     async def site(self) -> Site:
         async with self._lock:

@@ -57,12 +57,27 @@ and in the "Website updated" message in #website.
 
 ## The page
 
-One line per version: its picture, a title (the summary, else what it changed for a visitor), when and
-"Proposed by …", and at the right Deploy, Roll back or "Online now". First the versions proposed since
-the one online was published, then that one, then the ones before it. A line, and its button, only
-open that version beside the list (on a phone under the line). The button in the opened version leads
-to a question that says what will change; its answer is what changes the website. Everything is a link
-or a form and works without script.
+The first line is "Propose a new version", where the version it makes shows up. Then one line per
+version: its picture, a title (the summary, else what it changed for a visitor), when and who
+("15:31 · Ada"), and at the right "New" (proposed) or "Online". First the versions proposed since
+the one online was published, then that one, then the ones before it. No line has a button: it opens
+that version (the first one the form) beside the list, on a phone under the line. The opened version
+says who proposed it and who put it online, and has Deploy or Roll back, which leads to a question that
+says what will change; its answer is what changes the website. Everything is a link or a form and works
+without script.
+
+Pictures are shown whole, never cut, at most 440 pixels (or 55% of the window) high, so the buttons
+stay in view. The size in the picture's `dim` keeps its place free while it loads; a proposal's
+`imeta` should have one.
+
+**The warning before Deploy.** When the website changed since a proposed version was made, the question
+starts with it: "The website changed since this version was made. Deploying it takes those changes off
+again:" and the pages. Made means: when the site it names was published, and what was online then is the
+newest snapshot (kind 5128) of that moment. For a version from the page's form, whose site is the
+belfry's copy, that snapshot is noted when it is proposed (`base` in the register). Only pages that
+Deploy would change are named. It is a guess by dates: a version that already holds those changes and
+changes the same page further is warned about too. When it can't be known (no snapshot from before,
+files gone), nothing is said.
 
 ## Proposed versions
 

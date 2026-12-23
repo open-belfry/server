@@ -800,7 +800,7 @@ def test_an_admin_makes_a_saved_guest_an_admin(rsvc, published, keycast, monkeyp
     stewards = {"admin@belfry.test"}
     monkeypatch.setattr(console, "admin_emails", lambda svc: set(stewards))
 
-    def set_admin(svc, email, admin):
+    def set_admin(svc, email, admin, **more):
         if admin:
             stewards.add(email)
             steward.steward_pass(svc, email)

@@ -128,7 +128,7 @@ The code is `belfry_onboarding/sealed.py`; the vectors all clients share are `do
 
 ## Turning a shared inbox on or off from the server
 
-`belfry inbox <channel>` prints whether the channel takes mail from anyone, as the server reads it now (`mail.inbox_now`: `inbox_on` without its one-minute cache). `belfry inbox <channel> on|off` publishes the setting itself, no client needed: a kind 30078 with `d` = `belfry:inbox:<channel>`, `h` = the channel and `{"on": true|false}`, signed by the **groups key** (it is in every channel's 39001, so `inbox_on` counts it like an admin's), dated after any setting already there (a replaceable event of the same second: the lower id wins), then reads the state back and prints it. It exits 1 when the read-back differs (the groups key is not among that channel's admins) and 2 for an unknown channel. Underneath: `python -m belfry_onboarding inbox <channel> [on|off]` in the onboarding container. The console has no channel or mail page yet, so there is no button for it there.
+`belfry inbox <channel>` prints whether the channel takes mail from anyone, as the server reads it now (`mail.inbox_now`: `inbox_on` without its one-minute cache). `belfry inbox <channel> on|off` publishes the setting itself, no client needed: a kind 30078 with `d` = `belfry:inbox:<channel>`, `h` = the channel and `{"on": true|false}`, signed by the **groups key** (it is in every channel's 39001, so `inbox_on` counts it like an admin's), dated after any setting already there (a replaceable event of the same second: the lower id wins), then reads the state back and prints it. It exits 1 when the read-back differs (the groups key is not among that channel's admins) and 2 for an unknown channel. Underneath: `python -m belfry_onboarding inbox <channel> [on|off]` in the onboarding container. The console has no channel or inbox page yet, so there is no button for it there.
 
 ## What happened to a system mail
 
@@ -143,6 +143,16 @@ subject or the body. The last record per recipient stays in memory for an hour (
 at most, gone at a restart): the set-up wizard shows it under "Not received?"
 (`docs/setup.md`). "Accepted" means accepted by the provider, not delivered: what the provider
 did next is only in its own dashboard.
+
+The console's **Mail** page (SRV-70, admins only) shows a longer record, `belfry.<domain>/mail`
+(and `mail.json`): every attempt, one row per recipient, newest first, filtered by recipient,
+kind or state. A row holds the time in UTC, the recipient, the kind, the provider, the provider's
+answer (its SMTP reply, addresses masked, or the fixed words of an unreachable provider) and the
+state: accepted, refused or unreachable, with the delivery state where a provider gives one.
+Never a code, a link, a token, a subject or a body. `mailer.py` writes it to
+`mail-monitor.json` in SETUP_DIR (written whole, replaced at once, like the setup's own files),
+so it survives a restart; the last 500 rows are kept, none older than 30 days
+(`belfry_onboarding/mailmonitor.py`).
 
 ## Health check
 

@@ -416,10 +416,19 @@ def members(svc: Services) -> list[dict[str, Any]]:
     return sorted(out, key=lambda m: (not m["admin"], m["name"].lower()))
 
 
-def add_member(svc: Services, email: str, name: str, admin: bool, tester: bool = False) -> str:
+def add_member(
+    svc: Services,
+    email: str,
+    name: str,
+    admin: bool,
+    tester: bool = False,
+    *,
+    by: str = "",
+    client: str = "",
+) -> str:
     """Add by e-mail (the Add people modal). TESTER: a new person only (testers.add_tester),
     never an admin."""
-    from . import testers
+    from . import adminlog, testers
 
     email = email.strip().lower()
     if "@" not in email or "." not in email.split("@")[-1]:
@@ -429,19 +438,33 @@ def add_member(svc: Services, email: str, name: str, admin: bool, tester: bool =
             raise ValueError("A tester can't be an admin.")
         return testers.add_tester(svc, email, name)
     if admin:
+        was = email in {e.strip().lower() for e in admin_emails(svc)}
         steward.add_steward(svc, email, name.strip())
+        if not was:
+            adminlog.record(
+                svc,
+                made_admin=True,
+                actor=by,
+                target=adminlog.person_ref(svc, email),
+                client=client,
+                via="console",
+            )
     else:
         steward.steward_pass(svc, email, name.strip())
     _admins["at"] = 0.0
     return email
 
 
-def set_admin(svc: Services, email: str, admin: bool) -> None:
-    from . import testers
+def set_admin(
+    svc: Services, email: str, admin: bool, *, by: str = "", client: str = "", via: str = ""
+) -> None:
+    from . import adminlog, testers
 
+    email = email.strip()
+    was = email.lower() in {e.strip().lower() for e in admin_emails(svc)}
     if admin and testers.own(svc):
         rows = svc.odoo.search_read(
-            "res.partner", [["email", "=ilike", email.strip()]], [testers.FIELD], limit=5
+            "res.partner", [["email", "=ilike", email]], [testers.FIELD], limit=5
         )
         if any(r.get(testers.FIELD) for r in rows):
             raise ValueError("A tester can't be an admin.")
@@ -450,9 +473,26 @@ def set_admin(svc: Services, email: str, admin: bool) -> None:
     else:
         stewards.remove(svc, email)
     _admins["at"] = 0.0
+    if was != bool(admin):
+        adminlog.record(
+            svc,
+            made_admin=bool(admin),
+            actor=by,
+            target=adminlog.person_ref(svc, email),
+            client=client,
+            via=via or "console",
+        )
 
 
-def edit_member(svc: Services, partner: int, name: str, admin: bool) -> None:
+def edit_member(
+    svc: Services,
+    partner: int,
+    name: str,
+    admin: bool,
+    *,
+    by: str = "",
+    client: str = "",
+) -> None:
     row = (svc.odoo.read("res.partner", [partner], ["name", "email"]) or [None])[0]
     if row is None:
         raise ValueError("No such member.")
@@ -464,10 +504,10 @@ def edit_member(svc: Services, partner: int, name: str, admin: bool) -> None:
 
         if admin and testers.is_tester(svc, partner):
             raise ValueError("A tester can't be an admin.")
-        set_admin(svc, email, admin)
+        set_admin(svc, email, admin, by=by, client=client, via="console")
 
 
-def remove_member(svc: Services, partner: int) -> None:
+def remove_member(svc: Services, partner: int, *, by: str = "", client: str = "") -> None:
     row = (svc.odoo.read("res.partner", [partner], ["email"]) or [None])[0]
     if row is None:
         raise ValueError("No such member.")
@@ -477,7 +517,7 @@ def remove_member(svc: Services, partner: int) -> None:
         core.revoke_pass(svc, p["id"], "removed by an admin")
     email = (row.get("email") or "").lower()
     if email and email in admin_emails(svc):
-        set_admin(svc, email, False)
+        set_admin(svc, email, False, by=by, client=client, via="console")
 
 
 def my_devices(svc: Services, partner: int) -> list[dict[str, Any]] | None:
@@ -800,6 +840,7 @@ ICONS = {
     "status": '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
     "tests": '<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3M7.5 15h9"/>',
     "monitor": '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+    "mail": '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
     "apps": '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
     "setup": '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
     "menu": '<path d="M4 6h16M4 12h16M4 18h16"/>',
@@ -833,6 +874,7 @@ SECTIONS: list[tuple[str, list[tuple[str, str, str, str]]]] = [
         [
             ("/status", "Status", "status", "member"),
             ("/monitor", "Monitor", "monitor", "member"),
+            ("/mail", "Mail", "mail", "admin"),
             ("/tests", "Tests", "tests", "admin"),
             ("/apps", "Apps", "apps", "admin"),
             ("/plugins", "Plugins", "plugins", "admin"),
@@ -1110,6 +1152,101 @@ def mail_state(s: Any) -> tuple[str, str]:
     if not mailer.ready(s):
         return "", "Not set up: nobody can sign in"
     return (name or host), mailer.from_address(s)
+
+
+def _utc(at: Any) -> str:
+    """A kept row's time, always in UTC (what is stored is seconds since the epoch)."""
+    try:
+        return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(int(at or 0)))
+    except (TypeError, ValueError, OverflowError):
+        return ""
+
+
+MAIL_SCRIPT = """<script>
+(function(){
+var body=document.getElementById('mail-rows'),btn=document.getElementById('mail-refresh'),
+src=document.getElementById('mail-data');
+if(!body||!btn||!src)return;
+function cell(tr,text,cls){var td=document.createElement('td');if(cls)td.className=cls;
+td.textContent=text==null?'':String(text);tr.appendChild(td);return td;}
+function when(at){var d=new Date(Number(at)*1000);
+return isNaN(d)?'':d.toISOString().slice(0,19).replace('T',' ')+' UTC';}
+function show(rows){
+body.replaceChildren();
+if(!rows.length){var tr=document.createElement('tr'),td=cell(tr,'Nothing matches these filters.','muted');
+td.colSpan=6;body.appendChild(tr);return;}
+rows.forEach(function(r){var tr=document.createElement('tr');
+cell(tr,when(r.at),'meta');cell(tr,r.recipient);cell(tr,r.kind);cell(tr,r.provider);
+cell(tr,r.state);
+var answer=r.reply||r.error||'';
+if(r.delivery)answer+=(answer?' · ':'')+'Delivery: '+r.delivery;
+cell(tr,answer);body.appendChild(tr);});}
+btn.addEventListener('click',function(){btn.disabled=true;
+fetch(src.getAttribute('data-url')+(location.search||''),{credentials:'same-origin',cache:'no-store'})
+.then(function(r){return r.ok?r.json():null}).then(function(d){if(d)show(d.entries||[]);})
+.finally(function(){btn.disabled=false;});});
+})();
+</script>"""
+
+
+def mail_html(rows: list[dict[str, Any]], filtered: bool) -> str:
+    """SRV-70: what the belfry sent, newest first. The provider's answer is set as text (here
+    escaped, and by MAIL_SCRIPT with textContent), never as markup."""
+    marks = {"accepted": "ok", "refused": "bad", "unreachable": "wait"}
+    trs = []
+    for r in rows:
+        answer = str(r.get("reply") or r.get("error") or "")
+        delivery = (
+            f'<small class="muted">Delivery: {E(str(r["delivery"]))}</small>'
+            if r.get("delivery")
+            else ""
+        )
+        state = str(r.get("state") or "")
+        trs.append(
+            f'<tr><td class="meta">{E(_utc(r.get("at")))}</td>'
+            f'<td>{E(str(r.get("recipient") or ""))}</td>'
+            f'<td>{E(str(r.get("kind") or ""))}</td>'
+            f'<td>{E(str(r.get("provider") or ""))}</td>'
+            f"<td>{consoleui.chip(state, marks.get(state, ''))}</td>"
+            f"<td>{E(answer)}{delivery}</td></tr>"
+        )
+    empty = "Nothing matches these filters." if filtered else "No mail has been sent yet."
+    body_rows = "".join(trs) or f'<tr><td colspan="6" class="muted">{empty}</td></tr>'
+    table = (
+        '<div class="tscroll"><table class="list"><thead><tr><th>Time (UTC)</th>'
+        "<th>Recipient</th><th>Kind</th><th>Provider</th><th>State</th>"
+        "<th>Provider's answer</th></tr></thead>"
+        f'<tbody id="mail-rows">{body_rows}</tbody></table></div>'
+    )
+    note = (
+        '<p class="muted">Showing only what matches your filters. '
+        '<a href="/mail">Clear</a></p>'
+        if filtered
+        else ""
+    )
+    form = """<form method="get" action="/mail" class="mail-filter">
+<div class="row">
+<label class="fl" for="mail-to">Recipient</label>
+<input id="mail-to" type="search" name="recipient" placeholder="someone@example.org" autocomplete="off">
+<label class="fl" for="mail-kind">Kind</label>
+<input id="mail-kind" type="search" name="kind" placeholder="code, system, digest" autocomplete="off">
+<label class="fl" for="mail-state">State</label>
+<select id="mail-state" name="state"><option value="">Any state</option>
+<option value="accepted">Accepted</option><option value="refused">Refused</option>
+<option value="unreachable">Unreachable</option></select>
+</div>
+<div class="row" style="margin-top:12px"><button class="btn small" type="submit">Filter</button>
+<a class="btn2" href="/mail">Clear</a>
+<button class="btn2" type="button" id="mail-refresh">Refresh</button></div></form>"""
+    data = '<span id="mail-data" data-url="/mail.json" hidden></span>'
+    # UI-96, UI-105: the title, the lead and the filters stay; only the list scrolls
+    return (
+        '<div><div class="khead"><h1>Mail</h1>'
+        '<p class="muted">Every mail the belfry sent, with what its provider answered. '
+        "Kept a month, at most 500 rows; never a subject, a body, a code or a link. "
+        "Accepted means the provider took it, not that it was delivered.</p>"
+        f'{form}{note}</div><div class="lscroll">{table}</div></div>{data}{MAIL_SCRIPT}'
+    )
 
 
 def app_tiles(svc: Services) -> str:
@@ -1555,7 +1692,7 @@ def members_html(
                 name=f"{m['name']} {m['email'] if admin else ''}",
             )
         )
-    add = consoleui.add_button("/members/new", "Add people") if admin else ""
+    add = consoleui.plus_button("/members/new", "Add people") if admin else ""
     search = (
         f'<div class="lsearch">{consoleui.svg(consoleui.SEARCH, 18)}<input type="search" '
         'data-filter="mb-rows" aria-label="Search members" placeholder="Search members"></div>'
@@ -2036,6 +2173,42 @@ def register(app: FastAPI) -> None:
             headers={"Cache-Control": "no-store"},
         )
 
+    @app.get("/console/mail", response_class=HTMLResponse)
+    async def mail_page(request: Request, recipient: str = "", kind: str = "", state: str = ""):
+        """SRV-70: the belfry's own mails, for its admins only."""
+        me = await who(request)
+        if me is None:
+            return RedirectResponse("/login?to=/mail", status_code=303)
+        if not me["admin"]:
+            body = "<h1>Mail</h1><p>Only the belfry's admins see this page.</p>"
+            return HTMLResponse(
+                frame("Mail", "/mail", me, body),
+                status_code=403,
+                headers={"Cache-Control": "no-store"},
+            )
+        from . import mailmonitor
+
+        rows = await run_in_threadpool(
+            mailmonitor.entries, svc(request).settings, recipient, kind, state
+        )
+        filtered = bool(recipient.strip() or kind.strip() or state.strip())
+        return HTMLResponse(
+            frame("Mail", "/mail", me, mail_html(rows, filtered), panels=True),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/console/mail.json")
+    async def mail_json(request: Request, recipient: str = "", kind: str = "", state: str = ""):
+        me = await who(request)
+        if me is None or not me["admin"]:
+            return JSONResponse({"detail": "admins only"}, status_code=403)
+        from . import mailmonitor
+
+        rows = await run_in_threadpool(
+            mailmonitor.entries, svc(request).settings, recipient, kind, state
+        )
+        return JSONResponse({"entries": rows}, headers={"Cache-Control": "no-store"})
+
     @app.get("/console/status.json")
     async def status_json(request: Request):
         services = svc(request)
@@ -2093,7 +2266,13 @@ def register(app: FastAPI) -> None:
         if not name.strip():
             return back("/profile", err="Your name can't be empty.")
         await run_in_threadpool(
-            edit_member, svc(request), me["partner"], name.strip()[:80], me["admin"]
+            edit_member,
+            svc(request),
+            me["partner"],
+            name.strip()[:80],
+            me["admin"],
+            by=f"console:{me['partner']}",
+            client=request.headers.get("user-agent", ""),
         )
         return back("/profile", msg="Saved.")
 
@@ -2171,7 +2350,14 @@ def register(app: FastAPI) -> None:
             return back("/members/new", err="A tester can't be an admin.")
         try:
             added = await run_in_threadpool(
-                add_member, svc(request), email, name, as_admin, role == "tester"
+                add_member,
+                svc(request),
+                email,
+                name,
+                as_admin,
+                role == "tester",
+                by=f"console:{me['partner']}",
+                client=request.headers.get("user-agent", ""),
             )
         except Exception as exc:
             log.warning("console: add %s by %s failed: %s", email, me["email"], exc)
@@ -2227,7 +2413,15 @@ def register(app: FastAPI) -> None:
         if partner == me["partner"] and admin != "1":
             return back(f"/members/{partner}", err="You can't remove your own admin role; ask another admin.")
         try:
-            await run_in_threadpool(edit_member, svc(request), partner, name, admin == "1")
+            await run_in_threadpool(
+                edit_member,
+                svc(request),
+                partner,
+                name,
+                admin == "1",
+                by=f"console:{me['partner']}",
+                client=request.headers.get("user-agent", ""),
+            )
         except ValueError as exc:
             return back(f"/members/{partner}", err=str(exc))
         log.info("console: %s edited partner %s", me["email"], partner)
@@ -2241,7 +2435,13 @@ def register(app: FastAPI) -> None:
         if partner == me["partner"]:
             return back("/members", err="You can't remove yourself; ask another admin.")
         try:
-            await run_in_threadpool(remove_member, svc(request), partner)
+            await run_in_threadpool(
+                remove_member,
+                svc(request),
+                partner,
+                by=f"console:{me['partner']}",
+                client=request.headers.get("user-agent", ""),
+            )
         except ValueError as exc:
             return back(f"/members/{partner}", err=str(exc))
         log.info("console: %s removed partner %s", me["email"], partner)

@@ -720,12 +720,15 @@ async def manifest_of(svc: Services, pubkey: str, name: str) -> dict[str, str]:
     return (await source_of(svc, pubkey, name))[0]
 
 
-async def source_of(svc: Services, pubkey: str, name: str) -> tuple[dict[str, str], list[str]]:
-    """(``manifest_of``, the file servers it names: ours first, the others https:// only)."""
+async def source_of(
+    svc: Services, pubkey: str, name: str
+) -> tuple[dict[str, str], list[str], int]:
+    """(``manifest_of``, the file servers it names: ours first, the others https:// only, when
+    that site was published)."""
     hp = site_of(svc, pubkey, name)
     try:
         site = await hp.site()
-        return dict(site.paths), list(site.servers)
+        return dict(site.paths), list(site.servers), site.created_at
     finally:
         await _close(hp)
 

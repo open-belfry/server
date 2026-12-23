@@ -216,7 +216,7 @@ def clean_reply(text: Any, hide: list[str] | None = None) -> str:
     return out if len(out) <= REPLY_MAX else out[: REPLY_MAX - 1] + "…"
 
 
-def _record(rcpts: list[str], outcome: dict[str, Any]) -> None:
+def _record(rcpts: list[str], outcome: dict[str, Any], settings: Any = None) -> None:
     now = time.time()
     with _outcome_lock:
         for r in rcpts:
@@ -227,6 +227,11 @@ def _record(rcpts: list[str], outcome: dict[str, Any]) -> None:
             del _outcomes[key]
         for key in list(_outcomes)[:-OUTCOME_KEEP]:
             del _outcomes[key]
+    if settings is not None:
+        # SRV-70: the same attempt, kept longer and across restarts for the console's admins
+        from . import mailmonitor
+
+        mailmonitor.record(settings, rcpts, outcome)
 
 
 def last_outcome(address: str) -> dict[str, Any] | None:
@@ -355,7 +360,7 @@ class Mailer:
             return kept
         if not self.s.smtp_host:
             _keep(msg)
-            _record(rcpts, self._outcome(kind, "failed", "connect", 0, NO_PROVIDER))
+            _record(rcpts, self._outcome(kind, "failed", "connect", 0, NO_PROVIDER), self.s)
             # never the subject: a code mail's subject holds the code
             log.warning("mailer: no mail provider; %s mail to %s not sent", kind, masked(rcpts))
             return False
@@ -393,7 +398,7 @@ class Mailer:
             return kept
         if not self.s.smtp_host:
             _keep(msg)
-            _record([to], self._outcome(kind, "failed", "connect", 0, NO_PROVIDER))
+            _record([to], self._outcome(kind, "failed", "connect", 0, NO_PROVIDER), self.s)
             return False
         return self._deliver(msg, [to], kind)
 
@@ -421,7 +426,7 @@ class Mailer:
             no = _refusal(exc, stage, rcpts)
             if no:
                 stage, code, text = no
-                _record(rcpts, self._outcome(kind, "refused", stage, code, text))
+                _record(rcpts, self._outcome(kind, "refused", stage, code, text), self.s)
                 log.warning(
                     "mailer: %s mail %s to %s refused by %s %s: %s %s",
                     kind,
@@ -434,7 +439,7 @@ class Mailer:
                 )
             else:
                 words = failure_words(exc)
-                _record(rcpts, self._outcome(kind, "failed", stage, 0, words))
+                _record(rcpts, self._outcome(kind, "failed", stage, 0, words), self.s)
                 log.warning(
                     "mailer: %s mail %s to %s failed: could not reach %s, %s (%s)",
                     kind,
@@ -454,7 +459,7 @@ class Mailer:
             if r.strip().lower() in no_for:
                 rc, why = no_for[r.strip().lower()]
                 why = clean_reply(why, rcpts)
-                _record([r], self._outcome(kind, "refused", "rcpt", rc, why))
+                _record([r], self._outcome(kind, "refused", "rcpt", rc, why), self.s)
                 log.warning(
                     "mailer: %s mail %s to %s refused by %s %s: %s %s",
                     kind,
@@ -466,7 +471,7 @@ class Mailer:
                     why,
                 )
         if taken:
-            _record(taken, self._outcome(kind, "sent", "data", code, text))
+            _record(taken, self._outcome(kind, "sent", "data", code, text), self.s)
             log.info(
                 "mailer: %s mail %s to %s accepted by %s: %s %s",
                 kind,

@@ -27,7 +27,9 @@ PATH = "/api/admins"
 HEX = re.compile(r"^[0-9a-f]{64}$")
 
 
-def change(svc: Services, caller: str, target: str, admin: bool) -> list[str]:
+def change(
+    svc: Services, caller: str, target: str, admin: bool, client: str = "", via: str = "admins"
+) -> list[str]:
     from . import apps, console, core
     from .holder_invites import ApiError
     from .places import member_key
@@ -75,7 +77,8 @@ def change(svc: Services, caller: str, target: str, admin: bool) -> list[str]:
     if not admin and target in current and len(current) <= 1:
         raise ApiError(400, "last_admin", "A belfry keeps at least one admin.")
     if admin != (target in current):
-        console.set_admin(svc, email, admin)  # opens the admin's membership (steward_pass)
+        # opens the admin's membership (steward_pass)
+        console.set_admin(svc, email, admin, by=caller, client=client, via=via)
         apps.forget()
         if guest_passes:
             from . import guests
@@ -112,5 +115,7 @@ def register(app: FastAPI) -> None:
         target = str(data.get("pubkey") or "").lower()
         if not HEX.match(target):
             raise ApiError(400, "invalid", "pubkey: 64 hex characters.")
-        admins = await run_in_threadpool(change, s, caller, target, data["admin"])
+        admins = await run_in_threadpool(
+            change, s, caller, target, data["admin"], request.headers.get("user-agent", "")
+        )
         return JSONResponse({"ok": True, "admins": admins}, headers={"Cache-Control": "no-store"})

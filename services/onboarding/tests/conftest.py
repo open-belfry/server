@@ -101,6 +101,17 @@ def _no_kept_join_requests():
 
 
 @pytest.fixture(autouse=True)
+def _no_kept_mail_rows():
+    """mailmonitor keeps the belfry's system mails for its admins, in memory when there is no
+    SETUP_DIR: nothing carries over from one test to the next."""
+    from belfry_onboarding import mailmonitor
+
+    mailmonitor.forget()
+    yield
+    mailmonitor.forget()
+
+
+@pytest.fixture(autouse=True)
 def _no_shared_reads(monkeypatch):
     """events.py shares a relay answer between requests for a moment; tests change the fake
     relay behind its back, so they read it fresh every time (test_events covers the sharing)."""

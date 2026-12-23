@@ -494,6 +494,9 @@ def test_members_list_is_for_members_and_emails_for_admins(web, belfry, odoo, au
     assert "Bob" in r.text and "bob@example.org" not in r.text and "Add people" not in r.text
     make_admin(authentik, "alice@example.org")
     r = web.get("/members", headers=CONSOLE)
+    # the "+" alone, its name for screen readers and as its tooltip
+    assert 'href="/members/new" aria-label="Add people" title="Add people"><svg' in r.text
+    assert "Add people</a>" not in r.text
     assert "bob@example.org" in r.text
     # Xavier, 2026-12-15: no modals; Add people and a person open in a column to the right of
     # the list (boards console_new-members)

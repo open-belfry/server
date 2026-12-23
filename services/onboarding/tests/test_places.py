@@ -100,7 +100,7 @@ def admin_set(rsvc, monkeypatch):
     monkeypatch.setattr(
         console,
         "set_admin",
-        lambda svc, email, on: emails.add(email) if on else emails.discard(email),
+        lambda svc, email, on, **more: emails.add(email) if on else emails.discard(email),
     )
     monkeypatch.setattr(core, "sync_relay_whitelist", lambda svc, *a, **k: synced.append(1))
     return emails, synced
