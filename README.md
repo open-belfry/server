@@ -84,6 +84,11 @@ Needs Docker with Compose v2, `make`, `curl`, `jq`, `python3`, `openssl` and abo
 *(Not verified: whether the local stack and the smoke test still follow the defaults of a
 production install, own signer and own register.)*
 
+## Contributing
+
+Read `CONTRIBUTING.md` before you open a pull request (people and coding agents alike): start
+from today's `main`, find the rule, one subject per pull request.
+
 ## Licence
 
 GNU Affero General Public License, version 3 (`LICENSE`): use, change and share it freely; whoever
