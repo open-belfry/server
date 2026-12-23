@@ -13,6 +13,8 @@ made the channel. So a belfry admin may give a channel an address of their choic
 - One way in and one way out: ``mail.channel_id`` asks ``channel_of`` first (mail in, the From
   a shared inbox may answer as, and the names a member can't take as a username),
   ``mailforward.alias`` asks ``custom`` first (the From of forwarded copies, what the apps show).
+- The same call reads and turns the channel's "Reachable by e-mail" (mailswitch.py): ``on``, by
+  whoever may edit the channel.
 - The channel's id and its plain slug keep reaching it: nothing bounces after a change. An
   alias an admin replaced or took away is free again.
 """
@@ -29,6 +31,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from . import mailswitch
 from .core import Services
 
 log = logging.getLogger(__name__)
@@ -161,14 +164,17 @@ def info(svc: Services, caller: str, channel: str) -> dict[str, Any]:
     from . import checkin, mailforward
 
     name = mailforward.alias(svc, channel)
+    may_edit = mailforward.may_edit(svc, caller, channel)
     return {
         "channel": channel,
         "alias": name,
         "address": f"{name}@{(svc.settings.nip05_domain or '').lower()}",
         "custom": bool(custom(svc, channel)),
         # a belfry admin; in a closed group only one who also runs it (mailforward.may_edit)
-        "may_set": caller in checkin._belfry_admins(svc)
-        and mailforward.may_edit(svc, caller, channel),
+        "may_set": caller in checkin._belfry_admins(svc) and may_edit,
+        # "Reachable by e-mail" (mailswitch.py), and whether the caller may change it
+        "on": mailswitch.is_on(svc, channel, fresh=True),
+        "may_turn": may_edit,
     }
 
 
@@ -192,8 +198,22 @@ def api(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]:
 
     if whois.kinds(svc).get(caller) not in ("member", "agent"):
         raise ApiError(403, "not_allowed", "Only members see a channel's address.")
-    if ("check" in data or "alias" in data) and not mailforward.may_edit(svc, caller, channel):
+    if "on" in data and ("check" in data or "alias" in data or not isinstance(data["on"], bool)):
+        raise ApiError(422, "invalid", 'Send {"channel", "on": true | false} on its own.')
+    asks = "check" in data or "alias" in data or "on" in data
+    if asks and not mailforward.may_edit(svc, caller, channel):
         raise ApiError(403, "not_allowed", "Only the channel's admins see this.")
+    if "on" in data:
+        if data["on"] and checkin.is_archived(svc, channel):
+            raise ApiError(409, "archived", "This channel is archived. Unarchive it first.")
+        mailswitch.turn(svc, channel, data["on"])
+        log.info(
+            "mail: e-mail to %s turned %s by %s",
+            channel,
+            "on" if data["on"] else "off",
+            caller[:12],
+        )
+        return info(svc, caller, channel)
     if "alias" in data:
         if caller not in checkin._belfry_admins(svc):
             raise ApiError(403, "not_allowed", "Only the belfry's admins choose an address.")

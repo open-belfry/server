@@ -20,6 +20,7 @@ from belfry_onboarding import (
     followers,
     mail,
     mailer,
+    mailswitch,
     membership,
     personas,
     push,
@@ -141,6 +142,11 @@ def test_mail_comes_into_a_group_and_the_reply_leaves_and_nothing_stays(box, mon
         real(event, sign)
 
     relay.publish = publish
+    turned = []
+    turn = mailswitch.turn
+    monkeypatch.setattr(
+        mailswitch, "turn", lambda svc, ch, on: turned.append((ch, on)) or turn(svc, ch, on)
+    )
     with TestClient(create_app(rsvc)) as c:
         (res,) = go(c.app, "mail")
     assert res.status == "passed", [(s.title, s.status, s.words) for s in res.steps]
@@ -150,6 +156,9 @@ def test_mail_comes_into_a_group_and_the_reply_leaves_and_nothing_stays(box, mon
     made = next(e for e in seen if e["kind"] == 9007 and selftests.ghost_group(mail.tag(e, "h")))
     group = mail.tag(made, "h")
     assert ["closed"] in made["tags"]
+    # made after the switch went live: its e-mail is turned on, and nothing of that stays
+    assert int(rsvc.odoo.param(mailswitch.SINCE)) <= made["created_at"]
+    assert turned == [(group, True)] and not rsvc.odoo.params_under(mailswitch.PARAM)
     cards = [e for e in seen if e["kind"] == 9 and ["h", group] in e["tags"]]
     assert [mail.tag(e, "client") for e in cards] == [
         "belfry-mail",

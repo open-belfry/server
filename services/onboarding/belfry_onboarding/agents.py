@@ -3,8 +3,8 @@
 A channel's guest can be an agent (guests.py: its own key, 30 days, one channel). A member can
 also bring an agent of their own, which is a member for as long as they are one:
 
-- ``{}`` → ``{"agents": [{"pubkey", "name", "given_name", "profile_name", "since", "reads"}],
-  "limit": n}``: the caller's agents; ``name`` is the name its member gave it, else its own
+- ``{}`` → ``{"agents": [{"pubkey", "name", "given_name", "profile_name", "description",
+  "picture", "since", "reads"}], "limit": n}``: the caller's agents; ``name`` is the name its member gave it, else its own
   name. An admin's answer adds ``"unlimited": true`` (admins may have as many agents as they
   wish).
 - ``{"pubkey", "mine": true}``: an agent that is a guest here becomes the caller's agent. Only
@@ -21,6 +21,10 @@ also bring an agent of their own, which is a member for as long as they are one:
   "name"}`` back; 403 ``not_owner``, 404 ``unknown``, 409 ``not_agent``, 422 ``invalid_name``.
   "I should be able to add more than one agent and I should be able to edit their name"
   (owner, 2026-11-25).
+- ``{"pubkey", "description": "…", "picture": "https://…"}`` the same way, any of the three
+  together, ``null`` clears one (SRV-142, agentcare.py; not for an agent the belfry runs: 409
+  ``run_here``); 422 ``invalid_description`` / ``invalid_picture``. Its instructions:
+  ``/api/agents/<pubkey>/instructions``.
 - ``{"limit": n}`` by an admin: how many agents each member can bring (0 to 20).
 - A link made with ``"agent": true`` (guests.py) brings a new agent in as the inviter's own.
 - An agent can also ask to join by itself (agentrequests.py, ``/agents.md``): an admin who lets
@@ -65,12 +69,22 @@ NAME_MAX = 60
 _BAD = set(range(0x202A, 0x202F)) | set(range(0x2066, 0x206A)) | {0x2028, 0x2029}
 
 
-def given_names(svc: Services) -> dict[str, str]:
-    """Every agent → the name its member gave it (only names that are set)."""
+def kept(svc: Services, prefix: str) -> dict[str, str]:
+    """Every agent → what its member set under the params PREFIX (only what is set)."""
     under = getattr(svc.odoo, "params_under", None)
     if under is None:
         return {}
-    return {k[len(NAME_PARAM) :]: v for k, v in under(NAME_PARAM).items() if v}
+    return {k[len(prefix) :]: v for k, v in under(prefix).items() if v}
+
+
+def given_names(svc: Services) -> dict[str, str]:
+    """Every agent → the name its member gave it (only names that are set)."""
+    return kept(svc, NAME_PARAM)
+
+
+def bad_text(text: str) -> bool:
+    """Control characters or bidirectional overrides: never in a name or a line of text."""
+    return any(unicodedata.category(ch) == "Cc" or ord(ch) in _BAD for ch in text)
 
 
 def clean_name(raw: Any) -> str:
@@ -80,9 +94,7 @@ def clean_name(raw: Any) -> str:
     if not isinstance(raw, str):
         raise ApiError(422, "invalid_name", 'name: a text of 1 to 60 characters, or "".')
     name = raw.strip()
-    if len(name) > NAME_MAX or any(
-        unicodedata.category(ch) == "Cc" or ord(ch) in _BAD for ch in name
-    ):
+    if len(name) > NAME_MAX or bad_text(name):
         raise ApiError(422, "invalid_name", 'name: a text of 1 to 60 characters, or "".')
     return name
 
@@ -122,6 +134,15 @@ def closed(svc: Services, pass_row: dict[str, Any]) -> None:
     pubkey = pass_row.get("keycast_pubkey") or ""
     partner = m2o_id(pass_row.get("partner_id"))
     if pass_row.get("tier") == "agent":
+        if pubkey and not svc.odoo.search_read(
+            "belfry.pass",
+            [["state", "=", "active"], ["tier", "=", "agent"], ["keycast_pubkey", "=", pubkey]],
+            ["id"],
+            limit=1,
+        ):  # (let in again since: what its member keeps for it now stays)
+            from . import agentcare
+
+            agentcare.forget(svc, pubkey)
         if pubkey:
             out_of_channels(svc, pubkey)
         return
@@ -260,10 +281,11 @@ def _owner(svc: Services, caller: str) -> int:
 
 
 def mine(svc: Services, caller: str) -> dict[str, Any]:
-    from . import apps, devices
+    from . import agentcare, apps, devices
 
     owner = _owner(svc, caller)
     given = given_names(svc)
+    about, faces = agentcare.descriptions(svc), agentcare.pictures(svc)
     out: dict[str, Any] = {
         "agents": [
             {
@@ -271,6 +293,8 @@ def mine(svc: Services, caller: str) -> dict[str, Any]:
                 "name": given.get(a["pubkey"]) or a["name"],
                 "given_name": given.get(a["pubkey"]) or None,
                 "profile_name": a["name"],
+                "description": about.get(a["pubkey"]) or None,
+                "picture": faces.get(a["pubkey"]) or None,
                 "since": a["since"],
                 "reads": devices.reads(svc, a["pubkey"]),
             }
@@ -315,10 +339,9 @@ def change(svc: Services, caller: str, target: str, on: bool) -> dict[str, Any]:
             raise ApiError(403, "not_yours", "Only its member or an admin removes an agent.")
         for r in rows:
             core.revoke_pass(svc, r["id"], "removed by its member")
-        from . import devices
+        from . import agentcare
 
-        svc.odoo.set_param(devices.READS_PARAM + target, "")  # never back by itself (§11)
-        svc.odoo.set_param(NAME_PARAM + target, "")
+        agentcare.forget(svc, target)  # done as its pass closed (closed), unless that failed
     return mine(svc, caller)
 
 
@@ -333,11 +356,21 @@ def set_reads(svc: Services, caller: str, target: str, on: bool) -> dict[str, An
     return {"pubkey": target, "reads": on}
 
 
-def _own_agent(svc: Services, caller: str, target: str, why: str) -> None:
-    """TARGET is an active agent of the caller's, else 404 / 409 / 403."""
+def partner_of(svc: Services, caller: str) -> int | None:
+    """The member CALLER is, by their contact; None for anyone who has no agents."""
     from .holder_invites import ApiError
 
-    owner = _owner(svc, caller)
+    try:
+        return _owner(svc, caller) or None
+    except ApiError:
+        return None
+
+
+def owner_of(svc: Services, target: str) -> int | None:
+    """The contact of the member whose active agent TARGET is; 404 ``unknown`` for a key nobody
+    here has, 409 ``not_agent`` for one that is not a member's agent."""
+    from .holder_invites import ApiError
+
     rows = svc.odoo.search_read(
         "belfry.pass",
         [["state", "=", "active"], ["keycast_pubkey", "=", target]],
@@ -348,7 +381,16 @@ def _own_agent(svc: Services, caller: str, target: str, why: str) -> None:
     agents = [r for r in rows if r.get("tier") == "agent"]
     if not agents:
         raise ApiError(409, "not_agent", "This is not a member's agent.")
-    if any(m2o_id(r.get("agent_owner")) != owner for r in agents):
+    owners = {m2o_id(r.get("agent_owner")) for r in agents}
+    return owners.pop() if len(owners) == 1 else None
+
+
+def _own_agent(svc: Services, caller: str, target: str, why: str) -> None:
+    """TARGET is an active agent of the caller's, else 404 / 409 / 403."""
+    from .holder_invites import ApiError
+
+    owner = _owner(svc, caller)
+    if owner_of(svc, target) != owner:
         raise ApiError(403, "not_owner", why)
 
 
@@ -362,6 +404,29 @@ def set_name(svc: Services, caller: str, target: str, raw: Any) -> dict[str, Any
         (a["name"] for a in svc.odoo.agents_of(_owner(svc, caller)) if a["pubkey"] == target), ""
     )
     return {"pubkey": target, "given_name": name or None, "name": name or profile}
+
+
+def set_about(svc: Services, caller: str, target: str, data: dict[str, Any]) -> dict[str, Any]:
+    """What the caller says of their own agent TARGET: any of ``name``, ``description`` and
+    ``picture`` (agentcare.py). All of it is checked before any of it is kept."""
+    from . import agentcare
+
+    vals: dict[str, str] = {}
+    if "name" in data:
+        clean_name(data["name"])
+    if "description" in data:
+        vals["description"] = agentcare.clean_description(data["description"])
+    if "picture" in data:
+        vals["picture"] = agentcare.clean_picture(svc, data["picture"])
+    _own_agent(svc, caller, target, "Only its member changes their agent.")
+    if vals:
+        agentcare.refuse_run_here(svc, target)
+    out = set_name(svc, caller, target, data["name"]) if "name" in data else {"pubkey": target}
+    for field, value in vals.items():
+        param = agentcare.PICTURE_PARAM if field == "picture" else agentcare.DESCRIPTION_PARAM
+        svc.odoo.set_param(param + target, value)
+        out[field] = value or None
+    return out
 
 
 def set_limit(svc: Services, caller: str, limit: Any) -> int:
@@ -399,11 +464,11 @@ def register(app: FastAPI) -> None:
         await retries.begin(request, caller, data)  # a repeat is answered (docs/retries.md)
         if "limit" in data:
             await run_in_threadpool(set_limit, s, caller, data["limit"])
-        if "name" in data:
+        if data.keys() & {"name", "description", "picture"}:
             target = str(data.get("pubkey") or "").lower()
             if not HEX.match(target):
                 raise ApiError(400, "invalid", 'Send {"pubkey": "<hex>", "name": "…"}.')
-            out = await run_in_threadpool(set_name, s, caller, target, data["name"])
+            out = await run_in_threadpool(set_about, s, caller, target, data)
             return JSONResponse(out, headers={"Cache-Control": "no-store"})
         if "reads" in data:
             target = str(data.get("pubkey") or "").lower()

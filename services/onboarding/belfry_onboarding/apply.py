@@ -43,6 +43,7 @@ def form_page(
     agreements: list[dict[str, Any]] | None = None,
     ticked: list[str] | None = None,
     privacy_page: bool = True,
+    proof: str = "",
 ) -> str:
     name = E(community or "this community")
     privacy = '\nSee <a href="/privacy">privacy</a>.' if privacy_page else ""
@@ -86,6 +87,7 @@ say yes.</p>
 <label class="hp" aria-hidden="true">Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
 <p class="muted small">The admins (and, when the community accepts people by vouching, its
 members) see your name and what you write here; your e-mail address only the admins.{privacy}</p>
+{proof}
 <button class="btn" type="submit">Send application</button>
 </form>
 </div>
@@ -113,6 +115,12 @@ def thanks_page() -> str:
 
 
 def submit(svc: Services, vals: dict[str, Any]) -> int:
+    """``formguard.DayFull`` when today's mails to new addresses are used up (the applicant gets
+    one: "We received your request")."""
+    from . import formguard, webthreads
+
+    if webthreads.EMAIL.match(vals["email"]):  # else refused below, nothing mailed
+        formguard.allow(svc, vals["email"])
     try:
         from . import console
 
@@ -147,13 +155,14 @@ def _agreements(svc: Services) -> list[dict[str, Any]]:
 
 
 def _ctx(svc: Services, agreements: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    from . import invite
+    from . import formguard, invite
 
     return {
         "community": svc.settings.community_name or "",
         "volunteers": not invite.own(svc),
         "privacy_page": pages.available("privacy", svc.settings),
         "agreements": agreements or [],
+        "proof": formguard.field(svc, "page:apply"),
     }
 
 
@@ -175,11 +184,11 @@ def register(app: FastAPI) -> None:
     async def apply_form(request: Request):
         s = svc(request)
         rules = await run_in_threadpool(_agreements, s)
-        return HTMLResponse(form_page(**_ctx(s, rules)))
+        return HTMLResponse(form_page(**_ctx(s, rules)), headers={"Cache-Control": "no-store"})
 
     @app.post("/apply", response_class=HTMLResponse)
     async def apply_submit(request: Request):
-        from . import invite
+        from . import formguard, invite
 
         form = await request.form()
         text = {k: str(form.get(k) or "") for k in ("name", "email", "motivation", "website")}
@@ -200,6 +209,8 @@ def register(app: FastAPI) -> None:
             return HTMLResponse(form_page(MISSING, vals, **ctx), status_code=400)
         if {r["id"] for r in rules} - set(ticked):
             return HTMLResponse(form_page(UNTICKED, vals, **ctx), status_code=400)
+        if not formguard.check(s, "page:apply", form.get("pow")):
+            return HTMLResponse(form_page(formguard.NOT_PROVEN, vals, **ctx), status_code=400)
         sent: dict[str, Any] = dict(vals)
         if rules and invite.own(s):  # Odoo's add-on keeps no ticks
             known = {r["id"] for r in rules}
@@ -208,6 +219,8 @@ def register(app: FastAPI) -> None:
             await run_in_threadpool(submit, s, sent)
         except ApplyError as exc:
             return HTMLResponse(form_page(str(exc), vals, **ctx), status_code=400)
+        except formguard.DayFull as exc:
+            return HTMLResponse(form_page(exc.message, vals, **ctx), status_code=exc.status)
         return HTMLResponse(thanks_page())
 
     @app.post(API)
@@ -215,7 +228,7 @@ def register(app: FastAPI) -> None:
     async def apply_api(request: Request) -> JSONResponse:
         """The chat's own form (chat.<domain>/apply; Xavier, 2026-11-18): e-mail, why, the
         charter's ticks. The name is optional: the part of the address before the @ otherwise."""
-        from . import invite
+        from . import formguard, invite
 
         def no(error: str, message: str, status: int = 400) -> JSONResponse:
             return JSONResponse(
@@ -255,6 +268,7 @@ def register(app: FastAPI) -> None:
         rules = await run_in_threadpool(_agreements, s)
         if {r["id"] for r in rules} - set(ticked):
             return no("unticked", UNTICKED)
+        formguard.api(s, "apply", body)
         sent: dict[str, Any] = dict(vals)
         if rules and invite.own(s):
             known = {r["id"] for r in rules}

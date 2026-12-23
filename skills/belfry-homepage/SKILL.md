@@ -172,6 +172,18 @@ tags `["t","proposal"]`, `["t","website"]`, `["p","<the belfry's pubkey>"]`,
 `["subject","New website: <what changed>"]` and the same `a` tag; it appears at
 `https://belfry.<domain>/website`, where an admin approves it. It has no paths.)
 
+### The versions, Deploy and Roll back
+
+Every publish keeps a version. On a belfry with `WEBSITE_VERSIONS=1`, an admin sees them at
+`https://belfry.<domain>/website`, one line each: your message with the button (or your proposal) is
+there with **Deploy** until it is online or turned down, and earlier versions have **Roll back**. The
+line shows your first screenshot, your `summary` and which pages a visitor sees differently, so always
+send a summary and screenshots. Only your newest message per site is listed, and only while nothing
+newer went online: when another version was published after yours, propose again, from the live site.
+A version's own address (`https://<code>.preview.<domain>/` of an earlier version) can't be proposed:
+propose your own site. This is for the public website; the members only website has its own way
+(`/skills/members-site.md`), never this button.
+
 ### An admin publishes a part from the API
 
 `POST https://belfry.<domain>/api/v1/website/publish` (NIP-98 by an admin's key) with

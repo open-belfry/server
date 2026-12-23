@@ -46,7 +46,8 @@ what)`, `what` = `monthly` | `weekly`, kept apart, so a Monday that is the 1st s
 ## Where a frequency is taken
 
 - `POST /follow` (website form, `general`): `email`, optional `frequency` (`asap` | `weekly` |
-  `monthly`, default weekly) rides in the confirmation link.
+  `monthly`, default weekly) rides in the confirmation link; optional `pow`, and the cap a day
+  (docs/public-forms.md).
 - `/follow?t=…&f=…` and `POST /follow/set`: `asap` | `weekly` | `monthly` | `stop`.
 - `POST /api/me/follows` (NIP-98, a member): `{"channel", "frequency"?}`, frequency `asap` |
   `weekly` | `monthly` | `stop`, default `weekly`.

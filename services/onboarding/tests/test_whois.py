@@ -33,7 +33,8 @@ def test_whois_tells_members_guests_and_agents_apart(world):
         assert post(c, ada, "/api/agents", {"pubkey": pk(bot), "mine": True}).status_code == 200
         r = post(c, ada, "/api/whois", {"pubkeys": [pk(bot)]})
         want = {"people": {pk(bot): "agent"}, "roles": {}, "testers": [], "tags": {}}
-        assert r.json() == {**want, "agent_names": {}, "agents_run": [], "agents_run_models": {}}
+        want |= {"agent_names": {}, "agent_descriptions": {}, "agent_pictures": {}}
+        assert r.json() == {**want, "agents_run": [], "agents_run_models": {}}
 
 
 def test_belfry_json_revalidates(world):

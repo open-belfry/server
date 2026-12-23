@@ -282,6 +282,9 @@ def give_default(
             continue
         try:
             svc.keycast.set_username(token, name_)
+            from . import notes
+
+            notes.renamed(svc, mine, have, name_)
             return name_
         except ValueError:  # taken
             continue
@@ -455,7 +458,8 @@ def change(svc: Services, pubkey: str, wanted: str) -> dict[str, str]:
         )
     token = found[1]
     domain = svc.settings.nip05_domain
-    if current(svc, token) == wanted:
+    have = current(svc, token)
+    if have == wanted:
         return {"username": wanted, "nip05": f"{wanted}@{domain}"}
     if not _free(svc, wanted, pubkey):
         raise ApiError(409, "taken", "That name is taken.")
@@ -469,6 +473,9 @@ def change(svc: Services, pubkey: str, wanted: str) -> dict[str, str]:
     with mail._lock:
         mail._cache.clear()  # the old and the new address resolve afresh
     _taken.pop(wanted, None)
+    from . import notes
+
+    notes.renamed(svc, pubkey, have, wanted)  # the old name's notes lead to the new one
     log.info("usernames: partner %s is now %s", partner, wanted)
     return {"username": wanted, "nip05": f"{wanted}@{domain}"}
 

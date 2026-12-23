@@ -298,6 +298,23 @@ def test_my_own_list(tsvc, world, keycast):
     tsvc.relay.events.append(lst)
     with TestClient(create_app(tsvc)) as c:
         assert v1(c, ada, "GET", "/me/devices").json() == {"list": lst}
+        # one question to the relay, on the belfry's own pooled connection, asked every time: a
+        # device taken off is off the very next answer
+        asked = []
+        real = tsvc.relay.query
+
+        def query(filters, sign):
+            asked.append((filters, getattr(sign, "_pool_key", None)))
+            return real(filters, sign)
+
+        tsvc.relay.query = query
+        shorter = sign(BELFRY.secret, devices.event_for(pk(ada), 2, lst["id"], [], 1))
+        tsvc.relay.events.append(shorter)
+        assert v1(c, ada, "GET", "/me/devices").json() == {"list": shorter}
+        [(filters, pool)] = asked
+        assert filters[0]["#p"] == [pk(ada)] and pool == f"belfry:{pk(BELFRY)}"
+        tsvc.relay.fail = True
+        assert v1(c, ada, "GET", "/me/devices").status_code == 503
 
 
 # ── the participant's words ─────────────────────────────────────────────────────────────────

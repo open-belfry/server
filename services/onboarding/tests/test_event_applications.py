@@ -99,6 +99,61 @@ def test_an_application_is_a_record_for_the_hosts_only(tsvc, world, keycast):
         assert r.status_code in (404, 405)
 
 
+def test_the_answer_does_not_wait_for_the_hosts_mails(tsvc, world, keycast, monkeypatch):
+    """The mails and pushes to the hosts go out behind the answer; one that fails changes
+    nothing for the applicant."""
+    import threading
+
+    ada, bea, eve = setup(tsvc, world)
+    monkeypatch.setattr(events, "BEHIND_WAIT", 0.0)
+    go, told = threading.Event(), threading.Event()
+    real = eventapps.tell_hosts_new
+
+    def slow(*args):
+        go.wait(20)
+        real(*args)
+        told.set()
+
+    monkeypatch.setattr(eventapps, "tell_hosts_new", slow)
+    with TestClient(create_app(tsvc)) as c:
+        mailer.SENT.clear()
+        r = call(c, bea, "POST", f"/{D}/apply", {"ticket": "sp"})
+        assert r.status_code == 200 and r.json()["thread"], r.text
+        assert not mailer.SENT and not told.is_set()  # answered, nobody told yet
+        go.set()
+        assert told.wait(20)
+        assert [m["To"] for m in mailer.SENT] == ["ada@belfry.test"]
+
+        def broken(*args):
+            raise RuntimeError("no mail today")
+
+        monkeypatch.setattr(eventapps, "tell_hosts_new", broken)
+        assert call(c, eve, "POST", f"/{D}/apply", {"ticket": "sp"}).status_code == 200
+        assert eventapps.find(tsvc, D, pk(eve))["state"] == "pending"
+
+
+def test_an_events_hosts_and_status_are_one_question(tsvc, world, monkeypatch):
+    ada, _bea, _eve = setup(tsvc, world)
+    asked = []
+
+    def groups(svc, f, seconds=None):
+        return events._shared(str(f), lambda: asked.append(f) or world.grp.query(f, None), seconds)
+
+    monkeypatch.setattr(events, "groups", groups)
+    monkeypatch.setattr(events, "READ_SHORT", 2.0)
+    ev = events.load(tsvc, D)
+    assert ev.hosts == {pk(ada)} and ev.status == "scheduled" and len(asked) == 1
+    world.put(
+        ada,
+        1985,
+        [["h", GROUP], ["L", events.STATUS_NS], ["l", "cancelled", events.STATUS_NS]],
+        "Rain",
+    )
+    events.forget_reads()
+    ev = events.load(tsvc, D)
+    assert (ev.status, ev.status_reason) == ("cancelled", "Rain") and len(asked) == 2
+
+
 def test_declined_then_asked_again_keeps_the_record_and_the_thread(tsvc, world, keycast):
     ada, bea, _eve = setup(tsvc, world)
     with TestClient(create_app(tsvc)) as c:

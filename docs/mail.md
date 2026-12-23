@@ -44,7 +44,7 @@ For a transition (an old mailbox moves into a channel but must keep getting ever
 
 A channel's address is derived: the plain slug of its name when that reaches it (`bugs@`), else its id (`bugs-c3e5@`). A belfry admin can give a channel another address (`hello@` for #contact). The setting is the belfry's own (register params `belfry.mail_alias.<channel>` and `belfry.mail_alias_of.<alias>`), not a Nostr event; own register only (`409 unsupported` with Odoo).
 
-`POST /api/v1/mail-alias` on `belfry.<domain>`, NIP-98, by whoever may edit the channel (the rule of `/mail-forward`: its admins, admins by role, the belfry's admins; members only; for a closed group only its own stewards, and `may_set` / setting an address then needs a belfry admin who is one of them: docs/checkin.md "Who runs a closed group", 2026-12-09):
+`POST /api/v1/mail-alias` on `belfry.<domain>`, NIP-98. Any member or agent reads it (`{"channel"}`); changing it is for whoever may edit the channel (the rule of `/mail-forward`: its admins, admins by role, the belfry's admins; members only; for a closed group only its own stewards, and `may_set` / setting an address then needs a belfry admin who is one of them: docs/checkin.md "Who runs a closed group", 2026-12-09):
 
 - `{"channel"}` → `{"channel", "alias", "address": "<alias>@<domain>", "custom": true|false, "may_set": true|false}`. `may_set`: the caller is a belfry admin. Apps show `address` wherever they show the channel's address, and send a shared inbox's replies from it.
 - `{"channel", "check": "<wanted>"}` → `{"state": "available" | "taken" | "invalid" | "reserved", "alias": "<normalised>"}`; nothing is written.
@@ -58,6 +58,16 @@ The rules:
 - Whatever reaches the channel already (its current address, its plain slug, its id) is always `available` to it.
 - A chosen address wins over a name another channel merely derives. The channel's id and its plain slug keep working for incoming mail, so nothing bounces after a change; an address an admin replaced or took away stops working and is free again.
 - Forwarded copies leave from the chosen address, a shared inbox may answer as it, and nobody can take it as a username.
+
+## Reachable by e-mail
+
+One switch per channel, group or event chat decides whether it takes e-mail at all (CH-128, `belfry_onboarding/mailswitch.py`). It is the belfry's own setting: register param `belfry.mail_on.<channel>` (`1` or `0`); own register only (with Odoo every channel takes mail).
+
+- **API**: `/api/v1/mail-alias` above. Every answer of the first form also has `"on": true|false` and `"may_turn": true|false` (the caller may edit the channel: the rule of `/mail-forward`). `{"channel", "on": true|false}` changes it and answers the same object: `403 not_allowed`, `409 archived` (turning on; off still works), `422 invalid` (not a boolean, or sent together with `alias` or `check`).
+- **Off**: mail to any address of the channel (its id, its plain slug, its chosen address, at every domain of the belfry) gets `550 5.2.1 <address> does not take e-mail.` at RCPT, and again at DATA should it have been turned off in between. Nothing is posted, copied to a mailbox or forwarded, and the belfry writes no bounce: the sender's own server tells them. Other recipients of the same mail still get it. Writing as the channel (a shared inbox's reply, from an app or a mail app) is refused too, before anything leaves, with words that say what to turn on: an answer to it could not come in.
+- **Kept while off**: the addresses stay the channel's (nobody can take them as a username or for another channel); the chosen address, the shared inbox and the forward work again as they were when it is turned on.
+- **Never set**: on for the channels that existed when the switch went live, off for later ones. Each belfry writes the moment it first starts with the switch (`belfry.mail_switch.since`); a channel is older when its first kind 9007 is dated before it. A creation nobody can tell counts as older. A later channel that has a chosen address, a forward or its shared inbox on counts as on. A new belfry's own channels are made after that moment: off.
+- `postmaster@`, `abuse@`, `bounces@` and members' addresses have no switch.
 
 ## Opened
 

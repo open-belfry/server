@@ -27,8 +27,9 @@
 #   backup.sh drill <dir>   restore into a throwaway copy (code from the backup, Compose project
 #                           belfry-drill), compare with the backup's manifest, remove it again
 #
-# Never in a backup: the custody seed in plain (only custody-seed.age, if copied to
-# infra/secrets/), Caddy's certificates (Let's Encrypt issues new ones), Redis, the NIP-46 relay.
+# Never in a backup: the apps Belfry ships (the chat: infra/shipped-apps and its installed copies;
+# they are in the repository at the revision the manifest names, and `belfry apply` installs them
+# again), the custody seed in plain (only custody-seed.age, if copied to infra/secrets/), Caddy's certificates (Let's Encrypt issues new ones), Redis, the NIP-46 relay.
 #
 # Settings (infra/.env or the environment):
 #   BACKUP_RECIPIENTS  age recipients, space separated (age1…; a second, offline key is a good idea)
@@ -39,6 +40,8 @@
 #                      must be in BACKUP_KNOWN_HOSTS (default ~/.ssh/known_hosts; ssh-keyscan -p 23 …)
 #   BACKUP_KEEP        days to keep at the target (default 30); BACKUP_LOCAL_KEEP copies on the VM
 #                      in ~/belfry-backups (default 2, encrypted like the rest)
+#   BACKUP_KEEP_OLD    besides those days, one backup at least this many days old (e.g. 14), and
+#                      one in between that will take its place; empty = none
 # Needs age (`apt install age`); keygen and decrypt also age-plugin-yubikey (custody-seed.sh).
 set -euo pipefail
 umask 077
@@ -181,10 +184,17 @@ cmd_run() {
   paused=() paused_ids=()
 
   # Secret files (never the plain custody seed) and the code as it runs here.
-  local present=()
+  # The shipped apps are left out: three copies of the same built files were most of a backup. An
+  # app the community replaced with its own build has no .build of ours and stays in.
+  local present=() skip=() app
+  for app in "$INFRA"/shipped-apps/*/; do
+    app=$(basename "$app")
+    [[ -f "$INFRA/data/apps/$app/.build" ]] && skip+=(--exclude="infra/data/apps/$app")
+    [[ -f "$INFRA/data/apps/.$app.old/.build" ]] && skip+=(--exclude="infra/data/apps/.$app.old")
+  done
   for f in "${FILES[@]}"; do [[ -e "$ROOT/$f" ]] && present+=("$f"); done
-  tar -C "$ROOT" --exclude='infra/secrets/custody' -czf "$work/b/files.tar.gz" "${present[@]}"
-  (cd "$ROOT" && git ls-files -co --exclude-standard -z | tar --null -T - -czf "$work/b/code.tar.gz")
+  tar -C "$ROOT" --exclude='infra/secrets/custody' "${skip[@]}" -czf "$work/b/files.tar.gz" "${present[@]}"
+  (cd "$ROOT" && git ls-files -co --exclude-standard -z -- . ':!infra/shipped-apps' | tar --null -T - -czf "$work/b/code.tar.gz")
   # In a file, not an argument: one argument holds at most 128 kB, and the list outgrew it.
   (cd "$ROOT" && tar -tzf "$work/b/files.tar.gz" | grep -v '/$' | xargs -d '\n' sha256sum) > "$work/sums.txt"
 
@@ -200,7 +210,7 @@ cmd_run() {
   tar -C "$work/b" -cf - . | "$AGE" "${args[@]}" -o "$work/$name"
   out=$(du -h "$work/$name" | cut -f1)
   send "$target" "$work/$name"
-  prune "$target" "$keep"
+  prune "$target" "$keep" "$(envval BACKUP_KEEP_OLD)"
 
   mkdir -p "$HOME/belfry-backups"
   # next to it, in the clear: what it holds (volume names and file counts, no content) and its
@@ -240,16 +250,29 @@ listing() {
     ls -1 "${1#file://}" 2>/dev/null | grep '^belfry-.*\.tar\.age$' || true
   fi
 }
-prune() { # prune <target> <days>: by the date in the name, never the newest one
-  local cutoff f all; cutoff=$(date -u -d "-$2 days" +%Y%m%d)
-  all=$(listing "$1" | sort)
-  for f in $(head -n -1 <<<"$all"); do
-    [[ "$f" =~ -([0-9]{8})T[0-9]{6}Z\.tar\.age$ && "${BASH_REMATCH[1]}" < "$cutoff" ]] || continue
+prune() { # prune <target> <days> [<old>]: by the date in the name, never the newest one
+  local f all; all=$(listing "$1" | sort)
+  for f in $(head -n -1 <<<"$all" | expired "$2" "${3:-}"); do
     if [[ "$1" == sftp://* ]]; then
       sftp_batch "$1" <<<"rm $f" >/dev/null
     else
       rm -f "${1#file://}/$f"
     fi
+  done
+}
+expired() { # expired <days> [<old>]: of the sorted names on stdin, the ones to remove
+  local cutoff older="" f day old="" next=""; cutoff=$(date -u -d "-$1 days" +%Y%m%d)
+  [[ -n "${2:-}" ]] && older=$(date -u -d "-$2 days" +%Y%m%d)
+  while read -r f; do
+    [[ "$f" =~ -([0-9]{8})T[0-9]{6}Z\.tar\.age$ ]] || continue
+    day=${BASH_REMATCH[1]}
+    [[ "$day" < "$cutoff" ]] || continue
+    if [[ -n "$older" && ! "$day" > "$older" ]]; then
+      # the youngest that is old enough stays; the one before it goes
+      [[ -n "$old" ]] && echo "$old"
+      old=$f
+    elif [[ -n "$older" && -z "$next" ]]; then next=$f  # grows old enough next
+    else echo "$f"; fi
   done
 }
 

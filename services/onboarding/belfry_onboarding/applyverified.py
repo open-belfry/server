@@ -23,8 +23,8 @@ only ever bound to the key that signed the request.
   posted, verify answers 503 with a ``proof`` and stores nothing (docs/join-requests.md).
 - ``POST /api/login/start`` ``{"email"}`` → a code to any address, 202 ``{"sent": true}``.
   ``email`` may be ``<username>@<this belfry's domain>``: the code then goes to that member's
-  own e-mail address (``verify`` takes the same words); a username nobody has is an address
-  like any other.
+  own e-mail address (``verify`` takes the same words); for a username nobody has no mail is
+  sent, and the answers are the same (usernamecode.py, ONB-103).
 - ``POST /api/login/verify`` ``{"email", "code"}`` → ``signed_in`` (an account), ``pending``
   (an application that waits: this key becomes its applicant key) or ``unknown`` with a
   ``proof`` for ``/api/apply/start``. With ``"site": true`` (the community's website,
@@ -53,6 +53,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from . import usernamecode
 from .clients.odoo import OdooError
 from .core import Services
 from .events import Limiter
@@ -330,6 +331,12 @@ def _send(svc: Services, email: str, key: str, purpose: str, data: Any, ip: str)
         raise ApiError(429, "too_many", "Too many codes for now. Try again in half an hour.")
 
 
+def _wrong_code(left: int) -> ApiError:
+    exc = ApiError(422, "wrong_code", f"That code is not right ({left} tries left).")
+    exc.extra["tries_left"] = left
+    return exc
+
+
 def _check(svc: Services, email: str, key: str, code: str, purpose: str) -> dict[str, Any]:
     """The data that rode on the right code; 422 ``wrong_code`` / 410 ``expired``."""
     try:
@@ -337,10 +344,7 @@ def _check(svc: Services, email: str, key: str, code: str, purpose: str) -> dict
     except OdooError as exc:
         raise ApiError(410, "expired", "That code expired. Send a new one.") from exc
     if out.get("state") == "wrong_code":
-        left = int(out.get("tries_left") or 0)
-        exc = ApiError(422, "wrong_code", f"That code is not right ({left} tries left).")
-        exc.extra["tries_left"] = left
-        raise exc
+        raise _wrong_code(int(out.get("tries_left") or 0))
     if out.get("state") != "ok":
         raise ApiError(410, "expired", "That code expired. Send a new one.")
     data = out.get("data")
@@ -379,60 +383,136 @@ def verify(svc: Services, key: str, body: dict[str, Any]) -> dict[str, Any]:
     return proven(svc, email, key, form, str(body.get("client") or ""))
 
 
-def own_address(svc: Services, typed: str) -> str:
-    """The e-mail address TYPED stands for when logging in: itself, or, for ``<username>@<this
-    belfry's domain>`` that is no account's e-mail address, the own e-mail address of the member
-    with that username (the code goes there, never to the belfry mailbox). A username nobody
-    has is an address like any other."""
-    from . import apps, usernames
+# (key, username) → its last ask (usernamecode.py): memory only; a restart ends the codes' count
+_asks: dict[tuple[str, str], usernamecode.Ask] = {}
+_asks_lock = threading.Lock()
 
-    local, _, domain = typed.partition("@")
-    name = usernames.clean(local)
+
+def username_of(svc: Services, typed: str) -> str | None:
+    """The name in ``<name>@<this belfry's domain>`` (or an older name of it, docs/domains.md),
+    lower case; None for any other address."""
     from . import domains
 
-    # the belfry's own domain, or an older name of it (docs/domains.md)
-    if domains.home(svc.settings, domain) != (svc.settings.nip05_domain or "").lower() or not name:
-        return typed
-    if usernames.problem(name) in ("long", "chars") or apps.member_by_email(svc, typed):
-        return typed
-    try:
-        pubkey = svc.keycast.pubkey_for_name(name)
-    except Exception as exc:  # noqa: BLE001 — as an address nobody has
-        log.info("login: the signer did not answer for a name: %s", exc)
-        return typed
-    if not pubkey:
-        return typed
-    rows = svc.odoo.search_read(
-        "belfry.pass",
-        [["state", "=", "active"], ["keycast_pubkey", "=", pubkey]],
-        ["partner_id"],
-        limit=1,
+    local, _, domain = typed.partition("@")
+    home = (svc.settings.nip05_domain or "").lower()
+    return local.strip().lower() if home and domains.home(svc.settings, domain) == home else None
+
+
+def _asked_with(svc: Services, typed: str) -> bool:
+    """Whether someone waits here under the e-mail address TYPED: a request to join, an
+    application to an event, or an order whose address is not proven yet."""
+    from . import sales
+
+    return bool(
+        any((r.get("email") or "").strip().lower() == typed.lower() for r in _waiting(svc))
+        or svc.odoo.event_applicant(typed)
+        or sales.pending_member(svc, typed)
     )
-    pid = rows[0].get("partner_id") if rows else None
-    pid = pid[0] if isinstance(pid, list) else pid
-    partner = svc.odoo.read_one("res.partner", int(pid), ["email"]) if pid else None
-    email = str((partner or {}).get("email") or "").strip()
-    return email if EMAIL.match(email) else typed
+
+
+def own_address(svc: Services, typed: str) -> str | None:
+    """The e-mail address that TYPED (``<name>@<this belfry's domain>``) stands for when logging
+    in: itself when an account has it as its e-mail address, else the own e-mail address of
+    whoever has that username (the code goes there, never to the belfry mailbox). None:
+    nobody has it, and no mail is sent (ONB-103)."""
+    from . import apps, usernames
+
+    if username_of(svc, typed) is None:
+        return typed
+    if apps.member_by_email(svc, typed):
+        return typed
+    name = usernames.clean(typed.partition("@")[0])
+    pubkey = None
+    if name and usernames.problem(name) not in ("long", "chars"):
+        pubkey = svc.keycast.pubkey_for_name(name)
+    if pubkey:
+        rows = svc.odoo.search_read(
+            "belfry.pass",
+            [["state", "=", "active"], ["keycast_pubkey", "=", pubkey]],
+            ["partner_id"],
+            limit=1,
+        )
+        pid = rows[0].get("partner_id") if rows else None
+        pid = pid[0] if isinstance(pid, list) else pid
+        partner = svc.odoo.read_one("res.partner", int(pid), ["email"]) if pid else None
+        email = str((partner or {}).get("email") or "").strip()
+        if EMAIL.match(email):
+            return email
+    # not a username: somebody's mailbox, when they wait here under it, or when the domain's
+    # mail is not the belfry's (any address there can be a person's)
+    if not svc.settings.mail_in or (own(svc) and _asked_with(svc, typed)):
+        return typed
+    return None
 
 
 def login_start(svc: Services, key: str, body: dict[str, Any], ip: str) -> dict[str, Any]:
     email = str(body.get("email") or "").strip()
     if not EMAIL.match(email) or len(email) > 200:
         raise ApiError(422, "invalid", "That is not an e-mail address.")
-    _send(svc, own_address(svc, email), key, "login", False, ip)
+    name = username_of(svc, email)
+    if name is None:
+        _send(svc, email, key, "login", False, ip)
+        return {"sent": True}
+    if not PER_IP.allow("ip:" + ip) or not usernamecode.allowed(name, key):
+        raise ApiError(429, "too_many", "Too many codes for now. Try again in half an hour.")
+
+    def send(to: str) -> None:
+        row = svc.odoo.call(
+            "belfry.key.code", "belfry_key_code_send", [to, key, False, "login", False]
+        )
+        if row.get("state") == "too_many":
+            log.info("login: no code by username, too many for its address (key %s…)", key[:8])
+
+    ask = usernamecode.Ask(lambda: own_address(svc, email), send)
+    with _asks_lock:
+        for k in [k for k, a in _asks.items() if time.time() - a.at > 3600]:
+            del _asks[k]
+        _asks[(key, name)] = ask
     return {"sent": True}
+
+
+def _check_username(svc: Services, typed: str, name: str, key: str, code: str) -> str:
+    """The e-mail address of whoever has the username, proven by the right code. Anything else
+    ends in the same answers whether or not somebody has it: 422 ``wrong_code``, 410
+    ``expired``."""
+    ask = _asks.get((key, name))
+    gone = ApiError(410, "expired", "That code expired. Send a new one.")
+    if ask is not None:
+        email = ask.who()
+        if ask.over():
+            raise gone
+    else:  # asked before a restart, or never
+        try:
+            email = own_address(svc, typed)
+        except Exception as exc:  # noqa: BLE001 — as a name nobody has
+            log.info("login: a username was not looked up: %s", type(exc).__name__)
+            email = None
+    try:
+        # nobody has it: the same question to the register, about an address with no code
+        _check(svc, email or typed, key, code, "login")
+        if email:
+            _asks.pop((key, name), None)
+            return email
+    except ApiError:
+        pass
+    if ask is None:
+        raise gone
+    raise _wrong_code(ask.wrong())
 
 
 def login_verify(svc: Services, key: str, body: dict[str, Any], agent: str = "") -> dict[str, Any]:
     email = str(body.get("email") or "").strip()
-    if EMAIL.match(email) and len(email) <= 200:
-        email = own_address(svc, email)
     site = body.get("site") is True  # the community's website: a site session, never a bunker
     if site:
         from . import sitesessions
 
         sitesessions.before_code(svc, key, body)
-    _check(svc, email, key, str(body.get("code") or ""), "login")
+    code = str(body.get("code") or "")
+    name = username_of(svc, email) if EMAIL.match(email) and len(email) <= 200 else None
+    if name is None:
+        _check(svc, email, key, code, "login")
+    else:
+        email = _check_username(svc, email, name, key, code)
     if site:
         return sitesessions.login(svc, key, email, body, agent)
     opened = sign_in(svc, email, key, str(body.get("client") or ""))

@@ -607,22 +607,11 @@ def my_list(svc: Services, account: str) -> dict[str, Any]:
     """``GET /me/devices``: the account's current 8570 as the relay holds it (to its own
     account only)."""
     from . import devices
-    from .relay import query_all
 
     if svc.relay is None:
         raise ApiError(503, "relay", "The relay can't be reached just now.")
-    key = devices._belfry(svc)
-    belfry = key.public_key_xonly.format().hex()
-    found = query_all(
-        svc.relay,
-        {"kinds": [devices.KIND], "authors": [belfry], "#p": [account]},
-        devices._as_belfry(key),
-    )
-    lists = [(e, p) for e, p in ((e, devices.parse(e, belfry, account)) for e in found) if p]
-    if not lists:
-        return {"list": None}
-    e, _p = min(lists, key=lambda ep: (-ep[1]["n"], ep[1]["id"]))
-    return {"list": e}
+    got = devices.current_on_relay(svc, account)
+    return {"list": got[0] if got else None}
 
 
 # ── the participant's words ─────────────────────────────────────────────────────────────────

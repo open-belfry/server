@@ -224,11 +224,11 @@ Teaching page: the "How encryption works" explainer (private preview).
 
 ## The belfry identity for browsers (2026-12-18)
 
-- **ENC-98** [all] A browser can't be trusted to keep a private key for long. An account with no
+- **ENC-98** (replaced by ENC-105, 2026-12-23) [all] A browser can't be trusted to keep a private key for long. An account with no
   phone app reads and writes its encrypted conversations through its identity key in the belfry's
   signer; a new browser session reads everything, old conversations included. Contract:
   docs/encrypted.md §33.
-- **ENC-99** [all] An account with a phone app is unchanged: its devices hold the keys and the
+- **ENC-99** (replaced by ENC-105, 2026-12-23) [all] An account with a phone app is unchanged: its devices hold the keys and the
   belfry can't read. Per account, not per conversation, for now. No notice to members.
 - **ENC-100** [apps] Nothing changes on screen except the lock: single lock ("Your belfry can read
   this") when any participant reads through the belfry, double lock when none does; the lock sheet
@@ -246,6 +246,36 @@ Teaching page: the "How encryption works" explainer (private preview).
 - **ENC-104** [server] Under ENC-103 (owner, 2026-12-18): (a) an outside Nostr message is not
   opened as it arrives; it waits for one of the member's sessions. (b) A member's e-mail posted
   as the member: only when the member turned on an account setting "let the belfry sign for
-  e-mails sent from my address"; otherwise it is posted by the belfry, naming them. (c) An
+  e-mails sent from my address" (off by default: owner, 2026-12-23); otherwise it is posted by the
+  belfry, naming them. (c) An
   applicant signs their own charter agreements when they tick the boxes, through their session;
   the belfry never signs them at acceptance. Not built; with the encryption change.
+
+## The belfry holds members' keys, as their remote signer (2026-12-23)
+
+"Applications are fine to share with the hosts' identities on the belfry so that they can always
+recover with an email login. Sending to the devices it's high security only for private groups
+between existing members and on demand. When a new cohost comes, like for any other group, existing
+members get the option to share history with the new member. The belfry keeps the private key of each
+member and should be trusted. We just need to make sure it can only access it as a bunker/remote
+signer so whenever a valid session is asking to sign something. The belfry can never use such private
+key of a user on its own. Every use needs to be logged and linked to a session that has been
+approved." (owner, 2026-12-23.) Contract: docs/member-keys.md. Not built.
+
+- **ENC-105** [all] By default what is encrypted for a person is encrypted for their identity key, which the
+  belfry's signer holds: whoever signs in with the 6-digit code reads their messages, old ones
+  included. Replaces ENC-98 and ENC-99 (which made it depend on having a phone app).
+- **ENC-106** [server] The signer uses a member's key only when an approved, open session of that member
+  asks for that very use, and proves it with its own signature. No other part of the belfry can: not a
+  job, not an admin, not the server's own code. Whatever the belfry does by itself it signs with its
+  own key and names the person (ENC-103).
+- **ENC-107** [server, apps] Every use of a member's key is logged and tied to the session that asked: when,
+  which session, what kind of use, whether it was refused; never the content. The member can see it.
+- **ENC-108** [apps] High security (only the members' own devices hold the keys; the belfry can't open it)
+  is chosen on demand, for a private group between existing members. Never the default.
+- **ENC-109** [all] Applications to an event are encrypted for the hosts' identities, never their devices, so
+  a host always gets them back by signing in.
+- **ENC-110** [all] Someone who joins a group (a co-host included) reads from then on; the members already
+  there get the option to share the earlier messages with them. Nothing is shared without a member
+  choosing it. (Changes event-applications.md §6, where it happened by itself.)
+

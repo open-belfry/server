@@ -25,6 +25,7 @@ from .test_sales_console import H
 from .test_sales_noodoo import BANK, fete, plain  # noqa: F401 — fixtures
 from .test_sales_odoo import seller  # noqa: F401 — fixtures
 from .test_sales_stripe import event, stripe  # noqa: F401 — fixtures
+from .test_site_sessions import site  # noqa: F401 — fixtures
 from .test_testers import TESTER, envs, make_tester  # noqa: F401 — fixtures
 from .test_ticket_sales import admissions, fair, order, pay_card, tk  # noqa: F401
 
@@ -593,3 +594,68 @@ def test_what_passes_to_give_away_only_refuse(fair, keycast, monkeypatch):
     assert e.value.status == 422 and e.value.error == "items_event"
     one = [{"ticket": "e1:a", "count": 1}, {"ticket": "e1:b", "count": 2}]
     assert len(gifts.parse(rsvc, {"items": one}, None)) == 2
+
+
+# ── on the account (GET /site/me) ───────────────────────────────────────────────────────────
+def _site_session(c, email, name):
+    from .test_site_sessions import guest
+
+    return guest(c, email, name)
+
+
+def test_a_buyer_sees_their_links_on_every_device(site, keycast):
+    rsvc, w, ada = site
+    setup(rsvc, w, ada)
+    with TestClient(create_app(rsvc)) as c:
+        kim = _site_session(c, "kim@example.org", "Kim Cook")
+        eve = _site_session(c, "eve@example.org", "Eve Else")
+        assert call(c, kim, "/site/me", method="GET").json()["gifts"] == []
+        got = buy_with_gifts(c, kim, email="kim@example.org").json()
+        # nothing before the money
+        assert call(c, kim, "/site/me", method="GET").json()["gifts"] == []
+        assert pay_card(c, got, 84700, "evt_a1").json()["result"] == "paid"
+        # another browser of hers, that never saw the order
+        phone = _site_session(c, "kim@example.org", "Kim Cook")
+        [mine] = call(c, phone, "/site/me", method="GET").json()["gifts"]
+        asked = call(c, kim, f"/checkout/{got['order']}", method="GET").json()["invites"]
+        plain_ = [{k: v for k, v in i.items() if k != "ticket_title"} for i in mine["invites"]]
+        assert plain_ == asked
+        assert [i["ticket_title"] for i in mine["invites"]] == [
+            "Day pass (any day)",
+            "Day pass (any day)",
+            "Two weeks · Garden day",
+        ]
+        assert set(mine) == {"order", "created", "event_link", "event_title", "test", "invites"}
+        assert (mine["order"], mine["event_link"], mine["event_title"], mine["test"]) == (
+            got["order"],
+            D,
+            "Garden day",
+            False,
+        )
+        # nobody else's: not another account's, nor what a stranger ordered with her address
+        assert call(c, eve, "/site/me", method="GET").json()["gifts"] == []
+        body = {"name": "Eve", "email": "kim@example.org", "pay": "card", "items": ITEMS}
+        only = call(c, PrivateKey(), "/checkout", body)
+        assert only.status_code == 201, only.text
+        assert pay_card(c, only.json(), 48400, "evt_a2").json()["result"] == "paid"
+        assert len(call(c, phone, "/site/me", method="GET").json()["gifts"]) == 1
+        # a used link says so
+        code = mine["invites"][2]["code"]
+        assert redeem(c, PrivateKey(), code, FULL, email="lee@example.org").status_code == 201
+        [mine] = call(c, phone, "/site/me", method="GET").json()["gifts"]
+        assert [i["used"] for i in mine["invites"]] == [False, False, True]
+
+
+def test_a_test_orders_links_are_on_the_testers_account_only(site, keycast):
+    rsvc, w, ada = site
+    setup(rsvc, w, ada)
+    make_tester(rsvc)
+    with TestClient(create_app(rsvc)) as c:
+        kim = _site_session(c, "kim@example.org", "Kim Cook")
+        tess = _site_session(c, TESTER, "Tess")
+        got = order(c, PrivateKey(), ticket=FULL, email=TESTER, items=ITEMS[1:]).json()
+        assert got["test"] is True
+        assert pay_card(c, got, 72600, "evt_a3", test=True).json()["result"] == "paid"
+        [mine] = call(c, tess, "/site/me", method="GET").json()["gifts"]
+        assert mine["test"] is True and mine["order"] == got["order"]
+        assert call(c, kim, "/site/me", method="GET").json()["gifts"] == []

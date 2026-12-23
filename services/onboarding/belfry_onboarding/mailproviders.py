@@ -97,7 +97,7 @@ def sentence(sender: str = "") -> str:
 
 
 def button(sender: str = "", to: str = "") -> str:
-    """The link next to "Send a new code": hidden until the page's script (``JS``) or, when the
+    """The line under "Send a new code" (UI-91, one link per line): hidden until the page's script (``JS``) or, when the
     server already knows the address the code went TO, the server finds a provider for it."""
     table = html.escape(json.dumps(data(sender), separators=(",", ":")), quote=True)
     found = provider_for(to, sender)

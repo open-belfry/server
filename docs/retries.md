@@ -70,7 +70,8 @@ All under `/api/v1/…` on `belfry.<domain>`, signed with NIP-98 unless said oth
 | `POST /agent-requests`, `decide` | 409 `decided` | the first answer |
 | `POST /agents`, add | 409 `taken` | the first answer |
 | `POST /agents`, remove | 404 `not_agent` | the first answer |
-| `POST /agents`, name, reads, limit | the same 200 | same |
+| `POST /agents`, name, description, picture, reads, limit | the same 200 | same |
+| `POST /agents/<pubkey>/instructions` | the same 200, the date unmoved | same ¹ |
 | `POST /agents-run/<pubkey>` (model, prompt) | the same 200 | the first answer, also when someone changed it since |
 | `POST /admins` | the same 200 | same |
 | `POST /username` | the same 200 | same |
@@ -93,7 +94,8 @@ All under `/api/v1/…` on `belfry.<domain>`, signed with NIP-98 unless said oth
 | `POST /push/devices`, add | 200 with a new id | the same id |
 | `POST /website/publish` | the same site, **one more line** in #website | one line |
 
-¹ run in `tests/test_client_ids.py` (the two host edits: `tests/test_site_event_edit.py`). The others were read in the code, not run.
+¹ run in `tests/test_client_ids.py` (the two host edits: `tests/test_site_event_edit.py`; an
+agent's instructions: `tests/test_agent_care.py`). The others were read in the code, not run.
 
 ## Not covered
 

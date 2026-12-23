@@ -163,6 +163,9 @@ The item of §1, plus:
   `comment` (with the `comment`'s id); `by`: who wrote the message. An edit of the title and
   the text at once gives two entries with the same `at`. Older versions are not in any answer
   (they stay on the relay: the first message and each edit).
+- E-mail addresses outside the belfry's domains and phone numbers read `[e-mail hidden]` and
+  `[phone number hidden]` in `title`, `body`, comments, `note` and a place's name (PRIV-53).
+  The thread's author, proven as for a comment, and a website session's own comments are whole.
 - 404 `unknown`: no such thread, or one that is not public (asked without its author's proof).
 - **`me`**, only when the request proves it comes from the thread's author:
   - a NIP-98 `Authorization` signed by the key that made the offer (`POST /offers`), or

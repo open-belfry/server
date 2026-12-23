@@ -633,6 +633,19 @@ def _when(value: str | None, all_day: bool) -> dt.datetime | dt.date | None:
         return None
 
 
+def _group_events(svc: Services, group: str, seconds: float | None) -> list[dict[str, Any]]:
+    """What GROUP says about its hosts and its status label, as one question: ``hosts_of`` and
+    ``load`` ask it one after the other and share the answer (``_shared``)."""
+    return groups(
+        svc,
+        [
+            {"kinds": [9007, 9000, 9001], "#h": [group]},
+            {"kinds": [1985], "#h": [group], "#L": [STATUS_NS]},
+        ],
+        seconds,
+    )
+
+
 def hosts_of(
     svc: Services, group: str, seconds: float | None = None
 ) -> tuple[set[str], str | None]:
@@ -646,8 +659,8 @@ def hosts_of(
 
     found = [
         e
-        for e in groups(svc, [{"kinds": [9007, 9000, 9001], "#h": [group]}], seconds)
-        if tag(e, "h") == group
+        for e in _group_events(svc, group, seconds)
+        if e.get("kind") in (9007, 9000, 9001) and tag(e, "h") == group
     ]
     creator = creator_of([e for e in found if e.get("kind") == 9007], groups_pubkey(svc))
     admins = role_admins(found)
@@ -717,8 +730,8 @@ def load(svc: Services, d: str, seconds: float | None = None) -> Event | None:
     # the status label in the group, by a host: the latest wins over the version's tag
     labels = [
         e
-        for e in groups(svc, [{"kinds": [1985], "#h": [ev.group], "#L": [STATUS_NS]}], seconds)
-        if e.get("pubkey") in hosts
+        for e in _group_events(svc, ev.group, seconds)
+        if e.get("kind") == 1985 and e.get("pubkey") in hosts
     ]
     if labels:
         last = max(labels, key=lambda e: e["created_at"])
@@ -1646,6 +1659,25 @@ def _form_agreed(form: dict[str, Any]) -> list[str] | None:
     return [str(i) for i in got if isinstance(i, str)] if isinstance(got, list) else None
 
 
+# Telling the hosts of a new application (a mail each through the provider, a push per phone,
+# the applicant's name) takes longer than everything else in the call, and the applicant needs
+# none of it: it is done behind the answer. A failure is logged, as before.
+BEHIND_WAIT = 0.0  # how long the answer waits for it (tests wait)
+
+
+def _behind(svc: Services, ev: Event, tell: Any, *args: Any) -> None:
+    def work() -> None:
+        try:
+            tell(svc, ev, *args)
+        except Exception as exc:  # noqa: BLE001 — recorded; the list shows it
+            log.warning("events %s: hosts not told: %s", ev.d, type(exc).__name__)
+
+    t = threading.Thread(target=work, name="tell-hosts", daemon=True)
+    t.start()
+    if BEHIND_WAIT:
+        t.join(BEHIND_WAIT)
+
+
 def _recorded(
     svc: Services,
     ev: Event,
@@ -1660,10 +1692,7 @@ def _recorded(
 
     row, happened = eventapps.record(svc, ev, t, who, waitlist, agreed)
     if happened in ("new", "again"):
-        try:
-            eventapps.tell_hosts_new(svc, ev, row, t)
-        except Exception as exc:  # noqa: BLE001 — recorded; the list shows it
-            log.warning("events %s: hosts not told: %s", ev.d, type(exc).__name__)
+        _behind(svc, ev, eventapps.tell_hosts_new, row, t)
     out: dict[str, Any] = {
         "applied": True,
         "application": row["id"],
@@ -1781,7 +1810,7 @@ def _apply_9021(
         if "duplicate" not in msg:
             log.warning("events %s: application not handed in: %s", ev.d, msg)
             raise ApiError(503, "relay", "The event could not be reached. Try again.") from exc
-    _tell_hosts(svc, ev, caller, waitlist)
+    _behind(svc, ev, _tell_hosts, caller, waitlist)
     return {"applied": True, "waitlist": waitlist, "ticket": t.d}
 
 
@@ -2004,7 +2033,7 @@ def _site_apply_9021(
         if "duplicate" not in str(exc):
             log.warning("events %s: application not handed in: %s", ev.d, exc)
             raise ApiError(503, "relay", "The event could not be reached. Try again.") from exc
-    _tell_hosts(svc, ev, caller, waitlist)
+    _behind(svc, ev, _tell_hosts, caller, waitlist)
     return {"applied": True, "waitlist": waitlist, "ticket": t.d}
 
 

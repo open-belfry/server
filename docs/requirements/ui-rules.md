@@ -296,6 +296,27 @@ screen and every review starts from these rules; UI-71 is their first statement.
   copy. The same holds for every repeated part (rows, headers, sheets): one component, reused,
   so there is less to maintain and the behaviour is the same everywhere; a new component needs
   a reason. (Owner, 2026-12-14; strengthens UI-79.)
+- **UI-100** [phones] The composer is a tall rounded field with its + inside at the left and the
+  send button inside at the right, like the Claude app's; today's is too low. One component, so
+  everywhere a person writes (UI-84). (owner, 2026-12-22, with a screenshot.)
+- **UI-101** [web first; the phones when the owner says so] In focus the composer's lower row is:
+  +, a chip, then at the right a microphone and send. The chip says what will be posted and
+  where: the type in full strength (Message, To-do, Note), the place dimmed ("#requests",
+  "Garden crew", "Ana"). A tap on it changes the type. (owner, 2026-12-22, with a screenshot of
+  the Claude app: "Instead of model name, show where the message will be posted (use that chip to
+  reflect the current type between message/todo/note and then the place".) Note is offered once
+  notes exist (CH-93).
+- **UI-102** [web first] The microphone records a voice message to post quickly: a tap starts, the
+  row shows the time and the level, with cancel and send; send posts it. What was recorded is
+  never lost (the recorder keeps it on the device until it is posted). The same audio attachment
+  as today's recordings, no new wire. (owner, 2026-12-22.)
+- **UI-103** [apps] One full-screen picture viewer for the whole app: messages, Files, to-dos, events,
+  notes, direct messages. Swipe to the next and the previous; at the bottom left who posted it and
+  when, with a link to the original post; a button to save the picture. (owner, 2026-12-22: "Make
+  sure you reuse a common component for showing a full screen carousel of pictures".)
+- **UI-104** [apps] In every list with times (groups, messages, channels) the times are aligned in
+  one column at the right, whether or not there is something new; the number of new messages stands
+  below the time, never beside it. (owner, 2026-12-22.)
 - **UI-85** [all] The screen about you is "Your account" (it was "You"). In order: a "Profile"
   label above the first block; Devices; Apps (the other Nostr apps connected to this account,
   PRIV-45); then "Switch account"; then Sign out. No Community section. (Owner, 2026-12-14;
@@ -356,6 +377,9 @@ screen and every review starts from these rules; UI-71 is their first statement.
   address the person typed, on the device; nothing is looked up. The sender address comes from
   `belfry.json` `mail.from` (the address only, no name). Server pages, web chat, websites'
   sign-in, iPhone (IOS-33), Android (AND-34).
+  Under the code, each way on stands on a line of its own with a › at the end: Send a new code,
+  Open Gmail, Use another e-mail. (owner, 2026-12-23, on the members' pages' sign-in: "one link per
+  line to send a new link or open Gmail with >"; the same on all the belfry's own sign-in pages.)
 - **UI-92** [server] The set-up wizard's code step has a link "Not received?" (owner,
   2026-12-18). It opens a short list in the page's secondary style: "Sent from <sender> through
   <provider>."; the last mail for this person with its time ("accepted by <provider> (<reply>)",
@@ -380,7 +404,8 @@ screen and every review starts from these rules; UI-71 is their first statement.
   with the owner linked, its description, a Message button, and a pencil that opens an edit
   page: Name, Instructions (the word for an agent's prompt), the private-access switch, Remove.
   No "Only you see this" card. For an agent that runs outside the belfry the page says
-  "Instructions: Set where <name> runs". Replaces where UI-65 put rename and remove. (owner,
+  "Instructions: Set where <name> runs" (changed by SRV-142: its owner writes description, picture
+  and instructions here too). Replaces where UI-65 put rename and remove. (owner,
   2026-12-21, to the web agent; boards home/agent-profile-mine, home/agent-edit, -elsewhere.)
   UI-94 changed the same day (web chat 0f6f55d): the Home widget shows EVERYONE's activity in the
   places the viewer can read, like a notification centre: face, "<name> <verb>" (posted, replied,
@@ -397,3 +422,34 @@ screen and every review starts from these rules; UI-71 is their first statement.
   messages in #Tests"); the widget's five rows count such groups. (owner, 2026-12-21.)
 - **UI-97** [all] On a profile screen, tapping the picture shows it large (full screen, close by
   tap or swipe down). (owner, 2026-12-21.)
+- **UI-98** [apps] An address written in a message shows without `https://`, `http://` and `www.`,
+  on one line, cut at the end with "…"; the site's name is always what shows first. Tapping opens,
+  and copying copies, the full address. A link with its own words keeps them. (owner, 2026-12-21.)
+  The phones cut after 34 characters, as text there can't be held to a line; the web cuts where
+  the line ends. (lead, 2026-12-22.)
+- **UI-99** [phones] Back from a screen opened in a channel's or group's pull-down menu returns to
+  that channel, at the same place in the feed, with the menu still open. (owner, 2026-12-21.)
+- **UI-105** [server] The fixed header of UI-96 holds for every list of the console: Members, Agents,
+  Plugins, Printed cards. (owner, 2026-12-23.)
+  Built 2026-12-23: what scrolls sits in one `.lscroll` (consoleui.STYLE); Printed cards, which
+  is no column, keeps its title and lead and scrolls the form with the list. Phones scroll the
+  whole page, as before.
+- **UI-106** [apps] Only the middle of a screen scrolls, and it always gives way a little under the finger,
+  also when its content is shorter than the screen, so one feels that it scrolls. The top bar and
+  what stands at the foot (the text field, the bottom bar) never move or bounce. "Make sure that the
+  middle part of the screen is scrollable even when not enough content like on iOS to show that this
+  middle part is scrollable but not footer and header." (owner, 2026-12-23.)
+- **UI-107** [apps] Going back looks like going back: the screen left slides out to the right and the
+  one before comes in from the left, whichever way one goes back (the ‹ button, the phone's own
+  gesture or button). (owner, 2026-12-23, on the web.)
+- **UI-108** [apps] Every tap answers at once. "It takes 2s before tapping and something happening. Make sure
+  there is instant feedback … It should be all super snappy since it's all offline first." (owner,
+  2026-12-23, on the web.) What that means, measured with a belfry's real amount of messages on a slow
+  phone: the thing tapped shows it within 100 ms; the next screen is there within 200 ms, drawn from what
+  is on the device, with its movement; going back shows the screen as it was left, in the same place,
+  without building it again; nothing that arrives, is decrypted or is checked meanwhile may hold up a
+  tap. A change that makes these slower does not ship.
+- **UI-109** [apps] Opening something slides it in from the right, everywhere the same (its counterpart is
+  UI-107). (owner, 2026-12-23.)
+- **UI-110** [apps] The list of groups looks like the list of conversations in Messages: the same rows (face
+  or shape, name, last message in one line, time at the right, unread). (owner, 2026-12-23.)

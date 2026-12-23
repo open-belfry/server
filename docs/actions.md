@@ -171,3 +171,15 @@ names a site. The host's certificate is made at its first visit, for known codes
 
 `docs/actions-vectors.json`: which buttons a list of tags yields, which answer wins, and what a
 press looks like. The three apps and the server run the same file.
+
+## How a finished action looks (CH / MSG-113, 2026-12-22)
+
+In the feed a message shows no buttons, only the closing answer's words; the opened message adds
+the time. Every app decides the mark from the **button whose press was answered**, never from the
+words:
+
+- grey, `×`: the button's style is `danger`, or its action is `belfry:request-close`, or it is
+  `belfry:offer-decide` with the id `offer-no`;
+- green, `✓`: any other button, whatever its style (an offer approved for a share other than the
+  one asked is a plain button and still an approval);
+- the press is not known to this device: the words in grey, without a mark.

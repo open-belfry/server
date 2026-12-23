@@ -237,6 +237,9 @@ def test_the_list_the_settings_and_remove(world):
         assert "On Riverside Commons · 1" in page and "Riverside Help" in page
         assert "Running" in page and f'href="/agents/run/{agent["pass_id"]}"' in page
         assert agent["pubkey"] not in page and "npub1" not in page
+        # the title, Add an agent and Show personas stay; the agents scroll (UI-105)
+        assert page.index("Add an agent") < page.index("Show personas") < page.index('"lscroll"')
+        assert page.index('"lscroll"') < page.index("On Riverside Commons")
         # the agent opens in the column to the right of the list
         opened = c.get(f"/agents/run/{agent['pass_id']}").text
         assert 'class="rcol"' in opened and "On Riverside Commons · 1" in opened

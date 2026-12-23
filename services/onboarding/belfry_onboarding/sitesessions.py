@@ -675,7 +675,7 @@ def _requests(svc: Services, acct: dict[str, Any]) -> tuple[list[dict], list[dic
                     "url": _request_url(svc, snap, t),
                 }
             )
-        for c in webrequests._comments(snap, t, mine):
+        for c in webrequests._comments(snap, t, mine, acct["pubkey"]):
             if c["pubkey"] == acct["pubkey"]:
                 comments.append(
                     {
@@ -691,7 +691,7 @@ def _requests(svc: Services, acct: dict[str, Any]) -> tuple[list[dict], list[dic
 
 
 def me(svc: Services, acct: dict[str, Any]) -> dict[str, Any]:
-    from . import guests, nostr, retries, villagers
+    from . import gifts, guests, nostr, retries, villagers
 
     profile, _at = _profile(svc, acct)
 
@@ -706,6 +706,12 @@ def me(svc: Services, acct: dict[str, Any]) -> dict[str, Any]:
         retries.soft(exc)  # but a relay that can't be read: 503 relay, never "no tickets"
         log.warning("site: tickets not read: %s", type(exc).__name__)
         mine = []
+    try:
+        given = gifts.of_account(svc, acct["partner"])
+    except Exception as exc:  # noqa: BLE001
+        retries.soft(exc)
+        log.warning("site: passes to give away not read: %s", type(exc).__name__)
+        given = []
     try:
         reqs, comments = _requests(svc, acct)
     except Exception as exc:  # noqa: BLE001
@@ -740,6 +746,7 @@ def me(svc: Services, acct: dict[str, Any]) -> dict[str, Any]:
         "pubkey": acct["pubkey"],
         "npub": nostr.hex_to_npub(acct["pubkey"]),
         "tickets": mine,
+        "gifts": given,
         "requests": reqs,
         "comments": comments,
         "sessions": [

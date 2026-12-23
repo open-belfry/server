@@ -307,6 +307,32 @@ def invites_answer(svc: Services, o: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def of_account(svc: Services, partner: int) -> list[dict[str, Any]]:
+    """``gifts`` of ``GET /site/me``: the paid orders on the account PARTNER that have passes to
+    give away, newest first, each with its links (``invites_answer``) and names. An order that
+    is on no account (bought with a browser key, passes to give away only) is in nobody's."""
+    out = []
+    for o in sales.store(svc).orders(("paid", "active")):
+        if not o.get("extras") or o.get("partner_id") != partner:
+            continue
+        names = [r["name"] for r in sales.store(svc).invites_of(o["id"])]
+        invites = [
+            {**r, "ticket_title": n} for r, n in zip(invites_answer(svc, o), names, strict=True)
+        ]
+        if invites:
+            out.append(
+                {
+                    "order": o["id"],
+                    "created": o["created"],
+                    "event_link": ticketsales.link(svc, o.get("event") or ""),
+                    "event_title": o.get("event_title") or "",
+                    "test": sales.env_of(o) == "test",
+                    "invites": invites,
+                }
+            )
+    return out
+
+
 def mail_lines(svc: Services, o: dict[str, Any]) -> list[str]:
     """The receipt's part about the passes to give away: one line per code."""
     rows = invites_answer(svc, o)
@@ -514,6 +540,7 @@ __all__ = [
     "items_answer",
     "invites_answer",
     "make",
+    "of_account",
     "parse",
     "public",
     "redeem",

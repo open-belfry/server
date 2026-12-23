@@ -258,14 +258,21 @@ background:var(--k-acc);font-weight:700;font-size:15px;overflow:hidden}
 .shell .page .lsearch input{width:100%;padding-left:42px}
 .progress-k{height:6px;border-radius:99px;background:var(--k-soft);overflow:hidden;margin:16px 0 8px}
 .progress-k i{display:block;height:100%;background:var(--k-acc);border-radius:99px}
+.lcol > .lscroll{margin-top:10px}
 /* laptops: the page stays put; the list and the open column each scroll inside themselves,
    so the header, the menu and the drawing never leave the screen */
 @media (min-width:900px){
-.shell .content:has(> .page.kcols){height:100vh;height:100dvh;overflow:hidden}
-.shell .page.kcols{flex:1;min-height:0;overflow:hidden}
+.shell .content:has(> .page.kcols),.shell .content:has(> .page.klist){height:100vh;height:100dvh;overflow:hidden}
+.shell .page.kcols,.shell .page.klist{flex:1;min-height:0;overflow:hidden}
 .lcol{height:100%;overflow-y:auto}
-.lcol:has(> .lscroll){display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
-.lcol > .lscroll{flex:1;min-height:0;overflow-y:auto;margin:10px -22px 0;padding:0 22px 40px}
+.lcol:has(> .lscroll),.klist > div{display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
+.lcol > .lscroll,.klist > div > .lscroll{flex:1;min-height:0;overflow-y:auto}
+.lcol > .lscroll{margin:10px -22px 0;padding:0 22px 40px}
+/* a page of one wide list (Printed cards): it scrolls to the edges, its text keeps the page's width */
+.shell .page.klist{max-width:none;padding:0}
+.klist > div{height:100%}
+.klist .khead{padding:32px max(32px,calc(50% - 488px)) 0}
+.klist > div > .lscroll{padding:0 max(32px,calc(50% - 488px)) 40px}
 .rcol{position:relative;top:auto;align-self:stretch;height:auto}
 }
 @media (max-width:899.98px){

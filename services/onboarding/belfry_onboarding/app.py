@@ -29,6 +29,7 @@ from . import (
     accounting,
     actions,
     admins,
+    agentcare,
     agentprofile,
     agentprompt,
     agentrequests,
@@ -75,6 +76,7 @@ from . import (
     eventthreads,
     feedback,
     followers,
+    formguard,
     gitview,
     groups_members,
     guests,
@@ -90,11 +92,13 @@ from . import (
     mailfaces,
     mailforward,
     mailopened,
+    mailswitch,
     meetingguests,
     membership,
     mentions,
     moderation,
     mypass,
+    notes,
     outside,
     pages,
     passkeys,
@@ -314,6 +318,8 @@ def create_app(services: Services | None = None) -> FastAPI:
             # background thread starts (dbcheck.py: a store opened later took a just-freed fd)
             await run_in_threadpool(dbcheck.check, app.state.services)
             await run_in_threadpool(dbcheck.open_early, app.state.services)
+        # before any channel is made (followers.running): later ones take no mail by default
+        await run_in_threadpool(mailswitch.start, app.state.services)
         # Bring the relay whitelist and the Authentik participants group up to date with Odoo
         # on every start (best effort).
         await run_in_threadpool(core.sync_relay_whitelist, app.state.services)
@@ -401,6 +407,7 @@ def create_app(services: Services | None = None) -> FastAPI:
     agentspages.register(app)  # belfry.<domain>/agents: the agents the belfry runs, requests
     agentprofile.register(app)  # /api/agents-run/<key>: an agent the belfry runs, its profile
     agentprompt.register(app)  # /api/agents/<key>/prompt: an agent's prompt, by its owner
+    agentcare.register(app)  # /api/agents/<key>/instructions: of an agent that runs elsewhere
     agentrequests.register(app)  # /api/agent-requests, belfry.<domain>/agents(.md): agents ask
     push.register(app)  # /api/push/devices, /api/notifications: the phone apps' push (push.py)
     roles.register(app)  # /api/roles, /api/member-roles: members' roles (roles.py)
@@ -451,6 +458,7 @@ def create_app(services: Services | None = None) -> FastAPI:
     siteevents.register(app)  # /api/events/<link>/edit, questions: a host, from the website
     eventapps.register(app)  # applications to events: a thread with the hosts (EV-78)
     eventthreads.register(app)  # applications as encrypted threads (ENC-63, ENC-64)
+    formguard.register(app)  # /api/form-challenge (formguard.py)
     sitenotify.register(app)  # /api/site/notifications, /notifications/<token> (sitenotify.py)
     volunteer.register(app)  # /shifts, /admin/shifts: volunteers' shifts (volunteer.py)
     wallet_tokens.register(app)  # /wallet/pass-tokens: the pass's tokens for the wallet
@@ -609,6 +617,8 @@ def create_app(services: Services | None = None) -> FastAPI:
 
     # a channel's public page (<domain>/<slug>, webthreads.py): before the homepage takes the path
     webthreads.install(app)
+    # a public note (<domain>/<username>/notes/<slug>, notes.py), where the website has no file
+    notes.install(app)
 
     @app.middleware("http")
     async def dropbox_host(request: Request, call_next):

@@ -922,6 +922,11 @@ animation:wizspin 1s linear infinite;margin:6px 0 22px}
 @media (prefers-reduced-motion:reduce){.wiz .spin{animation-duration:4s}.wiz .bar i{transition:none}}
 .wiz .done-mark{font-size:2.4rem;line-height:1;margin:0 0 12px;color:var(--ok,var(--accent))}
 .wiz a.quiet{text-decoration:none}
+.wiz .rows{margin-top:20px}
+.wiz .rows .quiet{display:flex;align-items:center;justify-content:space-between;width:100%;box-sizing:border-box;min-height:48px;margin:0;text-align:left;border-top:1px solid var(--border)}
+.wiz .rows .quiet[hidden]{display:none}
+.wiz .rows .quiet::after{content:"\\203A";font-size:1.3rem;line-height:1}
+.wiz .rows .quiet:disabled::after{content:none}
 .wiz details{margin-top:22px} .wiz details div{margin:8px 0 0;font-size:.9rem;overflow-wrap:anywhere}
 </style>"""
 
@@ -1210,8 +1215,9 @@ Your belfry sends from belfry@{E(domain)}; you can change that later.</p>
 <p class="muted">Type the 6-digit code we sent to <strong class="to"></strong>.{mailproviders.sentence(sender)}</p>
 <form novalidate><div class="otp">{boxes}</div>
 <p class="err" role="alert"></p>
-<div class="actions"><button class="btn" type="submit">Verify</button>
-<button type="button" class="quiet" data-resend>Send a new code</button>{mailproviders.button(sender)}</div></form>
+<div class="actions"><button class="btn" type="submit">Verify</button></div></form>
+<div class="rows"><button type="button" class="quiet" data-resend>Send a new code</button>
+{mailproviders.button(sender)}</div>
 <details data-mail-debug><summary class="quiet">Not received?</summary><div class="muted" role="status"></div></details>
 </section>
 

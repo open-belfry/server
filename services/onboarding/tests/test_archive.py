@@ -205,3 +205,33 @@ def test_delete_an_empty_channel_archive_one_with_messages(rsvc, cw, keycast):
         assert r.status_code == 200 and r.json() == {"channel": "pod-empty", "deleted": True}
         e = cw.grp.events[-1]
         assert e["kind"] == 9008 and e["pubkey"] == pk(cw.gkey) and ["h", "pod-empty"] in e["tags"]
+
+
+def test_a_groups_tags_through_group_meta(rsvc, cw, keycast):
+    """CH-123: a group's own hashtags are `t` tags of its metadata, set by its admins."""
+    ada = member(rsvc, "ada@belfry.test", "Ada")
+    bea = member(rsvc, "bea@belfry.test", "Bea")
+    cy = member(rsvc, "cy@belfry.test", "Cy")
+    garden(cw, ada, bea, cy)
+    with TestClient(create_app(rsvc)) as c:
+        assert meta_post(c, cy, {"channel": POD, "tags": ["roof"]}).status_code == 403
+        r = meta_post(c, bea, {"channel": POD, "tags": ["#Roof", "roof", "Été 2027"]})
+        assert r.status_code == 200, r.text
+        assert r.json()["tags"] == ["roof", "été-2027"]
+        e = cw.grp.events[-1]
+        assert e["kind"] == 9002
+        assert [t for t in e["tags"] if t[0] == "t"] == [["t", "roof"], ["t", "été-2027"]]
+        for t in (["name", "Garden"], ["about", "Roof"], ["closed"], ["prompt", "Why?"]):
+            assert t in e["tags"], t
+        cw.put(cw.gkey, 39000, [["d", POD], *[t for t in e["tags"] if t[0] != "h"]])
+        # another change keeps them; an empty list takes them all off
+        assert meta_post(c, bea, {"channel": POD, "about": "x"}).json()["tags"] == [
+            "roof",
+            "été-2027",
+        ]
+        assert meta_post(c, bea, {"channel": POD, "tags": []}).json()["tags"] == []
+        n = len(cw.grp.events)
+        for bad in ("roof", [1], ["a/b"], ["x" * 31], [""], [f"t{i}" for i in range(11)]):
+            r = meta_post(c, bea, {"channel": POD, "tags": bad})
+            assert r.status_code == 422 and r.json()["error"] == "invalid", bad
+        assert len(cw.grp.events) == n

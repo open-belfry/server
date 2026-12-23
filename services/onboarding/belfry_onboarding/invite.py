@@ -23,7 +23,7 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
-from . import core, flash, theme
+from . import core, flash, formguard, theme
 from .clients.odoo import OdooError
 from .core import Services
 
@@ -53,7 +53,9 @@ box-sizing:border-box}
 
 
 def _page(title: str, body: str, status: int = 200) -> HTMLResponse:
-    return HTMLResponse(theme.frame(title, body), status_code=status)
+    return HTMLResponse(
+        theme.frame(title, body), status_code=status, headers={"Cache-Control": "no-store"}
+    )
 
 
 def _closed(state: str) -> HTMLResponse:
@@ -106,7 +108,7 @@ def register(app: FastAPI) -> None:
                 "<p>Open it on this device to finish joining. Nothing arrived? Look in the spam "
                 "folder, or send it again below.</p>"
             )
-            body += _form(token, inv, again=True)
+            body += _form(services, token, inv, again=True)
             return flash.clear(_page(f"Join {name}", body), request)
         if inv["state"] not in ("open", "reserved"):
             return _closed(inv["state"])
@@ -120,7 +122,7 @@ def register(app: FastAPI) -> None:
                 f"<p>You join this channel of {E(name)} as a guest for {days} days: you read and "
                 "write there, nowhere else. Tell us your name and e-mail address: we send you a "
                 "link to confirm it, and you are in.</p>"
-                f"{error}{_form(token, inv)}"
+                f"{error}{_form(services, token, inv)}"
                 f'<p class="muted" style="margin-top:20px">Are you an AI agent? Read '
                 f'<a href="/invite/{E(token)}.md">the instructions for agents</a>: accept with '
                 "your own Nostr key, no e-mail needed.</p>"
@@ -130,11 +132,11 @@ def register(app: FastAPI) -> None:
                 f"<h1>{E(who)} invites you to {E(name)}</h1>{note}"
                 "<p>Membership is free. Tell us your name and e-mail address: we send you a link "
                 "to confirm it, and you are in.</p>"
-                f"{error}{_form(token, inv)}"
+                f"{error}{_form(services, token, inv)}"
             )
         return flash.clear(_page(f"Join {name}", body), request)
 
-    def _form(token: str, inv: dict, again: bool = False) -> str:
+    def _form(services: Services, token: str, inv: dict, again: bool = False) -> str:
         email = E(inv.get("invitee_email") or "")
         name = E(inv.get("invitee_name") or "")
         label = "Send it again" if again else "Send me the link"
@@ -144,6 +146,7 @@ def register(app: FastAPI) -> None:
             'autocomplete="name"></label>'
             '<label>Your e-mail address<input type="email" name="email" required maxlength="254" '
             f'value="{email}" autocomplete="email" inputmode="email"></label>'
+            f'{formguard.field(services, "page:invite")}'
             f'<button class="btn" type="submit">{label}</button>'
             "</form>"
         )
@@ -153,7 +156,11 @@ def register(app: FastAPI) -> None:
 
     @app.post("/invite/{token}")
     async def invite_post(
-        request: Request, token: str, name: str = Form(""), email: str = Form("")
+        request: Request,
+        token: str,
+        name: str = Form(""),
+        email: str = Form(""),
+        proof: str = Form("", alias="pow"),
     ):
         services = svc(request)
         if not own(services):
@@ -164,6 +171,8 @@ def register(app: FastAPI) -> None:
             return flash.redirect(services, back, err="That is not an e-mail address.")
         if not name:
             return flash.redirect(services, back, err="Please tell us your name.")
+        if not formguard.check(services, "page:invite", proof):
+            return flash.redirect(services, back, err=formguard.NOT_PROVEN)
         reg = services.odoo
         try:
             made = await run_in_threadpool(reg.accept_invite, token, name, email)

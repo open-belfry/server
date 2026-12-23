@@ -209,6 +209,7 @@ def test_an_agent_asks_and_an_admin_lets_it_in(world):
     bot = PrivateKey()
     with TestClient(create_app(rsvc)) as c:
         md = c.get("/console/agents.md").text
+        assert "https://belfry.belfry.test/api/v1/agents/<your public key, hex>/instructions" in md
         assert "POST https://belfry.belfry.test/api/v1/agent-requests" in md
         assert "kind 9007" in md and "/agents" in md
         assert (

@@ -658,7 +658,7 @@ def list_html(svc: Services, who: dict[str, Any], current: str = "") -> str:
         f'<p class="lcap">On {E(community)} · {len(run) + len(away)}</p>{hidden_line}'
         f'<div class="lrows">{"".join(rows)}</div>'
     )
-    return f"{head}{toggle}{reqs}{on}"
+    return f'{head}{toggle}<div class="lscroll">{reqs}{on}</div>'
 
 
 def page_html(svc: Services, who: dict[str, Any], msg: str = "", err: str = "") -> str:

@@ -507,6 +507,49 @@ class Homepage:
         return response
 
 
+def publish_named(settings: Any, name: str, paths: dict[str, str]) -> dict[str, Any]:
+    """The belfry's own named site NAME (kind 35128): files already on its Blossom server
+    (``copy_blobs``). Never the website: that is the root site, kind 15128."""
+    key = belfry_key(settings)
+    relay_url = getattr(settings, "relay_url", "") or ""
+    if key is None or not relay_url:
+        raise HomepageError("The belfry has no key or no relay to publish with.")
+    public = (getattr(settings, "blossom_public_url", "") or "").rstrip("/")
+    event = sign_event(
+        key.secret,
+        {
+            "kind": NAMED_KIND,
+            "created_at": int(time.time()),
+            "tags": [
+                ["d", name],
+                *[["path", p, s] for p, s in sorted(paths.items())],
+                ["x", aggregate_hash(paths), "aggregate"],
+                *([["server", public]] if public else []),
+            ],
+            "content": "",
+        },
+    )
+    RelayPublisher(relay_url).publish(event, lambda e: sign_event(key.secret, e))
+    return event
+
+
+class Pinned(Homepage):
+    """One fixed list of files (a version of the website, siteversions.py): never asks a relay,
+    so it never moves on to a newer site."""
+
+    def __init__(self, settings: Any, paths: dict[str, str], servers: list[str], ident: str):
+        super().__init__(settings, Config("nsite", pubkey="pinned"))
+        own = getattr(settings, "homepage_blossom_url", "") or "http://blossom:3000"
+        servers = [own, *[s for s in servers if s.startswith("https://")]]
+        self._site = Site(
+            dict(paths), [s.rstrip("/") for s in dict.fromkeys(servers)], time.monotonic(), ident
+        )
+
+    async def site(self) -> Site:
+        assert self._site is not None
+        return self._site
+
+
 # ── publishing (python -m belfry_onboarding homepage-publish) ───────────────────────────────────
 def files_from_tar(data: bytes) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
@@ -542,6 +585,76 @@ def blossom_auth(secret: bytes, verb: str, sha: str) -> str:
     return "Nostr " + base64.b64encode(json.dumps(event).encode()).decode()
 
 
+def _put(http: httpx.Client, upload: str, key: PrivateKey, path: str, sha: str, body: bytes):
+    r = http.put(
+        f"{upload}/upload",
+        content=body,
+        headers={
+            "Authorization": blossom_auth(key.secret, "upload", sha),
+            "Content-Type": mimetypes.guess_type(path)[0] or "application/octet-stream",
+            "X-SHA-256": sha,
+        },
+    )
+    if r.status_code >= 300:
+        raise HomepageError(f"upload of {path} refused: {r.status_code} {r.text[:200]}")
+
+
+def upload_url(settings: Any) -> str:
+    """The belfry's own Blossom server, behind its gate."""
+    return (getattr(settings, "homepage_upload_url", "") or "http://blossom-gate").rstrip("/")
+
+
+def copy_blobs(
+    settings: Any, paths: dict[str, str], servers: list[str], most_files: int, most_bytes: int
+) -> int:
+    """Copy onto the belfry's own Blossom server whichever files of PATHS (path → sha256) it
+    does not hold yet, from SERVERS (https:// only, no redirect), each checked against its
+    hash; nothing is published here. HomepageError when one can't be had, or beyond the limits."""
+    key = belfry_key(settings)
+    if key is None:
+        raise HomepageError("no belfry key (infra/secrets/belfry_nsec): run gen-secrets.sh")
+    if len(paths) > most_files:
+        raise HomepageError(f"That site has more than {most_files} files.")
+    upload = upload_url(settings)
+    servers = [s.rstrip("/") for s in dict.fromkeys(servers) if s.startswith("https://")]
+    total = copied = 0
+    with httpx.Client(timeout=httpx.Timeout(30.0, connect=5.0), follow_redirects=False) as http:
+        for sha, path in {s: p for p, s in paths.items()}.items():
+            if http.head(f"{upload}/{sha}").status_code == 200:
+                continue
+            body = next((b for s in servers if (b := fetch(http, f"{s}/{sha}", sha)) is not None), None)
+            if body is None:
+                raise HomepageError("A file of that version could not be found on its file servers.")
+            total += len(body)
+            if total > most_bytes:
+                raise HomepageError("That site is too large to copy.")
+            _put(http, upload, key, path, sha, body)
+            copied += 1
+    return copied
+
+
+def fetch(
+    http: httpx.Client, url: str, sha: str, most: int = BLOB_MAX_BYTES
+) -> bytes | None:
+    """The file at URL when it is the one with that hash, read no further than MOST bytes."""
+    out = bytearray()
+    try:
+        with http.stream("GET", url) as r:
+            if r.status_code != 200:
+                return None
+            for chunk in r.iter_bytes():
+                out += chunk
+                if len(out) > most:
+                    return None
+    except httpx.HTTPError as exc:
+        log.info("homepage: %s: %s", url, exc)
+        return None
+    if hashlib.sha256(out).hexdigest() != sha:
+        log.warning("homepage: %s does not match its hash", url)
+        return None
+    return bytes(out)
+
+
 def publish(
     settings: Any,
     files: dict[str, bytes],
@@ -565,7 +678,7 @@ def publish(
     relay_url = getattr(settings, "relay_url", "") or ""
     if not relay_url:
         raise HomepageError("RELAY_URL is not set")
-    upload = (getattr(settings, "homepage_upload_url", "") or "http://blossom-gate").rstrip("/")
+    upload = upload_url(settings)
     public = (getattr(settings, "blossom_public_url", "") or "").rstrip("/")
     paths: dict[str, str] = dict(keep)
     uploaded = 0
@@ -584,18 +697,7 @@ def publish(
             paths[path] = sha
             if http.head(f"{upload}/{sha}").status_code == 200:
                 continue
-            ctype = mimetypes.guess_type(path)[0] or "application/octet-stream"
-            r = http.put(
-                f"{upload}/upload",
-                content=body,
-                headers={
-                    "Authorization": blossom_auth(key.secret, "upload", sha),
-                    "Content-Type": ctype,
-                    "X-SHA-256": sha,
-                },
-            )
-            if r.status_code >= 300:
-                raise HomepageError(f"upload of {path} refused: {r.status_code} {r.text[:200]}")
+            _put(http, upload, key, path, sha, body)
             uploaded += 1
     tags: list[list[str]] = [["path", p, s] for p, s in sorted(paths.items())]
     tags.append(["x", aggregate_hash(paths), "aggregate"])
@@ -626,6 +728,7 @@ def publish(
         "files": len(paths),
         "uploaded": uploaded,
         "manifest": event["id"],
+        "snapshot": snapshot["id"],
         "pubkey": event["pubkey"],
         "npub": nostr.hex_to_npub(event["pubkey"]),
     }

@@ -536,10 +536,73 @@ def test_login_with_the_address_here_mails_the_members_own_address(belfry, monke
         mailer.SENT.clear()
         r = call(c, stranger, "/login/start", {"email": "nobody@belfry.test"})
         assert r.status_code == 202 and r.json() == {"sent": True}
-        assert not to(NORA) and not to("admin@belfry.test")
+        assert not mailer.SENT  # ONB-103
         r = call(c, stranger, "/login/verify", {"email": "nobody@belfry.test", "code": "000000"})
         assert r.status_code == 422 and r.json()["error"] == "wrong_code"
         assert len(bound) == 1
+
+
+def test_a_username_nobody_has_reads_the_same_and_mails_nothing(belfry, monkeypatch):
+    """ONB-103, field by field: every answer to ``nora`` (a member) and ``nobody``."""
+    from belfry_onboarding import usernamecode
+
+    rsvc, _k, ada, rule, _g = belfry
+    bound = bound_keys(rsvc, monkeypatch)
+    monkeypatch.setattr(applyverified, "PER_IP", applyverified.Limiter(1000, 3600))
+
+    def told(r):
+        return r.status_code, dict(r.headers), r.json()
+
+    with TestClient(create_app(rsvc)) as c:
+        nora = PrivateKey()
+        apply(c, nora, rule, name="Nora New", username="nora")
+        [row] = apps_of(rsvc)
+        call(c, ada, "/applications", {"decide": row["id"], "approve": True})
+        mailer.SENT.clear()
+
+        def walk(name, **more):
+            body = {"email": f"{name}@belfry.test", **more}
+            key, out = PrivateKey(), [call(c, PrivateKey(), "/login/start", body)]
+            out.append(call(c, key, "/login/start", body))
+            for _ in range(6):
+                out.append(call(c, key, "/login/verify", {**body, "code": "x"}))
+            for _ in range(4):
+                out.append(call(c, PrivateKey(), "/login/start", body))
+            out.append(call(c, PrivateKey(), "/login/verify", {**body, "code": "x"}))
+            usernamecode.PER_NAME._seen.clear()
+            return [told(r) for r in out]
+
+        for more in ({}, {"site": True}):
+            theirs, nobodys = walk("nora", **more), walk("nobody", **more)
+            assert theirs == nobodys == walk("Not_A+name", **more)
+            codes = [202, 202, *[422] * 5, 410, 202, 202, 202, 429, 410]
+            assert [r[0] for r in theirs] == codes
+        assert {str(m["To"]) for m in mailer.SENT} == {NORA}
+        # the member's own address is at its limit by now (codes asked by others): said to nobody
+        assert not bound
+        # an answer that got the service restarted in between: the code still works
+        for t in ("belfry.key.code",):
+            rsvc.odoo._db.execute("DELETE FROM records WHERE model = ?", (t,))
+        phone = PrivateKey()
+        assert call(c, phone, "/login/start", {"email": "nora@belfry.test"}).status_code == 202
+        applyverified._asks.clear()
+        r = call(c, phone, "/login/verify", {"email": "nora@belfry.test", "code": _code()})
+        assert r.status_code == 200 and r.json()["state"] == "signed_in", r.text
+
+
+def test_an_address_at_the_domain_that_someone_waits_with_still_gets_its_code(belfry):
+    """Not every address at the belfry's domain is a username: a mailbox somebody applied with."""
+    rsvc, _k, _ada, rule, _g = belfry
+    jane, key = "jane@belfry.test", PrivateKey()
+    with TestClient(create_app(rsvc)) as c:
+        assert apply(c, key, rule, email=jane).json()["state"] == "pending"
+        mailer.SENT.clear()
+        assert login(c, PrivateKey(), jane).json()["state"] == "pending"
+        # and where the belfry takes no mail for its domain, any address there is a real one
+        mailer.SENT.clear()
+        rsvc.settings.mail_in = False
+        call(c, PrivateKey(), "/login/start", {"email": "kim@belfry.test"})
+        assert to("kim@belfry.test")
 
 
 def test_without_the_own_register_the_endpoints_say_so(services, monkeypatch):

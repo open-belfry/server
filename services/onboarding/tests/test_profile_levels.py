@@ -135,11 +135,7 @@ def test_a_guests_headline_and_links_are_kept_on_the_contact(site):
         row = rsvc.odoo.read_one("res.partner", acct["partner"], sitesessions.GUEST_FIELDS)
         assert row["belfry_headline"] == "Baker"
         assert json.loads(row["belfry_links"]) == [LINK]  # JSON text
-        assert not [
-            e
-            for e in w.comm.events + w.grp.events
-            if e["kind"] == 30078 and ["d", "belfry:profile"] in e["tags"]
-        ]
+        assert not [e for e in w.comm.events + w.grp.events if e["kind"] == 30078 and ["d", "belfry:profile"] in e["tags"]]
         # "" / null / [] clear them
         r = call(c, kim, "/site/profile", {"headline": "", "links": []})
         assert r.json()["changed"] is True
@@ -231,7 +227,7 @@ def test_they_follow_a_guest_into_membership(site, monkeypatch):
         assert call(c, kim, "/site/profile", body).status_code == 200
     n = len(w.comm.events)
     assert roles.make_member(rsvc, acct["pubkey"], "member") is True
-    [new] = [e for e in w.comm.events[n:] if e["kind"] == 30078]
+    [new] = [e for e in w.comm.events[n:] if e["kind"] == 30078 and ["d", "belfry:profile"] in e["tags"]]
     assert json.loads(new["content"]) == {"tags": ["bread"], "headline": "Baker", "links": [LINK]}
     row = rsvc.odoo.read_one("res.partner", acct["partner"], sitesessions.GUEST_FIELDS)
     assert row["belfry_tags"] == [] and not row["belfry_headline"] and not row["belfry_links"]

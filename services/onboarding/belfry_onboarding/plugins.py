@@ -317,7 +317,7 @@ def list_html(svc: Services, current: str = "", who: dict[str, Any] | None = Non
     if not admin:
         return (
             ui.list_head("Plugins", "The services you plug into this belfry.")
-            + f'<div class="lrows" style="margin-top:14px">{rows}</div>'
+            + f'<div class="lscroll"><div class="lrows">{rows}</div></div>'
         )
     people = [m for m in console.members(svc) if m.get("tester")]
     trow = "".join(
@@ -331,10 +331,10 @@ def list_html(svc: Services, current: str = "", who: dict[str, Any] | None = Non
     )
     return (
         ui.list_head("Plugins", "The services this belfry plugs into.")
-        + f'<div class="lrows" style="margin-top:14px">{rows}</div>'
+        + f'<div class="lscroll"><div class="lrows">{rows}</div>'
         + '<p class="lcap" style="margin-top:22px">Testers</p>'
         + (f'<div class="lrows">{trow}</div>' if trow else "")
-        + f'<div class="pl pl-tests">{tester_note(svc)}</div>'
+        + f'<div class="pl pl-tests">{tester_note(svc)}</div></div>'
     )
 
 

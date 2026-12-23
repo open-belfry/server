@@ -635,6 +635,27 @@ META_PATH = "/api/group-meta"
 FLAGS = ("closed", "open", "private", "public", "hidden", "restricted")
 
 
+GROUP_TAGS_MAX = 10
+
+
+def clean_group_tags(value: Any) -> list[str]:
+    """A group's hashtags as sent (CH-123): lower case, no ``#``, spaces as ``-``, each once."""
+    from .holder_invites import ApiError
+
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ApiError(422, "invalid", "tags: a list of words.")
+    out: list[str] = []
+    for v in value:
+        word = "-".join(v.strip().lstrip("#").lower().split())
+        if not re.fullmatch(r"[\w-]{1,30}", word):
+            raise ApiError(422, "invalid", "tags: letters, digits and - only, 30 at most.")
+        if word not in out:
+            out.append(word)
+    if len(out) > GROUP_TAGS_MAX:
+        raise ApiError(422, "invalid", f"tags: {GROUP_TAGS_MAX} at most.")
+    return out
+
+
 def current_meta(svc: Services, group: str) -> list[list[str]] | None:
     """The group's metadata as the relay has it (its latest 39000), as 9002 tags (no ``h``)."""
     found = [
@@ -650,7 +671,7 @@ def current_meta(svc: Services, group: str) -> list[list[str]] | None:
 
 def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]:
     """``{"channel", "name"?, "about"?, "picture"?, "closed"?, "prompt"?, "vouches"?,
-    "archived"?}``: a new 9002 by the groups key with every other tag of the current metadata kept
+    "tags"?, "archived"?}``: a new 9002 by the groups key, every other tag of the metadata kept
     (zooid replaces the whole metadata with each 9002). For admins by role, whose own 9002 the
     relay refuses. ``archived`` (true / false) archives or unarchives the group (docs/archive.md):
     while it is archived only ``{"channel", "archived": false}`` passes, anything else is
@@ -666,7 +687,7 @@ def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
 
     eventthreads.refuse_managed(svc, group)
     st = group_state(svc, group)
-    editable = ("name", "about", "picture", "closed", "private", "prompt", "vouches")
+    editable = ("name", "about", "picture", "closed", "private", "prompt", "vouches", "tags")
     others = [k for k in editable if k in data]
     if not runs(svc, st, caller):
         # a closed group's settings are its own stewards'; a belfry admin who is none of them
@@ -726,6 +747,9 @@ def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
         if not 0 <= n <= 5:
             raise ApiError(422, "invalid", "vouches: 0 to 5.")
         put("vouches", str(n) if n else None)
+    if "tags" in data:  # the group's own hashtags, NIP-12's `t` (CH-123)
+        words = clean_group_tags(data["tags"])
+        tags = [t for t in tags if t[0] != "t"] + [["t", w] for w in words]
     if ARCHIVED in data:
         # always said, "0" too: the latest 9002 that says anything about it wins
         put(ARCHIVED, "1" if data[ARCHIVED] else "0")
@@ -733,7 +757,7 @@ def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
     if not events.publish(svc, 9002, [["h", group], *tags]):
         raise ApiError(503, "relay", "The group could not be reached. Try again.")
     meta = {t[0]: (t[1] if len(t) > 1 else True) for t in tags}
-    return {
+    answer = {
         "channel": group,
         "name": meta.get("name", ""),
         "about": meta.get("about", ""),
@@ -741,6 +765,10 @@ def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
         "private": "private" in meta,
         "archived": archived,
     }
+    words = [t[1] for t in tags if t[0] == "t" and len(t) > 1]
+    if words or "tags" in data:
+        answer["tags"] = words
+    return answer
 
 
 # ── deleting an empty channel (Xavier, 2026-11-17: Settings → Channels deletes a channel nobody

@@ -112,6 +112,7 @@ def test_a_link_for_a_members_own_agent(world):
         token = r.json()["agent_url"].rsplit("/", 1)[1].removesuffix(".md")
         md = c.get(f"/invite/{token}.md").text
         assert "as their own agent" in md and "guest for" not in md
+        assert "https://belfry.belfry.test/api/v1/agents/<your public" in md  # its instructions
         # a person can't use it
         person = PrivateKey()
         r = post(c, person, f"/api/channel-invites/{token}/join", {"name": "Pat"})

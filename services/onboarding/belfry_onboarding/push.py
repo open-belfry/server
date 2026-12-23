@@ -431,6 +431,26 @@ def _cut(text: str, n: int) -> str:
     return text if len(text) <= n else text[: max(0, n - 1)] + "…"
 
 
+_MARKS = (
+    (
+        re.compile(r"\[([^\[\]]+)\]\((?:https?|nostr|mailto|tel):[^)\s]+\)"),
+        r"\1",
+    ),  # a link: its words
+    (re.compile(r"^[ \t]*(?:#{1,6}|>)[ \t]+", re.M), ""),  # a heading, a quote
+    (re.compile(r"(\*\*|__|~~)(?=\S)(.+?)(?<=\S)\1"), r"\2"),
+    (re.compile(r"(?<![\w*])\*(?=[^\s*])([^*\n]+?)(?<=\S)\*(?![\w*])"), r"\1"),
+    (re.compile(r"(?<!\w)_(?=[^\s_])([^_\n]+?)(?<=\S)_(?!\w)"), r"\1"),
+    (re.compile(r"`([^`\n]+)`"), r"\1"),
+)
+
+
+def unmarked(text: str) -> str:
+    """TEXT without its Markdown marks: a notification shows plain text."""
+    for mark, words in _MARKS:
+        text = mark.sub(words, text)
+    return text
+
+
 # ── the watcher ─────────────────────────────────────────────────────────────────────────────
 def _tag(e: dict[str, Any], k: str) -> str:
     return next((t[1] for t in e.get("tags", []) if t and t[0] == k and len(t) > 1), "")
@@ -810,7 +830,7 @@ class Watcher:
                 keys.add(to_hex_pubkey(m.group(1)))
         names = self.names(keys)
         who = names.get(shown["pubkey"]) or "Someone"
-        text = mentions._text(self.svc, shown, names)
+        text = unmarked(mentions._text(self.svc, shown, names))
         if not text:
             text = "📷 Photo" if _tags(shown, "imeta") else "…"
         label = followers.channel_label(self.svc, h)

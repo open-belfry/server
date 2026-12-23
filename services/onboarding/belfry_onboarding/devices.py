@@ -524,23 +524,39 @@ def _belfry(svc: Any):
 def _as_belfry(key: Any):
     from .sealed import sign
 
-    return lambda event: sign(key.secret, event)
+    def _sign(event: dict[str, Any]) -> dict[str, Any]:
+        return sign(key.secret, event)
+
+    # the belfry's own pooled connections (relay.py, community.belfry_signer). Without it every
+    # question opened one and waited about a second for the relay to close it.
+    _sign._pool_key = f"belfry:{key.public_key_xonly.format().hex()}"  # type: ignore[attr-defined]
+    return _sign
 
 
-def relay_latest(svc: Any, account: str) -> dict[str, Any] | None:
+def current_on_relay(svc: Any, account: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
     """The account's furthest valid list on the relay (highest n; the lower id on a tie, as the
-    apps choose), or None when there is none. Raises when the relay does not answer."""
-    from .relay import query_all
+    apps choose): (the event, parsed), or None when there is none. Asked of the relay every
+    time, never kept: a device taken off is off the next answer. One question is enough: a list
+    is never dated before the one it follows (_refresh), so the furthest is among the newest
+    ``PAGE_LIMIT``. Raises when the relay does not answer."""
+    from .relay import PAGE_LIMIT
 
     key = _belfry(svc)
     belfry = key.public_key_xonly.format().hex()
-    found = query_all(
-        svc.relay, {"kinds": [KIND], "authors": [belfry], "#p": [account]}, _as_belfry(key)
+    found = svc.relay.query(
+        [{"kinds": [KIND], "authors": [belfry], "#p": [account], "limit": PAGE_LIMIT}],
+        _as_belfry(key),
     )
-    lists = [p for p in (parse(e, belfry, account) for e in found) if p]
-    if not lists:
+    lists = [(e, p) for e, p in ((e, parse(e, belfry, account)) for e in found) if p]
+    return min(lists, key=lambda ep: (-ep[1]["n"], ep[1]["id"])) if lists else None
+
+
+def relay_latest(svc: Any, account: str) -> dict[str, Any] | None:
+    """``current_on_relay`` in the shape the table keeps."""
+    got = current_on_relay(svc, account)
+    if got is None:
         return None
-    best = min(lists, key=lambda p: (-p["n"], p["id"]))
+    best = got[1]
     return {
         "n": best["n"],
         "id": best["id"],

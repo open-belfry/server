@@ -438,3 +438,51 @@ def test_what_was_deleted_is_in_no_summary_digest_or_web_thread(rsvc, mw, monkey
     # a channel's page on the website
     roots, replies, _ = webthreads._read(rsvc, CH)
     assert [e["id"] for e in roots] == [good["id"]] and replies == []
+
+
+def test_a_note_goes_with_its_copies_and_its_thread_and_a_proposal_never(rsvc, mw):
+    """docs/notes.md: kind 30023 with ["note", "1"], its thread by its address (``A``)."""
+    ada = member(rsvc, "ada@belfry.test", "Ada")
+    bea = member(rsvc, "bea@belfry.test", "Bea")
+    cy = member(rsvc, "cy@belfry.test", "Cy")
+    channel(mw, ada)
+
+    def note(d, key=cy, *more):
+        return say(mw, key, "Text", CH, [["d", d], ["title", "T"], *more], 30023)
+
+    def answer(key, d):
+        address = f"30023:{pk(cy)}:{d}"
+        tags = [["A", address], ["K", "30023"], ["a", address], ["k", "30023"]]
+        return say(mw, key, "Yes", CH, tags, 1111)
+
+    flag = ["note", "1"]
+    old, new, other = note("soup", cy, flag), note("soup", cy, flag), note("tea", cy, flag)
+    hers = note("soup", bea, flag)  # the same slug by somebody else is another note
+    like = say(mw, bea, "+", CH, [["e", new["id"]], ["k", "30023"]], 7)
+    theirs, own, elsewhere = answer(bea, "soup"), answer(cy, "soup"), answer(bea, "tea")
+    plan = note("plan")
+    site = note("site", cy, ["a", "35128:x:y"], ["path", "/docs/"])
+    with TestClient(create_app(rsvc)) as c:
+        for e in (plan, site):  # a proposal, a website proposal: its author's, a steward's
+            for who in (cy, ada):
+                r = post(c, who, {"channel": CH, "id": e["id"]})
+                assert r.status_code == 422 and r.json()["error"] == "not_deletable"
+        assert post(c, bea, {"channel": CH, "id": new["id"]}).status_code == 403
+        r = post(c, cy, {"channel": "general", "id": new["id"]})
+        assert r.status_code == 404  # it is in another channel
+        # its author, with the thread: their own replies only
+        r = post(c, cy, {"channel": CH, "id": new["id"], "thread": True})
+        assert r.status_code == 200 and r.json()["remaining"] == 1, r.text
+        gone = {old["id"], new["id"], like["id"], own["id"]}
+        assert r.json()["ids"][0] == new["id"] and set(r.json()["ids"]) == gone
+        assert ["k", "30023"] in last_9005(mw)["tags"] and not gone & ids(mw)
+        assert {hers["id"], other["id"], theirs["id"], elsewhere["id"]} <= ids(mw)
+        # a steward, somebody else's note: the thread whole
+        r = post(c, ada, {"channel": CH, "id": other["id"], "thread": True})
+        assert r.json()["remaining"] == 0
+        assert set(r.json()["ids"]) == {other["id"], elsewhere["id"]}
+        # without ``thread`` the answers stay
+        third = note("last", cy, flag)
+        kept = answer(bea, "last")
+        r = post(c, ada, {"channel": CH, "id": third["id"]})
+        assert r.json() == {"deleted": 1, "ids": [third["id"]]} and kept["id"] in ids(mw)

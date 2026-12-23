@@ -319,9 +319,9 @@ def page_html(svc: Services, who: dict[str, Any], msg: str, err: str) -> str:
         if trs
         else '<p class="lead" style="margin:0">No cards yet.</p>'
     )
-    body = f"""{STYLE}<div class="pc">{head}{note}
+    body = f"""{STYLE}<div class="pc"><div class="khead">{head}{note}</div><div class="lscroll">
 <div class="cpanel"><h2>Make cards</h2>{form}</div>
-<div class="cpanel"><h2>Cards made · {len(rows)}</h2>{table}</div></div>{SCRIPT}"""
+<div class="cpanel"><h2>Cards made · {len(rows)}</h2>{table}</div></div></div>{SCRIPT}"""
     return console.frame("Printed cards", PATH, who, body, panels=True)
 
 

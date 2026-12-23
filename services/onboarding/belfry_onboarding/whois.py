@@ -21,6 +21,9 @@ event saying so unless a label was published). The register knows, so it answers
 - And ``"agent_names": {"<hex>": "<name>"}``: for the members' own agents among the keys, the
   name their member gave them (agents.py), when one is set. Apps show it first, then the
   agent's own profile name.
+- And ``"agent_descriptions"`` and ``"agent_pictures"`` (``{"<hex>": "<text>"}`` /
+  ``{"<hex>": "https://…"}``) the same way: what their member set (agentcare.py), shown before
+  what the agent's own profile says.
 - And ``"agents_run": ["<hex>", …]``: the keys among those asked that are agents this belfry
   runs itself (belfryagents.py; also belfry.json ``agents_run``). A private conversation with
   one goes through the belfry: apps show the single lock (docs/belfry-agents.md §13).
@@ -31,7 +34,7 @@ event saying so unless a label was published). The register knows, so it answers
 - ``{"directory": true}`` (members and their own agents; the chat's Members directory) →
   ``{"members": [{"pubkey", "name", "role"?}], "agents": {"<agent>": "<its member>"},
   "names": {"<agent>": "<profile name>"}, "agent_names": {"<agent>": "<name its member gave
-  it>"}}``: everyone holding a member's pass, and members' own agents;
+  it>"}, "agent_descriptions", "agent_pictures"}``: everyone holding a member's pass, and members' own agents;
   a tester's entry has ``"tester": true``. Guests are not in the directory, so it has no
   ``tags``.
 """
@@ -40,6 +43,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterable
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -95,13 +99,8 @@ def answer(svc: Services, caller: str, keys: list[str]) -> dict[str, Any]:
     except Exception:  # noqa: BLE001
         found = set()
     out["testers"] = sorted(found)
-    from . import agents
-
-    try:  # the names members gave their agents (agents.py), for the agents asked about
-        given = agents.given_names(svc)
-        out["agent_names"] = {k: given[k] for k in keys if known.get(k) == "agent" and k in given}
-    except Exception:  # noqa: BLE001
-        out["agent_names"] = {}
+    # what members set for their agents, for the agents asked about
+    out.update(_given(svc, [k for k in keys if known.get(k) == "agent"]))
     try:  # the agents this belfry runs among the keys (docs/belfry-agents.md §13)
         from . import belfryagents
 
@@ -190,19 +189,28 @@ def directory(svc: Services, caller: str, ghosts: Any = False) -> dict[str, Any]
         ],
         "agents": owners,
         "names": {a: names.get(a, "") for a in owners},
-        "agent_names": _given(svc, owners),
+        **_given(svc, owners),
         **({"personas": sorted(a for a in owners if a in ghost_keys)} if show else {}),
     }
 
 
-def _given(svc: Services, owners: dict[str, str]) -> dict[str, str]:
-    from . import agents
+def _given(svc: Services, wanted: Iterable[str]) -> dict[str, dict[str, str]]:
+    """What members set for their agents WANTED: the names (agents.py), the descriptions and
+    the pictures (agentcare.py)."""
+    from . import agentcare, agents
 
-    try:
-        given = agents.given_names(svc)
-    except Exception:  # noqa: BLE001
-        return {}
-    return {a: given[a] for a in owners if a in given}
+    out: dict[str, dict[str, str]] = {}
+    for field, read in (
+        ("agent_names", agents.given_names),
+        ("agent_descriptions", agentcare.descriptions),
+        ("agent_pictures", agentcare.pictures),
+    ):
+        try:
+            given = read(svc)
+        except Exception:  # noqa: BLE001 — the rest answers anyway
+            given = {}
+        out[field] = {a: given[a] for a in wanted if a in given}
+    return out
 
 
 def register(app: FastAPI) -> None:

@@ -173,6 +173,7 @@ version to its end: a reader gets the old version or the new one, never a mix, n
 | `/folder` | 302 to `/folder/` (built from the checked parts of the path, never from the address as asked) |
 | `/path/file.ext` | the file, by its kind; a `.md` file is rendered |
 | `/path/name` with a file `name.md` | that file, rendered |
+| `/<username>/notes/<slug>` with nothing published there | a member's note (docs/notes.md, `notes.py`), or 404 |
 | anything else | 404, a page of the belfry |
 
 - A path is made of parts of `A-Z a-z 0-9 . _ -`, none starting with a dot and none empty
@@ -282,3 +283,10 @@ its new primary name; older names have none.
 - A passkey on this host (on purpose: see "Signing in").
 - A record of who published what: the API writes one log line (the count of files, no name);
   `published.json` in the folder keeps the time and the counts of the last publish.
+
+## From the console's Website page
+
+With `WEBSITE_VERSIONS=1` (docs/website-versions.md) a belfry admin sees the live version and the one
+kept from before it at `belfry.<domain>/website`, folded under the list, with "Roll back"
+(`membersite.go_back`: it swaps the two, so it can be undone the same way). Publishing is by the
+command or the API, as above.

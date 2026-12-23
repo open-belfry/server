@@ -14,6 +14,7 @@ from belfry_onboarding import (
     apps,
     community,
     core,
+    domains,
     followers,
     guests,
     mail,
@@ -289,6 +290,8 @@ def test_replies_are_gathered_hourly_one_mail_per_address(world):
     svc, relay = world
     setting(relay, MEMBER, vis="members")  # the channel's visibility, the newer form
     assert webthreads.sites(svc, fresh=True)["ideas"]["list"] == "own"
+    # what the public page hides leaves the belfry's own addresses (PRIV-53)
+    assert domains.primary(svc.settings) in webthreads.sites(svc)["ideas"]["domains"]
     with TestClient(create_app(svc), base_url="https://belfry.test") as c:
         cards = []
         for title in ("First", "Second"):
@@ -668,7 +671,9 @@ def test_an_unproven_address_gets_one_mail_a_day_and_old_ones_are_forgotten(worl
         assert "Check your e-mail" in c.post("/ideas", data=form).text
         assert len(mailer.SENT) == before + 1
         # the same address again, from anywhere: no second mail today
-        r = c.post("/ideas", data={**form, "title": "Again"}, headers={"x-forwarded-for": "9.9.9.9"})
+        r = c.post(
+            "/ideas", data={**form, "title": "Again"}, headers={"x-forwarded-for": "9.9.9.9"}
+        )
         assert "A link was sent to this address already" in r.text
         assert len(mailer.SENT) == before + 1
         # another address is its own count

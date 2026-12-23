@@ -36,6 +36,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from . import domains, publictext
 from .core import Services, m2o_id
 
 log = logging.getLogger(__name__)
@@ -230,10 +231,11 @@ def updates(
     ok.sort(key=lambda e: (e.get("created_at", 0), e["id"]), reverse=True)
     ok = ok[:UPDATES_MAX]
     who = _profiles(svc, [p["pubkey"] for p in ok])
+    own = [] if with_keys else domains.names(svc.settings)
     out = []
     for p in ok:
         ch = _tag(p, "h")
-        text = (p.get("content") or "").strip()
+        text = publictext.hide((p.get("content") or "").strip(), own)
         item: dict[str, Any] = {
             "channel": ch,
             "channel_name": meta.get(ch, {}).get("name") or ch,

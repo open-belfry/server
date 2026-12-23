@@ -83,3 +83,10 @@ Needs Docker with Compose v2, `make`, `curl`, `jq`, `python3`, `openssl` and abo
 `make up`, `make bootstrap`, `make up-app`, then `make smoke`. Details: `infra/README.md`.
 *(Not verified: whether the local stack and the smoke test still follow the defaults of a
 production install, own signer and own register.)*
+
+## Licence
+
+GNU Affero General Public License, version 3 (`LICENSE`): use, change and share it freely; whoever
+runs a changed version for others offers them its source. `services/signer` says MIT in its own
+`Cargo.toml` and stays so; code from other projects (patches for Keycast, the relays) keeps its own
+licence. What you contribute is under the same licence.

@@ -620,8 +620,12 @@ def website_data(svc: Services) -> dict[str, Any]:
     return data
 
 
-def approve_website(svc: Services, proposal_id: str, approver: str) -> dict[str, Any]:
-    """Copy the proposed nsite as the belfry's root site (NIP-5A copying) and snapshot it."""
+def approve_website(
+    svc: Services, proposal_id: str, approver: str, expect: str = ""
+) -> dict[str, Any]:
+    """Copy the proposed nsite as the belfry's root site (NIP-5A copying) and snapshot it. EXPECT
+    (homepage.aggregate_hash): the files the admin was shown; ValueError when they are others by
+    now."""
     key = homepage.belfry_key(svc.settings)
     if key is None or svc.relay is None:
         raise RuntimeError("no belfry key or relay")
@@ -641,6 +645,24 @@ def approve_website(svc: Services, proposal_id: str, approver: str) -> dict[str,
     paths = homepage.manifest_paths(src)
     if "/index.html" not in paths:
         raise ValueError("The proposed site has no /index.html.")
+    if expect and expect != homepage.aggregate_hash(paths):
+        raise ValueError("That version changed since this page was opened. Look at it again.")
+    # every file onto the belfry's own server first (hash checked), so this version can still be
+    # shown and gone back to when its author's servers are gone (docs/website-versions.md)
+    from . import website
+
+    lists = community.query(svc, [{"kinds": [homepage.SERVERS_KIND], "authors": [pubkey]}])
+    lists = sorted((e for e in lists if e["pubkey"] == pubkey), key=lambda e: e["created_at"])
+    servers = [
+        t[1]
+        for t in [*src["tags"], *(lists[-1]["tags"] if lists else [])]
+        if len(t) > 1 and t[0] == "server"
+    ]
+    try:
+        homepage.copy_blobs(svc.settings, paths, servers, website.MAX_FILES, website.MAX_TOTAL)
+    except (homepage.HomepageError, httpx.HTTPError) as exc:
+        words = str(exc) if isinstance(exc, homepage.HomepageError) else "the file server is down"
+        raise ValueError(f"Not published: {words}") from exc
     a = f"{kind}:{pubkey}:{d}"
     origin = next((t for t in src["tags"] if t[0] == "A"), ["A", a])
     keep = [
@@ -687,13 +709,23 @@ def approve_website(svc: Services, proposal_id: str, approver: str) -> dict[str,
         }
     )
     svc.relay.publish(reply, sign)
-    from . import website
+    from . import siteversions
 
+    summary, shots = website.summary_of(prop, svc, d), website.screenshots_of(svc, prop)
+    siteversions.record(
+        svc,
+        snapshot["id"],
+        by=approver,
+        author=names.get(pubkey) or community.UNKNOWN,
+        summary=summary or "",
+        shots=shots,
+    )
     text, tags = website.folded(
         f"**Website updated** by {approver}",
-        website.summary_of(prop, svc, d),
-        website.screenshots_of(svc, prop),
+        summary,
+        shots,
         [
+            siteversions.told(svc, snapshot["id"]),
             f"{website._files(len(paths))}, the whole site. "
             f"Version by {names.get(pubkey) or community.UNKNOWN}.",
             f"Live: https://{svc.settings.nip05_domain} · Preview: "
@@ -1043,6 +1075,8 @@ def frame(
     page_cls = "page"
     if layout == "cols":
         page_cls = "page kcols" + (" open" if 'class="rcol"' in body else "")
+    elif panels and 'class="lscroll"' in body:
+        page_cls = "page klist"  # its header stays, the rest scrolls (UI-96, UI-105)
     style = STYLE + HOME_STYLE + SHELL_STYLE + consoleui.STYLE + consoleui.brand_style()
     t = theme.current()
     links = "".join(f'<a href="{E(h)}">{E(text)}</a>' for h, text in t.links)
@@ -2213,23 +2247,32 @@ def register(app: FastAPI) -> None:
         log.info("console: %s removed partner %s", me["email"], partner)
         return back("/members", msg="Removed: their pass ended.")
 
+    from . import siteversions, websitepage
+
+    websitepage.register(app, admin_form, who, back)
+
     @app.get("/console/website", response_class=HTMLResponse)
     async def website(request: Request):
         services = svc(request)
+        me = await who(request)
+        if me and me["admin"] and siteversions.on(services.settings):
+            return await websitepage.page(request, me)  # the versions (docs/website-versions.md)
         msg, err = flash.peek(request, services)
         site = await run_in_threadpool(website_data, services)
         return flash.clear(
-            HTMLResponse(website_html(services, site, await who(request), msg, err)), request
+            HTMLResponse(website_html(services, site, me, msg, err)), request
         )
 
     @app.post("/console/website/{event}/approve")
-    async def website_approve(event: str, request: Request, csrf: str = Form("")):
+    async def website_approve(
+        event: str, request: Request, csrf: str = Form(""), files: str = Form("")
+    ):
         me = await admin_form(request, csrf)
         if me is None:
             return back("/website", err="Only admins can approve the website.")
         try:
             result = await run_in_threadpool(
-                approve_website, svc(request), event, me["name"] or me["email"]
+                approve_website, svc(request), event, me["name"] or me["email"], files
             )
         except ValueError as exc:
             return back("/website", err=str(exc))

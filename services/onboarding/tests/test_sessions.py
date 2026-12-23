@@ -78,7 +78,8 @@ def test_sign_in_by_dm(services, odoo, keycast, member, client):
     text, tags = say(
         json.dumps({"nip05": nip05(services), "app": CHAT}),
     )
-    assert ["belfry", "code_sent"] in tags and "a•••@example.org" in text
+    # the address behind the name is never told (ONB-100)
+    assert ["belfry", "code_sent"] in tags and "example.org" not in text
     code = odoo.mailed_codes["ana@example.org"]
     text, tags = say("000000")
     assert ["belfry", "error"] in tags and "not right" in text
@@ -110,10 +111,8 @@ def test_sign_in_over_https(services, odoo, keycast, member, client):
     assert post(client, PrivateKey(), "/api/session/verify", {"code": code}).status_code == 410
 
 
-def test_unknown_names_and_other_domains(services, member, client):
+def test_other_domains_and_bad_requests(services, member, client):
     key = PrivateKey()
-    r = post(client, key, "/api/session", {"nip05": nip05(services, "nobody"), "app": CHAT})
-    assert r.status_code == 404 and r.json()["error"] == "unknown"
     r = post(client, key, "/api/session", {"nip05": "ana@elsewhere.example", "app": CHAT})
     assert r.status_code == 404
     r = post(client, key, "/api/session", {"nip05": nip05(services), "app": "Chat"})
@@ -121,6 +120,57 @@ def test_unknown_names_and_other_domains(services, member, client):
     r = post(client, key, "/api/session", {"nip05": "not an address"})
     assert r.status_code == 422
     assert client.post("/api/session", json={"nip05": nip05(services)}).status_code == 401
+
+
+def test_a_name_nobody_has_reads_the_same_and_mails_nothing(
+    services, odoo, member, client, monkeypatch
+):
+    """ONB-103, field by field: every answer to ``ana`` (a member) and ``nobody``."""
+    body = {"app": "sh.belfry.app://connect", "client": "belfry-ios"}
+
+    def told(r, name):
+        head = {k: v for k, v in r.headers.items() if k != "content-length"}
+        return r.status_code, head, json.loads(r.text.replace(name, "NAME"))
+
+    def walk(name):
+        key, out = PrivateKey(), []
+        out.append(post(client, key, "/api/session", {**body, "nip05": nip05(services, name)}))
+        for n in range(6):  # five tries, then expired
+            out.append(post(client, key, "/api/session/verify", {"code": f"00000{n}"}))
+        for _ in range(5):  # and the limit on one name
+            asked = {**body, "nip05": nip05(services, name)}
+            out.append(post(client, PrivateKey(), "/api/session", asked))
+        out.append(post(client, PrivateKey(), "/api/session/verify", {"code": "000000"}))
+        return [told(r, name) for r in out]
+
+    ana, nobody = walk("ana"), walk("nobody")
+    assert ana == nobody
+    assert [a[0] for a in ana] == [200, *[422] * 5, 410, *[200] * 4, 429, 410]
+    assert [a[2].get("tries_left") for a in ana[1:6]] == [4, 3, 2, 1, 0]
+    assert ana[0][2] == {
+        "state": "code_sent",
+        "to": nip05(services, "NAME"),
+        "nip05": nip05(services, "NAME"),
+    }
+    assert set(odoo.mailed_codes) == {"ana@example.org"}
+    # a mail that can't leave, or a lookup that fails, changes nothing either
+    monkeypatch.setattr(sessions.Sessions, "_member", lambda *_a: 1 / 0)
+    r = post(client, PrivateKey(), "/api/session", {**body, "nip05": nip05(services, "ben")})
+    assert told(r, "ben") == ana[0]
+
+
+def test_the_answer_does_not_wait_for_the_lookup_or_the_mail(services, odoo, monkeypatch):
+    import threading
+
+    from belfry_onboarding import usernamecode
+
+    monkeypatch.setattr(usernamecode, "IN_BACKGROUND", True)
+    found, sent = threading.Event(), threading.Event()
+    ask = usernamecode.Ask(lambda: found.wait(5) and "ana", lambda who: sent.wait(5))
+    assert not found.is_set()  # made while the lookup still runs
+    found.set()
+    assert ask.who() == "ana" and not sent.is_set()  # nor does the code step wait for the mail
+    sent.set()
 
 
 def test_an_app_nobody_approved_gets_no_session(

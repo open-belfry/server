@@ -70,6 +70,7 @@ from . import (
     homepage,
     imagedim,
     mailopened,
+    mailswitch,
     sealed,
     stewards,
 )
@@ -85,6 +86,8 @@ OPENED = 8577  # the opened report (docs/receipts.md §4)
 INLINE = 60_000  # bytes of MIME never tried inline; under it the rumor decides (sealed.fits)
 MAX_RCPT = 20
 RESERVED = {"postmaster", "abuse"}
+# a channel whose "Reachable by e-mail" is off (mailswitch.py); 5.2.1 = the mailbox is disabled
+NO_MAIL = "5.2.1 {address} does not take e-mail."
 LOCAL = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 SENT_PER_HOUR = 60  # mails a member sends
 IN_PER_10_MIN = 20  # mails from one sender address
@@ -267,6 +270,8 @@ def channel_id(svc: Services, local: str) -> str | None:
     wins over a name another channel merely derives), its id itself, or its plain slug."""
     from . import joinrequests, mailalias
 
+    # whether the channel takes mail at all is asked by who lets mail in or out (mailswitch.py):
+    # an address stays its channel's while it is off
     if joinrequests.hidden(local):  # the requests to join take no mail
         return None
     chosen = mailalias.channel_of(svc, local)
@@ -1218,6 +1223,8 @@ def deliver(
                 done += 1
                 continue
             if target["kind"] == "channel":
+                if not mailswitch.is_on(svc, target["channel"]):
+                    raise MailError(550, NO_MAIL.format(address=rcpt))
                 if target["channel"] in posted:  # its plain alias and its id, both: once
                     done += 1
                     continue
@@ -1339,6 +1346,13 @@ def may_send(svc: Services, sender: str, mail_from: str, rcpts: list[str]) -> st
             and active_pubkey(svc, sender)
         ):
             raise MailError(554, f"{mail_from} is not yours, or your membership is not active.")
+        if not mailswitch.is_on(svc, ch):
+            # an answer to this mail could not come in: refused rather than sent (CH-128)
+            raise MailError(
+                554,
+                f"{mail_from} is not reachable by e-mail: turn that on in its settings "
+                "to write from it.",
+            )
         as_channel = ch
     if _limited("out:" + sender, SENT_PER_HOUR, 3600):
         raise MailError(451, "Too many mails this hour; try again later.")
@@ -1872,9 +1886,13 @@ def register(app: FastAPI) -> None:
         body = await request.json()
         address = str((body or {}).get("address", ""))[:320]
         found = await run_in_threadpool(resolve, svc(request), address)
-        return (
-            answer(250, "OK") if found else answer(550, f"5.1.1 No one is called {address} here.")
-        )
+        if not found:
+            return answer(550, f"5.1.1 No one is called {address} here.")
+        if found["kind"] == "channel" and not await run_in_threadpool(
+            mailswitch.is_on, svc(request), found["channel"]
+        ):
+            return answer(550, NO_MAIL.format(address=address))
+        return answer(250, "OK")
 
     @app.post("/internal/mail/data")
     async def mail_data(request: Request):

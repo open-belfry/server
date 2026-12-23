@@ -59,7 +59,9 @@ there (an old client can still post in an archived channel; someone has to be ab
 
 Kinds 9 (messages; event, group and proposal **cards** and **e-mail cards** are kind 9), 10, 11,
 12, 20, 1063, 1068, 1111 (thread replies), 9802, 2100 (a to-do), 7, 1010, and 8572 (a private
-group's message). Anything else is 422 `not_deletable`: the group's own events (9000–9022,
+group's message). Also a note ([notes.md](notes.md)): kind 30023 **with** `["note", "1"]`; the call
+names its newest copy, the 9005 every copy the relay has, and with `thread` its replies are those
+whose `A` is `30023:<author>:<d>`. A 30023 without that tag is a proposal: refused. Anything else is 422 `not_deletable`: the group's own events (9000–9022,
 39000–39003, labels, settings) and events / proposals themselves (they have their own cancel and
 status; deleting their card does not cancel them).
 

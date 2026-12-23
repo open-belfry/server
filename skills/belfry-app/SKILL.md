@@ -82,9 +82,10 @@ works; give your app's address as JSON (admins approve apps by address):
 
 Listen on the same relays for gift wraps to your session key. The belfry answers:
 
-- `["belfry", "code_sent"]`: "A code is on its way to x•••@example.org…". Ask the person for the
-  6-digit code from that mail (10 minutes, five tries).
-- `["belfry", "error"], ["error", "<code>"]`: `unknown` (no such member), `app_address` (no
+- `["belfry", "code_sent"]`: if somebody has that name, a code is on its way to their e-mail
+  address. Ask the person for the 6-digit code from that mail (10 minutes, five tries). The
+  answers are the same for a name nobody has: no mail leaves then.
+- `["belfry", "error"], ["error", "<code>"]`: `unknown` (another domain), `app_address` (no
   https address for your app), `too_many`, `wrong_code`, `expired`, `own_key` (the member holds
   their own key: use their own signer), `app_not_approved` (after the right code: your app isn't
   approved yet; a request went to the admins).
@@ -98,7 +99,7 @@ The same two steps, each request NIP-98 signed with the session key (`Authorizat
 with a `payload` tag for the body):
 
 ```
-POST <api>          {"nip05": "xavier@belfry.sh", "app": "https://your.app/"}  → {"state": "code_sent", "to": "x•••@…"}
+POST <api>          {"nip05": "xavier@belfry.sh", "app": "https://your.app/"}  → {"state": "code_sent", "to": "xavier@belfry.sh"}
 POST <api>/verify   {"code": "123456"}                                → {"state": "open", "bunker_url", "npub", "nip05"}
 ```
 

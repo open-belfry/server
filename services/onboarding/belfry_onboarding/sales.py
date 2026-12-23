@@ -2654,6 +2654,11 @@ def _checkout(
             not event_code or (owner.get("email") or "").lower() == email.lower()
         )
         gate = total["gross"] == 0 and (not code or event_code) and not proven_here
+        if gate:  # its link is mailed to an address nobody proved (docs/public-forms.md)
+            from . import formguard
+
+            formguard.api(svc, "checkout", data)
+            formguard.allow(svc, email)
         hold = None
         if gate:
             hold = iso(created + dt.timedelta(hours=CONFIRM_HOURS))
@@ -4492,6 +4497,10 @@ def register(app: FastAPI) -> None:
         cid = retries.client_id(data)  # a retry is answered, not posted twice (retries.py)
 
         async def make() -> JSONResponse:
+            if site is None:  # a public form: anyone's address (docs/public-forms.md)
+                from . import formguard
+
+                formguard.api(s, "offers", data)
             # a relay that can't be read or written is 503 relay (never "no requests here")
             f = await retries.run(make_offer, s, key, data, client_ip(request), site)
             return JSONResponse(

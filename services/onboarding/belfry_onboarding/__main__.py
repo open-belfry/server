@@ -273,6 +273,13 @@ def main(argv: list[str] | None = None) -> int:
             print(str(exc), file=sys.stderr)
             return 2
         print(f"{args.channel}: e-mails from anyone {'on' if on else 'off'}")
+        from . import mailswitch
+
+        if on and not mailswitch.is_on(services, args.channel):
+            print(
+                "but the channel is not reachable by e-mail: turn that on in its settings first",
+                file=sys.stderr,
+            )
         if args.state and on != (args.state == "on"):
             print(
                 "the relay did not take it as expected (is the groups key in the channel's "
@@ -396,6 +403,7 @@ def homepage_cli(args: argparse.Namespace) -> int:
             result["serving"] = settings.homepage == "nsite"
             try:  # a line in #website: who updated the website (website.py)
                 from .app import build_services
+                from .siteversions import told
                 from .website import changelog, folded
 
                 svc = build_services(settings)
@@ -404,6 +412,7 @@ def homepage_cli(args: argparse.Namespace) -> int:
                     None,
                     [],
                     [
+                        told(svc, result.get("snapshot")),
                         f"{len(files)} file{'' if len(files) == 1 else 's'}, the whole site, "
                         "from the server.",
                         f"Live: https://{settings.nip05_domain}",

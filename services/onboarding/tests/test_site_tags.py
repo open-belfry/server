@@ -68,11 +68,7 @@ def test_a_guests_tags_are_kept_on_the_contact(site):
         ]
         row = rsvc.odoo.read_one("res.partner", acct["partner"], ["belfry_tags"])
         assert row["belfry_tags"] == ["solar", "bread-making", "3d"]
-        assert not [
-            e
-            for e in w.comm.events + w.grp.events
-            if e["kind"] == 30078 and ["d", "belfry:profile"] in e["tags"]
-        ]
+        assert not [e for e in w.comm.events + w.grp.events if e["kind"] == 30078 and ["d", "belfry:profile"] in e["tags"]]
         r = call(c, kim, "/site/profile", {"tags": ["solar", "bread-making", "3d"]})
         assert r.json() == {"ok": True, "changed": False}
         # with the rest of the profile, in one call
@@ -127,11 +123,7 @@ def test_a_members_tags_are_the_chats_own_event(site, monkeypatch):
             "share": "city",
             "place": place,
         }
-        assert not [
-            e
-            for e in w.grp.events
-            if e["kind"] == 30078 and ["d", "belfry:profile"] in e["tags"]
-        ]
+        assert not [e for e in w.grp.events if e["kind"] == 30078 and ["d", "belfry:profile"] in e["tags"]]
         assert call(c, bk, "/site/me", method="GET").json()["tags"] == [
             "café",
             "baking",
@@ -189,7 +181,7 @@ def test_a_guests_tags_show_in_whois_and_follow_them_into_membership(site, monke
         # Kim becomes a member: the tags go into her belfry:profile event, signed as her
         n = len(w.comm.events)
         assert roles.make_member(rsvc, kp, "member") is True
-        [new] = [e for e in w.comm.events[n:] if e["kind"] == 30078]
+        [new] = [e for e in w.comm.events[n:] if e["kind"] == 30078 and ["d", "belfry:profile"] in e["tags"]]
         assert new["pubkey"] == kp and new["tags"] == [["d", "belfry:profile"]]
         assert json.loads(new["content"]) == {"tags": ["solar", "bread-making"]}
         assert rsvc.odoo.read_one("res.partner", pid, ["belfry_tags"])["belfry_tags"] == []
@@ -216,7 +208,7 @@ def test_carrying_tags_never_blocks_a_membership(site, monkeypatch):
     # the relay can't be read: a member all the same, the tags stay on the contact
     monkeypatch.setattr(community, "query", down)
     assert roles.make_member(rsvc, ka["pubkey"], "member") is True
-    assert not [e for e in w.comm.events if e["kind"] == 30078]
+    assert not [e for e in w.comm.events if e["kind"] == 30078 and ["d", "belfry:profile"] in e["tags"]]
     row = rsvc.odoo.read_one("res.partner", ka["partner"], ["belfry_tags"])
     assert row["belfry_tags"] == ["solar"]
     # merged after the tags the event has, when the relay answers again
@@ -231,6 +223,6 @@ def test_carrying_tags_never_blocks_a_membership(site, monkeypatch):
     monkeypatch.setattr(community, "member_signer", lambda svc, pid: None)
     n = len(w.comm.events)
     assert roles.make_member(rsvc, la["pubkey"], "member") is True
-    assert len([e for e in w.comm.events[n:] if e["kind"] == 30078]) == 0
+    assert len([e for e in w.comm.events[n:] if e["kind"] == 30078 and ["d", "belfry:profile"] in e["tags"]]) == 0
     row = rsvc.odoo.read_one("res.partner", la["partner"], ["belfry_tags"])
     assert row["belfry_tags"] == ["solar"]

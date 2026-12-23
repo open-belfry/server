@@ -137,6 +137,9 @@ def finish(svc: Services, pubkey: str, body: dict[str, Any]) -> dict[str, str]:
         with mail._lock:
             mail._cache.clear()  # the old and the new address resolve afresh
         usernames._taken.pop(wanted, None)
+        from . import notes
+
+        notes.renamed(svc, pubkey, have, wanted)
     svc.odoo.write("res.partner", [partner], {"name": name})
     usernames.publish_nip05(
         svc,

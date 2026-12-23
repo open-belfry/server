@@ -873,7 +873,7 @@ Owner, 2026-12-15, ENC-61, ENC-63, ENC-64, EV-89. Detail and wire: docs/event-ap
 - **People conversations** with a guest stay as §25 says until the public relay exists. No device
   list goes on any public relay.
 
-## 33. The belfry identity stands in for browsers (2026-12-18, contract, not built)
+## 33. The belfry identity stands in for browsers (2026-12-18; replaced by docs/member-keys.md on 2026-12-23, never built)
 
 Owner, 2026-12-18 (ENC-98…102): "the belfry identity is used for sessions on the website since they
 can't be trusted to keep a private key for long." A browser loses its key (cleared storage, a new

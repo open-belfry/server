@@ -3,16 +3,27 @@
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 from coincurve import PrivateKey
 from fastapi.testclient import TestClient
 
-from belfry_onboarding import checkin, mail, mailalias, mailforward, usernames, whois
+from belfry_onboarding import (
+    checkin,
+    followers,
+    mail,
+    mailalias,
+    mailforward,
+    mailswitch,
+    usernames,
+    whois,
+)
 from belfry_onboarding.app import create_app
 from belfry_onboarding.holder_invites import ApiError
 from belfry_onboarding.register import Register
 
+from .conftest import HOOK_TOKEN
 from .test_holder_invites import nip98
 from .test_mailforward import message
 
@@ -74,6 +85,8 @@ def test_a_channel_starts_with_the_address_its_name_gives(al):
         "address": "contact@belfry.test",
         "custom": False,
         "may_set": False,
+        "on": True,
+        "may_turn": True,
     }
     assert mailalias.api(al, ROOT, {"channel": CONTACT})["may_set"] is True
 
@@ -85,6 +98,8 @@ def test_a_channel_gets_the_address_an_admin_chose(al):
         "address": "hello@belfry.test",
         "custom": True,
         "may_set": True,
+        "on": True,
+        "may_turn": True,
     }
     assert mailforward.alias(al, CONTACT) == "hello"
     assert mailalias.api(al, ADA, {"channel": CONTACT})["address"] == "hello@belfry.test"
@@ -331,3 +346,245 @@ def test_the_api_over_http(al, monkeypatch):
             },
         )
         assert pre.status_code == 204
+
+
+# ── "Reachable by e-mail" (mailswitch.py, CH-128) ───────────────────────────────────────────
+NOW = 1_800_000_000
+REFUSED = "5.2.1 {} does not take e-mail."
+
+
+class Made:
+    """The groups relay, asked for when a channel was made."""
+
+    def __init__(self):
+        self.at: dict[str, list[int]] = {}
+        self.asked = 0
+        self.down = False
+
+    def query(self, filters, sign):
+        self.asked += 1
+        if self.down:
+            raise TimeoutError
+        [channel] = filters[0]["#h"]
+        return [
+            {"kind": 9007, "created_at": at, "tags": [["h", channel]]}
+            for at in self.at.get(channel, [])
+        ]
+
+
+@pytest.fixture
+def sw(al, monkeypatch):
+    """The switch went live at NOW: #contact is older, #garden was made later, nobody knows
+    when #support was made. No shared inbox anywhere."""
+    al.odoo.set_param(mailswitch.SINCE, str(NOW))
+    al.made = Made()
+    al.made.at = {CONTACT: [NOW + 500, NOW - 5], GARDEN: [NOW + 5]}
+    al.inboxes = set()
+    monkeypatch.setattr(followers, "_relay", lambda svc: (al.made, None))
+    monkeypatch.setattr(mail, "inbox_on", lambda svc, ch: ch in al.inboxes)
+    al.posted = []
+    monkeypatch.setattr(mail, "to_channel", lambda svc, ch, *rest: al.posted.append(ch))
+    al.settings.hook_token = HOOK_TOKEN
+    al.settings.mail_in = True
+    al.settings.belfry_nsec = "01" * 32
+    mail._counts.clear()
+    return al
+
+
+def turn(svc, on, channel=CONTACT, who=ADA):
+    return mailalias.api(svc, who, {"channel": channel, "on": on})
+
+
+def rcpt(c, address):
+    r = c.post(
+        "/internal/mail/rcpt",
+        json={"address": address},
+        headers={"Authorization": f"Bearer {HOOK_TOKEN}"},
+    )
+    return r.json()["code"], r.json()["message"]
+
+
+def data(svc, *rcpts):
+    return mail.deliver(svc, message(), "", "mx.example.org", "marie@example.org", list(rcpts))
+
+
+def test_never_set_on_for_the_channels_that_were_there_and_off_for_later_ones(sw):
+    assert mailalias.api(sw, ADA, {"channel": CONTACT})["on"] is True  # its first 9007 counts
+    assert mailalias.api(sw, ADA, {"channel": GARDEN})["on"] is False
+    assert mailalias.api(sw, ADA, {"channel": "support-9z9z"})["on"] is True  # not known
+    sw.made.at[GARDEN] = [NOW]
+    mailswitch.forget()
+    assert mailswitch.is_on(sw, GARDEN) is False  # made in the second it went live
+
+
+def test_when_a_channel_was_made_is_asked_once(sw):
+    for _ in range(3):
+        assert mailswitch.is_on(sw, CONTACT) and not mailswitch.is_on(sw, GARDEN)
+        assert mailswitch.is_on(sw, "support-9z9z")
+    assert sw.made.asked == 3
+
+
+def test_a_relay_that_does_not_answer_loses_no_mail_and_is_asked_again(sw):
+    sw.made.down = True
+    assert mailswitch.is_on(sw, GARDEN) is True
+    sw.made.down = False
+    assert mailswitch.is_on(sw, GARDEN) is False
+
+
+def test_the_first_start_writes_down_when_it_went_live(al):
+    assert mailswitch.is_on(al, GARDEN) is True  # before it: as it was
+    before = int(time.time())
+    mailswitch.start(al)
+    since = int(al.odoo.param(mailswitch.SINCE))
+    assert before <= since <= int(time.time())
+    al.odoo.set_param(mailswitch.SINCE, str(NOW))
+    mailswitch.start(al)  # later starts change nothing
+    assert al.odoo.param(mailswitch.SINCE) == str(NOW)
+
+
+def test_the_app_writes_it_at_its_start(al):
+    with TestClient(create_app(al)):
+        assert int(al.odoo.param(mailswitch.SINCE)) >= int(time.time()) - 60
+
+
+def test_a_later_channel_set_up_for_mail_is_on(sw):
+    assert not mailswitch.is_on(sw, GARDEN)
+    sw.inboxes.add(GARDEN)
+    assert mailswitch.is_on(sw, GARDEN)
+    sw.inboxes.clear()
+    set_alias(sw, "plants", channel=GARDEN)
+    assert mailswitch.is_on(sw, GARDEN)
+    set_alias(sw, None, channel=GARDEN)
+    assert not mailswitch.is_on(sw, GARDEN)
+    mailforward._save(sw, GARDEN, {"address": "old@example.net", "state": "pending"})
+    assert mailswitch.is_on(sw, GARDEN)
+    turn(sw, False, channel=GARDEN)  # said by somebody: that counts
+    assert not mailswitch.is_on(sw, GARDEN)
+
+
+def test_who_may_turn_it(sw):
+    got = mailalias.api(sw, BEA, {"channel": CONTACT})
+    assert got["on"] is True and got["may_turn"] is False
+    assert code_of(lambda: turn(sw, False, who=BEA)) == (403, "not_allowed")
+    assert code_of(lambda: turn(sw, False, who="d" * 64)) == (403, "not_allowed")
+    out = turn(sw, False)  # the channel's own admin, who may not choose the address
+    assert out == {**mailalias.api(sw, ADA, {"channel": CONTACT}), "on": False}
+    assert out["may_turn"] is True and out["may_set"] is False
+    assert turn(sw, True, who=ROOT)["on"] is True
+
+
+@pytest.mark.parametrize(
+    "body", [{"on": None}, {"on": 1}, {"on": "off"}, {"on": False, "alias": None}]
+)
+def test_a_body_that_says_two_things_or_none(sw, body):
+    assert code_of(lambda: mailalias.api(sw, ROOT, {"channel": CONTACT, **body})) == (
+        422,
+        "invalid",
+    )
+    assert mailswitch.is_on(sw, CONTACT)
+
+
+def test_an_archived_channel_is_turned_off_but_not_on(sw, monkeypatch):
+    monkeypatch.setattr(checkin, "is_archived", lambda svc, g: True)
+    assert turn(sw, False)["on"] is False
+    assert code_of(lambda: turn(sw, True)) == (409, "archived")
+
+
+def test_mail_to_a_channel_that_is_off_is_refused_at_rcpt_at_every_address(sw):
+    sw.settings.also_domains = "old.test"
+    set_alias(sw, "hello")
+    ways = [
+        f"{name}@{dom}"
+        for name in ("hello", "contact", CONTACT, "Hello+tag")
+        for dom in ("belfry.test", "old.test")
+    ]
+    with TestClient(create_app(sw)) as c:
+        assert [rcpt(c, a)[0] for a in ways] == [250] * len(ways)
+        turn(sw, False)
+        assert [rcpt(c, a) for a in ways] == [(550, REFUSED.format(a)) for a in ways]
+        assert rcpt(c, "lina@belfry.test")[0] == 250  # a member's address has no switch
+        assert rcpt(c, "bounces@belfry.test")[0] == 250
+        assert rcpt(c, "garden@belfry.test")[0] == 550  # a later channel, never set
+        assert "No one is called" in rcpt(c, "nobody@belfry.test")[1]
+        turn(sw, True)  # at once, not a minute later
+        assert [rcpt(c, a)[0] for a in ways] == [250] * len(ways)
+
+
+def test_mail_to_a_channel_that_is_off_is_refused_at_data(sw, monkeypatch):
+    forwarded = []
+    monkeypatch.setattr(mailforward, "forward", lambda svc, chans, *a: forwarded.append(chans))
+    assert data(sw, "contact@belfry.test")[0] == 250
+    assert sw.posted == [CONTACT] and forwarded == [[CONTACT]]
+    turn(sw, False)
+    refused = (550, REFUSED.format("contact@belfry.test"))
+    assert data(sw, "contact@belfry.test") == refused
+    assert sw.posted == [CONTACT] and forwarded == [[CONTACT]]  # nothing posted, nothing copied
+    # somebody else on the same mail still gets it
+    assert data(sw, "contact@belfry.test", "support@belfry.test")[0] == 250
+    assert sw.posted == [CONTACT, "support-9z9z"] and forwarded[-1] == ["support-9z9z"]
+
+
+def test_what_a_channel_has_is_kept_while_it_is_off(sw):
+    set_alias(sw, "hello")
+    rec = {"address": "old@example.net", "state": "on"}
+    mailforward._save(sw, CONTACT, rec)
+    out = turn(sw, False)
+    assert (out["alias"], out["custom"]) == ("hello", True)
+    assert mailforward.load(sw, CONTACT) == rec
+    # its names are nobody else's
+    for name in ("hello", "contact"):
+        out = mailalias.api(sw, ROOT, {"channel": GARDEN, "check": name})
+        assert out["state"] == "taken"
+    assert usernames.holder(sw, "contact") == "#"
+    # …and its address can be changed meanwhile, without turning anything on
+    assert set_alias(sw, "team")["on"] is False
+    assert turn(sw, True)["address"] == "team@belfry.test"
+    assert mailforward.load(sw, CONTACT) == rec
+
+
+def test_nobody_writes_as_a_channel_that_is_off(sw, monkeypatch):
+    sw.inboxes.add(CONTACT)
+    monkeypatch.setattr(mail, "group_admins", lambda svc, ch: {ADA})
+    monkeypatch.setattr(mail, "active_pubkey", lambda svc, p: True)
+    to = ["marie@example.org"]
+    assert mail.may_send(sw, ADA, "contact@belfry.test", to) == CONTACT
+    turn(sw, False)
+    with pytest.raises(mail.MailError) as exc:
+        mail.may_send(sw, ADA, "contact@belfry.test", to)
+    assert exc.value.code == 554 and "not reachable by e-mail" in exc.value.message
+    with pytest.raises(mail.MailError) as exc:  # a stranger learns nothing about it
+        mail.may_send(sw, BEA, "contact@belfry.test", to)
+    assert "is not yours" in exc.value.message
+    assert mail.may_send(sw, LINA, "lina@belfry.test", to) is None  # one's own address
+
+
+def test_with_odoo_as_the_register_every_channel_takes_mail(services):
+    mailswitch.start(services)
+    mailswitch.turn(services, CONTACT, False)
+    assert mailswitch.is_on(services, CONTACT) is True
+
+
+def test_nothing_is_kept_about_a_group_that_goes_away(sw):
+    turn(sw, False)
+    mailswitch.drop(sw, CONTACT)
+    assert mailswitch.PARAM + CONTACT not in sw.odoo.params_under(mailswitch.PARAM)
+    assert mailswitch.is_on(sw, CONTACT)
+
+
+def test_turning_it_over_http(sw, monkeypatch):
+    key = PrivateKey()
+    pub = key.public_key.format()[1:].hex()
+    kinds = whois.kinds(sw)
+    monkeypatch.setattr(whois, "kinds", lambda svc: {**kinds, pub: "member"})
+    monkeypatch.setattr(checkin, "_belfry_admins", lambda svc: {pub})
+    url = "https://belfry.belfry.test/api/v1/mail-alias"
+    body = json.dumps({"channel": GARDEN, "on": True}).encode()
+    with TestClient(create_app(sw)) as c:
+        assert rcpt(c, "garden@belfry.test")[0] == 550
+        r = c.post(
+            "/api/v1/mail-alias",
+            content=body,
+            headers={**HOST, "Authorization": nip98(key, url, "POST", body)},
+        )
+        assert r.status_code == 200 and r.json()["on"] is True and r.json()["may_turn"] is True
+        assert rcpt(c, "garden@belfry.test")[0] == 250

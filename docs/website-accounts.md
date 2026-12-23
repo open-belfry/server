@@ -28,7 +28,8 @@ Base: `https://belfry.<domain>/api/v1`. Every call is signed with NIP-98 by the 
 
 `{"email": "kim@example.org", "site": true}` → 202 `{"sent": true}`, always (it never says
 whether the address is known). `site` changes nothing here. `email` may be
-`<username>@<domain>`: the code goes to that member's own address. Errors: 422 `invalid` (not
+`<username>@<domain>`: the code goes to that member's own address, and no mail is sent for a
+username nobody has (the same answers here and at `/login/verify`, ONB-103). Errors: 422 `invalid` (not
 an address), 429 `too_many` (20 codes an hour per IP, and the register's limits per address and
 per key), 401 `unauthorized`, 400 `invalid_json`.
 
@@ -109,6 +110,10 @@ endpoints below such a key is a browser key like any other, as before.
    "start": "2027-01-25", "end": "2027-02-05", "ticket": "<event d>:pass",
    "ticket_title": "Village pass", "ticket_url": "https://chat.<domain>/events/<link>/t/<code>",
    "checked_in": null, "test": false, "cancelled": false}],
+ "gifts": [{"order": "o_…", "created": "2026-12-20T10:00:00Z", "event_link": "village-2027",
+   "event_title": "The village", "test": false,
+   "invites": [{"code": "ABCDEFGHJKLM", "ticket": "day", "ticket_title": "Day pass (any day)",
+     "url": "https://<domain>/tickets?…&invite=ABCDEFGHJKLM", "used": false, "used_at": null}]}],
  "requests": [{"id": "<64 hex>", "number": 42, "title": "Dinner for forty", "state": "open",
    "created_at": 1795000000, "url": "https://<domain>/requests?id=42"}],
  "comments": [{"request": {"number": 41, "title": "…"}, "id": "<64 hex>", "at": 1795000100,
@@ -166,6 +171,12 @@ shows them for a member (they set them again in the chat or on the website).
   docs/checkin.md §2). `checked_in`: unix time or `null`. `test`: a tester's test ticket.
   `start` / `end`: a date (an all-day event) or an ISO time in UTC. Events that can't be read
   are left out.
+- `gifts`: the passes to give away the account paid for (docs/sales.md §16), one entry per paid
+  order, newest first; `[]` when none. `invites` is what `GET /checkout/<order>` gives, plus
+  `ticket_title`, so the links are there on every device, not only in the browser that bought
+  them. Only orders on this account: a test order only on its tester's; an order of passes to
+  give away only, made without being logged in, is on no account and in nobody's list (its links
+  are in the receipt and in the browser that made it).
 - `requests`: the account's own requests in the requests channel, newest first: they made the
   offer, they signed the thread, or it is an older card written for their address. `state`:
   `open` | `approved` | `declined` | `closed`. `url`: the request's public address.

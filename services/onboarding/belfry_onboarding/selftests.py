@@ -738,7 +738,7 @@ async def mail(t: T) -> None:
     the run. The mail comes in through the routes mail-in itself calls (``/internal/mail/*``)
     and the reply leaves through ``mail.handle_mail`` (the checks, the provider's hand-over,
     the card of what went out)."""
-    from . import events, followers
+    from . import events, followers, mailswitch
     from . import mail as post
 
     svc = t.svc
@@ -772,6 +772,7 @@ async def mail(t: T) -> None:
 
     def remove(channel: str) -> bool:
         events.forget_reads()
+        mailswitch.drop(svc, channel)
         return events.publish(svc, 9008, [["h", channel]])
 
     async def tidy() -> None:  # whatever happened, the test's group does not stay
@@ -813,6 +814,7 @@ async def mail(t: T) -> None:
         await t.do(make)
         seen["channel"] = channel  # from here on it is removed, whatever happens
         await until(lambda: post.channel_exists(svc, channel), "The group did not appear.")
+        await t.do(mailswitch.turn, svc, channel, True)  # a new group takes no mail (CH-128)
         if not await t.do(post.set_inbox, svc, channel, True):
             raise Fail("The group's shared inbox could not be turned on.")
 

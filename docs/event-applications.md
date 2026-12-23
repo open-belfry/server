@@ -372,7 +372,8 @@ thread started with any group or person (§12, ENC-64 in general).
   sold by the checkout → `approved`, may pay, 9000 when paid; priced, not sold → 9000 with
   `["paid", "paid"]`. Decline: pass revoked, one mail without a reason. The belfry checks no
   required question (the hosts' app warns).
-- Mails and push never quote a thread: new application → hosts at once ("<Name> applied to
+- Mails and push never quote a thread: new application → hosts at once, behind the answer: the
+  applicant does not wait for them ("<Name> applied to
   <event>", button to the thread); answers sent → hosts, push only; a non-silent 8572 in a thread
   → the other side, push at level "all", mail at most hourly by `replies`; approved priced / free
   / declined mails as before; withdrawn → hosts, push only.

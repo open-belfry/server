@@ -61,6 +61,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 
+from . import formguard, publictext
 from .core import Services
 
 log = logging.getLogger(__name__)
@@ -169,7 +170,7 @@ def sites(svc: Services, fresh: bool = False) -> dict[str, dict[str, Any]]:
 
 
 def _read_sites(svc: Services, relay: Any, sign: Any) -> dict[str, dict[str, Any]]:
-    from . import apps
+    from . import apps, domains
 
     events = relay.query([{"kinds": [30078], "#t": [TAG], "limit": 500}], sign) or []
     latest: dict[str, dict[str, Any]] = {}
@@ -253,6 +254,8 @@ def _read_sites(svc: Services, relay: Any, sign: Any) -> dict[str, dict[str, Any
             "posts": conf["posts"],
             "name": name,
             "about": about,
+            # addresses at any of the belfry's domains are its own
+            "domains": [*domains.names(svc.settings), *domains.redirects(svc.settings)],
         }
     return out
 
@@ -410,18 +413,35 @@ def _asked_key(email: str) -> str:
 
 
 def _known_address(svc: Services, email: str) -> bool:
-    """Somebody here holds this address: an account's own, proven before."""
+    """Somebody here holds this address: an account's own, or a follower's who confirmed it. A
+    contact alone is not enough: /follow makes one for any address that is typed."""
     try:
-        rows = svc.odoo.search_read("res.partner", [["email", "=ilike", email]], ["email"], limit=5)
+        rows = svc.odoo.search_read(
+            "res.partner",
+            [["email", "=ilike", email]],
+            ["email", "belfry_npub", "belfry_email_verified_at"],
+            limit=5,
+        )
+        rows = [r for r in rows if (r.get("email") or "").strip().lower() == email]
+        if any(r.get("belfry_npub") or r.get("belfry_email_verified_at") for r in rows):
+            return True
+        return bool(rows) and bool(
+            svc.odoo.search_read(
+                "belfry.follower",
+                [["partner_id", "in", [r["id"] for r in rows]], ["state", "=", "active"]],
+                ["id"],
+                limit=1,
+            )
+        )
     except Exception:  # noqa: BLE001 — unknown, so the careful rule applies
         return False
-    return any((r.get("email") or "").strip().lower() == email for r in rows)
 
 
 def may_ask(svc: Services, email: str) -> bool:
     """Whether a confirmation mail may go to EMAIL now: an address nobody has proven gets one a
     day at most, until its link is pressed (the form is public: anyone can type anyone's
-    address). Notes the mail when it says yes."""
+    address). Notes the mail when it says yes. ``formguard.DayFull`` when the belfry mailed as
+    many new addresses today as it may (SRV-141)."""
     email = email.strip().lower()
     if _known_address(svc, email):
         return True
@@ -432,6 +452,7 @@ def may_ask(svc: Services, email: str) -> bool:
         last = 0.0
     if time.time() - last < ASK_AGAIN_SECONDS:
         return False
+    formguard.count(svc)
     _set_param(svc, key, str(int(time.time())))
     return True
 
@@ -548,15 +569,31 @@ def edited(
     edits: dict[str, list[dict]],
     site: dict[str, Any] | None = None,
     mine: bool = True,
+    hide: bool = True,
 ) -> dict[str, Any]:
     """E as its author's latest edit says it (``edited_at`` set), or E itself. For anyone but
     the author (MINE false) only the edits made while the channel was public count, as for
-    everything else on the page."""
+    everything else on the page, and the e-mail addresses and phone numbers in it are hidden
+    (PRIV-53; HIDE false: for the one who wrote E in someone else's thread)."""
     out = e
     for x in edits.get(e["id"], []):
         if mine or site is None or public_at(site, x["created_at"]):
             out = _apply(out, x)
-    return out
+    return out if mine or site is None or not hide else hidden(out, site)
+
+
+# the tags whose words a page or an answer shows
+SHOWN_TAGS = ("subject", "offer-lead", "mail-name")
+
+
+def hidden(e: dict[str, Any], site: dict[str, Any]) -> dict[str, Any]:
+    """E as the public reads it (publictext.hide). The event kept in the snapshot is untouched."""
+    own = site.get("domains") or []
+    tags = [
+        [t[0], publictext.hide(t[1], own), *t[2:]] if len(t) > 1 and t[0] in SHOWN_TAGS else t
+        for t in e.get("tags", [])
+    ]
+    return {**e, "content": publictext.hide(e.get("content") or "", own), "tags": tags}
 
 
 def _root_of(e: dict[str, Any]) -> str:
@@ -726,6 +763,7 @@ def _page(title: str, body: str, status: int = 200) -> HTMLResponse:
 
 
 def _form(
+    svc: Services,
     slug: str,
     error: str = "",
     values: dict[str, str] | None = None,
@@ -742,6 +780,7 @@ def _form(
 <label for="m">Your e-mail</label><input id="m" name="email" type="email" maxlength="200" required value="{E(v.get("email", ""))}">
 <p class="wt-note">We mail you a link to confirm: the thread appears once you open it. Answers come by e-mail too.</p>
 <input type="text" name="website" value="" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
+{formguard.field(svc, "page:" + slug)}
 <button class="btn" type="submit">{E(button)}</button></form>"""
 
 
@@ -828,7 +867,7 @@ def list_page(
             "and their answers come to you by e-mail.</p>"
         )
         if site.get("posts") in ("", None, "request"):
-            body += signin + _form(slug, error, values, "Send a request", "Send")
+            body += signin + _form(svc, slug, error, values, "Send a request", "Send")
     if site.get("periods"):
         roots, replies, edits = _read(svc, site["channel"])
         # only what was posted while the channel was public (never retroactive)
@@ -895,6 +934,7 @@ def list_page(
         ) + "</div>"
     if public and site.get("posts") in ("", None, "request"):
         body += signin + _form(
+            svc,
             slug, error, values, "Make a request" if requests else "Open an issue"
         )
     return _page(site["name"], body, 400 if error else 200)
@@ -1059,7 +1099,15 @@ def submit(
         return list_page(svc, slug, site, "Fill in every field.", values)
     if not EMAIL.match(email):
         return list_page(svc, slug, site, "That e-mail address does not look right.", values)
-    if start_thread(svc, slug, site, values["title"], values["text"], values["name"], email, ip) is None:
+    if not formguard.check(svc, "page:" + slug, form.get("pow")):
+        return list_page(svc, slug, site, formguard.NOT_PROVEN, values)
+    try:
+        sent = start_thread(
+            svc, slug, site, values["title"], values["text"], values["name"], email, ip
+        )
+    except formguard.DayFull as exc:
+        return list_page(svc, slug, site, exc.message, values)
+    if sent is None:
         return list_page(
             svc, slug, site, "A link was sent to this address already, or there were too many threads in a short time. Check your mailbox, or try again tomorrow.", values
         )
@@ -1088,7 +1136,8 @@ def start_thread(
     nothing is posted before it is pressed. EXTRA: more tags on the message (sales.py's offers);
     HOOK ``{"kind": "offer", "id"}``: told when the thread is posted. PUBLIC_NOTE: the mail says
     the thread and the name will be public, the address never. SUBJECT: the confirmation mail's own
-    subject (sales.py's requests). Returns the token, or None when the limits say no."""
+    subject (sales.py's requests). Returns the token, or None when the limits say no;
+    ``formguard.DayFull`` when today's mails to new addresses are used up."""
     from . import mail
 
     email = email.strip().lower()

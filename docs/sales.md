@@ -1299,7 +1299,9 @@ nothing more.
 (`checkout_url`) filled with `{link}` (the event; for `"day"` the buyer's event), `{id}` (the
 ticket's d, or `day`) and the new `{invite}` (the code); a template without `{invite}` gets
 `invite=<code>` added. No template: `url` is null and the receipt gives the code. The paid
-receipt lists one link per line, saying which pass each gives.
+receipt lists one link per line, saying which pass each gives. A buyer who is logged in on the
+website finds the same links on every device in `gifts` of `GET /site/me`
+(docs/website-accounts.md).
 
 `GET /api/v1/checkout/invite/<code>` — no signature, CORS as the other public sales reads
 (apex and previews), 60 a minute per address:

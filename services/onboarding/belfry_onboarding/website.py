@@ -47,7 +47,7 @@ import re
 import secrets
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -373,6 +373,7 @@ class Change:
     changed: list[str]
     removed: list[str]
     kept: dict[str, str]  # the live files outside the scope (path → sha256)
+    old: dict[str, str] = field(default_factory=dict)  # what changed or went, as it was
 
     @property
     def none(self) -> bool:
@@ -389,6 +390,7 @@ def diff(live: dict[str, str], proposed: dict[str, str], scope: list[str] | None
         changed=sorted(p for p in new if p in old and old[p] != new[p]),
         removed=sorted(set(old) - set(new)),
         kept={} if scope is None else {p: h for p, h in live.items() if not in_scope(p, scope)},
+        old={p: h for p, h in old.items() if new.get(p) != h},
     )
 
 
@@ -686,11 +688,24 @@ def folded(
 
 # ── fetching a version ──────────────────────────────────────────────────────────────────────
 def site_of(svc: Services, pubkey: str, name: str) -> homepage.Homepage:
+    own = pubkey == homepage.belfry_pubkey(svc.settings)  # its own sites are on its own relay
     return homepage.Homepage(
         svc.settings,
         homepage.Config("nsite", pubkey=pubkey, name=name),
-        extra_relays=list(PUBLIC_RELAYS),
+        extra_relays=[] if own else list(PUBLIC_RELAYS),
     )
+
+
+def said_by(svc: Services, e: dict[str, Any] | None) -> str:
+    """The key of who a message is from: its ``by`` tag when the belfry posted it for somebody
+    (siteproposals.propose), else its author's; "" without a message."""
+    from . import actions
+
+    pubkey = str((e or {}).get("pubkey") or "")
+    by = _tagv(e or {}, "by")
+    if re.fullmatch(r"[0-9a-f]{64}", by) and pubkey in actions.trusted_keys(svc):
+        return by
+    return pubkey
 
 
 async def _close(hp: homepage.Homepage) -> None:
@@ -702,9 +717,15 @@ async def _close(hp: homepage.Homepage) -> None:
 
 async def manifest_of(svc: Services, pubkey: str, name: str) -> dict[str, str]:
     """That version's manifest (path → sha256), nothing downloaded."""
+    return (await source_of(svc, pubkey, name))[0]
+
+
+async def source_of(svc: Services, pubkey: str, name: str) -> tuple[dict[str, str], list[str]]:
+    """(``manifest_of``, the file servers it names: ours first, the others https:// only)."""
     hp = site_of(svc, pubkey, name)
     try:
-        return dict((await hp.site()).paths)
+        site = await hp.site()
+        return dict(site.paths), list(site.servers)
     finally:
         await _close(hp)
 
@@ -762,15 +783,19 @@ async def publish_from(
     summary: str | None = None,
     screenshots: list[dict[str, Any]] | None = None,
     source: dict[str, Any] | None = None,
+    expect: str | None = None,
+    expect_live: str | None = None,
 ) -> dict[str, Any]:
     """Copy that version as the website; with ``paths`` (a validated scope, parse_paths) only
     those paths of the live website change. Then the "Website updated" line in #website, with
     ``summary`` (one line, ≤ MAX_SUMMARY) and ``screenshots`` (≤ MAX_SHOTS {url, alt?, dim?,
     m?}: Blossom URLs of this belfry, or paths of images in the version) when given, else what
     ``source`` (the proposal's 30023 version or the button's message) carries. A bad summary or
-    screenshot raises SummaryError / ScreenshotsError before anything is copied."""
-    from . import community
+    screenshot raises SummaryError / ScreenshotsError before anything is copied.
 
+    ``expect`` / ``expect_live`` (homepage.aggregate_hash of the version's files in the scope,
+    and of the live site, "" when there is none): what somebody was shown before saying yes
+    (websitepage.py); HomepageError when either is something else by now."""
     summary = clean_summary(summary) if summary is not None else summary_of(source, svc, name)
     shots = parse_screenshots(svc, screenshots, allow_paths=True)
     if shots is None:
@@ -787,14 +812,71 @@ async def publish_from(
             "The website isn't served from the belfry's nsite (HOMEPAGE): "
             "set it on the setup page first."
         )
-    scope = paths or None
+    async with publishing():
+        return await _publish_from(
+            svc, pubkey, name, admin, paths or None, summary, shots, expect, expect_live, source
+        )
+
+
+# One publish of the website at a time, whoever asks: the chat, the API, the console, a passed
+# proposal, going back to a version (siteversions.roll_back).
+_publishing = threading.Lock()
+BUSY = "Somebody else is publishing the website right now. Try again in a minute."
+PUBLISH_WAIT = 120.0
+
+
+@contextlib.asynccontextmanager
+async def publishing():
+    until = time.monotonic() + PUBLISH_WAIT
+    while not _publishing.acquire(blocking=False):
+        if time.monotonic() > until:
+            raise homepage.HomepageError(BUSY)
+        await asyncio.sleep(0.1)
+    try:
+        yield
+    finally:
+        _publishing.release()
+
+
+@contextlib.contextmanager
+def publishing_sync():
+    if not _publishing.acquire(timeout=PUBLISH_WAIT):
+        raise homepage.HomepageError(BUSY)
+    try:
+        yield
+    finally:
+        _publishing.release()
+
+
+LIVE_MOVED = "The website changed since this page was opened. Look at it again, then decide."
+VERSION_MOVED = "That version changed since you checked it. Check it again."
+
+
+async def _publish_from(
+    svc: Services,
+    pubkey: str,
+    name: str,
+    admin: str,
+    scope: list[str] | None,
+    summary: str | None,
+    shots: list[dict[str, str]],
+    expect: str | None,
+    expect_live: str | None,
+    source: dict[str, Any] | None,
+) -> dict[str, Any]:
+    from . import community, siteversions
+
     live = await live_paths(svc)
+    if expect_live is not None and expect_live != (homepage.aggregate_hash(live) if live else ""):
+        raise homepage.HomepageError(LIVE_MOVED)
     if scope is not None and live is None:
         raise homepage.HomepageError(
             "There is no website yet to change only part of: publish a whole site first."
         )
     files, _ = await files_of(svc, pubkey, name, scope)
     hashes = {p: hashlib.sha256(b).hexdigest() for p, b in files.items()}
+    if expect is not None and expect != homepage.aggregate_hash(hashes):
+        raise homepage.HomepageError(VERSION_MOVED)
     change = diff(live or {}, hashes, scope)
     keep = change.kept if scope is not None else None
     if scope is not None:
@@ -805,17 +887,31 @@ async def publish_from(
         if "/index.html" not in files and "/index.html" not in change.kept:
             raise homepage.HomepageError("The website would have no /index.html.")
     shots = resolve_screenshots(svc, shots, {**(keep or {}), **hashes})
-    author = (community.names_for(svc, [pubkey]) or {}).get(pubkey) or community.UNKNOWN
+    whose = pubkey
+    if source and pubkey == homepage.belfry_pubkey(svc.settings):
+        whose = said_by(svc, source)  # a copy the belfry made for somebody
+    author = (community.names_for(svc, [whose]) or {}).get(whose) or community.UNKNOWN
     note = f"Website updated by {admin}, from {author}'s version" + (
         f", only {scope_words(scope)}." if scope else "."
     )
     out = await run_in_threadpool(homepage.publish, svc.settings, files, "", admin, note, keep)
+    await run_in_threadpool(
+        siteversions.record,
+        svc,
+        (out or {}).get("snapshot"),
+        by=admin,
+        author=author,
+        summary=summary or "",
+        shots=shots,
+    )
     preview = preview_url(svc, pubkey, name)
+    seen = await run_in_threadpool(siteversions.told, svc, (out or {}).get("snapshot"))
     text, tags = folded(
         f"**Website updated** by {admin}",
         summary,
         shots,
         [
+            seen,
             f"{counts(change, scope, len(files))}. Version by {author}.",
             f"Live: https://{domain(svc)} · Preview: {preview}",
         ],
@@ -997,8 +1093,14 @@ async def describe(svc: Services, ref: tuple[str, str], scope: list[str] | None)
     """The note posted under a proposal version: (its short first line, the sentence that says
     what publishing it would change, from the two manifests: hashes only). Raises HomepageError
     when the version's preview can't be read."""
-    proposed = await manifest_of(svc, ref[0], ref[1])
-    live = await live_paths(svc)
+    return outcome(await manifest_of(svc, ref[0], ref[1]), await live_paths(svc), scope)
+
+
+def outcome(
+    proposed: dict[str, str], live: dict[str, str] | None, scope: list[str] | None
+) -> tuple[str, str]:
+    """``describe``'s words, from the two manifests; a first line that starts with CANT: this
+    version can't be published."""
     if scope is not None:
         if live is None:
             return CANT + " yet", (
@@ -1095,6 +1197,15 @@ async def announce(svc: Services, found: list[dict[str, Any]] | None = None) -> 
     return n
 
 
+def live_words(svc: Services, scope: list[str] | None) -> str:
+    """What the belfry says in a proposal's chat once it is online."""
+    return f"✅ Live now at https://{domain(svc)}: this proposal passed, so " + (
+        f"{scope_words(scope)} on the website is its version."
+        if scope
+        else "its version is the website."
+    )
+
+
 async def watch(svc: Services, app: Any = None) -> int:
     """Say what each new proposal version would change, then publish every website proposal
     that passed (see the module's docstring)."""
@@ -1126,11 +1237,7 @@ async def watch(svc: Services, app: Any = None) -> int:
             )
         else:
             n += 1
-            note = f"✅ Live now at https://{domain(svc)}: this proposal passed, so " + (
-                f"{scope_words(scope)} on the website is its version."
-                if scope
-                else "its version is the website."
-            )
+            note = live_words(svc, scope)
             if app is not None and getattr(app.state, "homepage", None) is not None:
                 app.state.homepage._site = None
         await run_in_threadpool(_post, svc, p["group"], note)
@@ -1226,11 +1333,16 @@ def register_hosts(app: FastAPI) -> None:
     for a name under preview.<domain> (Caddy's on-demand TLS). 200 only for the host of a
     preview this belfry knows; the proxy never serves /internal/* to the outside."""
 
+    from . import siteversions
+
     @app.get("/internal/preview-host", include_in_schema=False)
     async def preview_host_known(request: Request) -> Response:
         svc: Services = request.app.state.services
         code = host_code(svc, request.query_params.get("domain", ""))
-        known = bool(code) and await run_in_threadpool(resolve_code, svc, code) is not None
+        known = bool(code) and (
+            await run_in_threadpool(resolve_code, svc, code) is not None
+            or await run_in_threadpool(siteversions.by_code, svc, code) is not None
+        )
         return Response(status_code=200 if known else 404)
 
 
@@ -1278,6 +1390,8 @@ async def preview(request: Request, svc: Services) -> Response:
     the preview's own host (<code>.preview.<domain>, SRV-88), keeping where to land. A long
     link of a key nobody knows here has no host: it picks the site with a cookie and is served
     at the root of preview.<domain>, as before."""
+    from . import siteversions
+
     path = request.url.path
     m = re.fullmatch(rf"/p/({NPUB})(?:@({NAME}))?((?:/[A-Za-z0-9._-]+)*/?)", path)
     chosen_site = (m.group(1) + (f"@{m.group(2)}" if m.group(2) else "")) if m else ""
@@ -1295,6 +1409,8 @@ async def preview(request: Request, svc: Services) -> Response:
         v = re.fullmatch(rf"/v/({CODE})((?:/[A-Za-z0-9._-]+)*/?)", path)
         if v:
             got = await run_in_threadpool(resolve_code, svc, v.group(1))
+            if got is None:
+                got = await run_in_threadpool(siteversions.by_code, svc, v.group(1))
             if got is None:
                 return _no_site()
             host = preview_host(svc, v.group(1))
@@ -1323,9 +1439,34 @@ async def preview_site(request: Request, svc: Services, code: str) -> Response:
     cookie, no redirect: the address says which preview it is, and two can be open at once."""
     got = await run_in_threadpool(resolve_code, svc, code)
     if got is None:
-        return _no_site()
+        return await _version(request, svc, code)
     chosen = nostr.hex_to_npub(got[0]) + (f"@{got[1]}" if got[1] else "")
     return await _show(request, svc, chosen, request.url.path)
+
+
+async def _version(request: Request, svc: Services, code: str) -> Response:
+    """One earlier version of the website (siteversions.py), exactly as it was published."""
+    from . import siteversions
+
+    hp = _previews.pop(code, None)
+    if hp is None:
+        v = await run_in_threadpool(siteversions.by_code, svc, code)
+        if v is None:
+            return _no_site()
+        hp = homepage.Pinned(svc.settings, v.paths, v.servers, v.id)
+    await _keep(code, hp)
+    resp = await hp.nsite(request, request.url.path)
+    resp.headers["X-Robots-Tag"] = "noindex"
+    return resp
+
+
+async def _keep(key: str, hp: homepage.Homepage) -> None:
+    _previews[key] = hp  # the most recently used last
+    while len(_previews) > MAX_PREVIEWS:
+        old = _previews.pop(next(iter(_previews)))
+        client = getattr(old, "_client", None)
+        if client is not None:
+            await client.aclose()
 
 
 async def _show(request: Request, svc: Services, chosen: str, path: str) -> Response:
@@ -1336,12 +1477,7 @@ async def _show(request: Request, svc: Services, chosen: str, path: str) -> Resp
     hp = _previews.pop(chosen, None)
     if hp is None:
         hp = site_of(svc, nostr.to_hex_pubkey(c.group(1)), c.group(2) or "")
-    _previews[chosen] = hp  # the most recently used last
-    while len(_previews) > MAX_PREVIEWS:
-        old = _previews.pop(next(iter(_previews)))
-        client = getattr(old, "_client", None)
-        if client is not None:
-            await client.aclose()
+    await _keep(chosen, hp)
     resp = await hp.nsite(request, path)
     if resp.status_code == 404:
         # a site for one part of the website (a proposal with a path): it has no page here.

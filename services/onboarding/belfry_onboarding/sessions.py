@@ -7,7 +7,8 @@ session on the member's key.
    list and in ``/.well-known/belfry.json``): "this key claims to be xavier@belfry.sh".
 2. The belfry looks the name up (Keycast's NIP-05), finds the member's e-mail address in Odoo and
    mails a 6-digit code (Odoo's ``belfry.key.code``: 10 minutes, five tries, rate limits). It
-   answers "a code is on its way to x•••@example.org".
+   answers "if … is an account here, a code is on its way": the same whether or not somebody has
+   the name (ONB-103, usernamecode.py).
 3. The person types the code in the app, which sends it in the same conversation.
 4. With the right code the belfry creates a NIP-46 connection on the member's key in Keycast
    (``bunker://…``) and sends it back, encrypted to the session key. The app connects with the
@@ -18,10 +19,11 @@ The same two steps work over HTTPS for apps that don't do NIP-17, NIP-98 signed 
 key: ``POST /api/session {"nip05", "app", "client"}`` then ``POST /api/session/verify {"code"}``
 (belfry.<domain>/api/v1/session). The phone apps sign in this way, without a browser: ``app`` =
 ``sh.belfry.app://connect`` and ``client`` = ``belfry-android`` / ``belfry-ios`` (names the
-session). Answers: ``{"state": "code_sent", "to": "x•••@…", "nip05"}`` then ``{"state": "open",
-"bunker_url", "pubkey", "npub", "nip05"}``; errors ``{"error": code}``: 404 ``unknown``, 409
-``no_email`` / ``own_key`` / ``mismatch`` / ``key_taken``, 503 ``signer`` (try again), 422 ``invalid`` / ``wrong_code`` (with
-``tries_left``), 410 ``expired``, 429 ``too_many``, 403 ``app_not_approved``. The connection is
+session). Answers: ``{"state": "code_sent", "to", "nip05"}``, both the address typed (also for a
+name nobody has: no mail then, and the code step answers as for a wrong code), then ``{"state":
+"open", "bunker_url", "pubkey", "npub", "nip05"}``; errors ``{"error": code}``: 404 ``unknown``
+(another domain), 409 ``own_key`` / ``mismatch`` / ``key_taken``, 503 ``signer`` (try again),
+422 ``invalid`` / ``wrong_code`` (with ``tries_left``), 410 ``expired``, 429 ``too_many``, 403 ``app_not_approved``. The connection is
 bound to the session key when it is made.
 
 ``app`` is the app's address (https://…). Only apps an admin approved get a session (apps.py):
@@ -51,7 +53,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from . import apps as apps_mod
-from . import device, homepage, nostr, sessionnames
+from . import device, homepage, nostr, sessionnames, usernamecode
 from .blossom import event_id, verify_signature
 from .clients.keycast import ClientKeyTaken
 from .clients.odoo import OdooError
@@ -130,11 +132,6 @@ def wrap_dm(secret: bytes, to: str, content: str, tags: list[list[str]]) -> dict
 
 
 # ── the requests ────────────────────────────────────────────────────────────────────────────
-def mask(email: str) -> str:
-    local, _, domain = email.partition("@")
-    return f"{local[:1]}•••@{domain}" if domain else "your address"
-
-
 def domains(settings: Any) -> set[str]:
     from . import domains as other
     from . import pages
@@ -150,11 +147,12 @@ class Sessions:
         self.pending: dict[str, dict[str, Any]] = {}  # session pubkey → request
         self._lock = threading.Lock()
 
-    def _member(self, name: str) -> tuple[str, int, str]:
-        """(pubkey, partner id, e-mail) of the member called NAME."""
+    def _member(self, name: str) -> dict[str, Any] | None:
+        """``{"pubkey", "partner", "email"}`` of the member called NAME; None when nobody with
+        an active membership and an e-mail address is."""
         pubkey = self.svc.keycast.pubkey_for_name(name)
         if not pubkey:
-            raise SessionError(404, "unknown", f"No member is called {name} here.")
+            return None
         rows = self.svc.odoo.search_read(
             "belfry.pass",
             [["state", "=", "active"], ["keycast_pubkey", "=", pubkey]],
@@ -162,13 +160,11 @@ class Sessions:
             limit=1,
         )
         if not rows:
-            raise SessionError(404, "unknown", f"{name} has no active membership.")
+            return None
         partner = rows[0]["partner_id"]
         pid = partner[0] if isinstance(partner, list) else int(partner)
         email = (self.svc.odoo.read("res.partner", [pid], ["email"]) or [{}])[0].get("email") or ""
-        if "@" not in email:
-            raise SessionError(409, "no_email", f"{name} has no e-mail address to send a code to.")
-        return pubkey, pid, email
+        return {"pubkey": pubkey, "partner": pid, "email": email} if "@" in email else None
 
     def request(self, session: str, nip05: str, app: str = "", client: str = "") -> dict[str, Any]:
         m = NAME.search(nip05 or "")
@@ -189,24 +185,25 @@ class Sessions:
                 "app_address",
                 "Name the app by its address (https://…): admins approve apps by address.",
             ) from exc
-        pubkey, pid, email = self._member(name)
-        try:
-            row = self.svc.odoo.call(
-                "belfry.key.code", "belfry_key_code_send", [email, session, app or False]
-            )
-        except OdooError as exc:
-            raise SessionError(422, "invalid", "The code could not be sent.") from exc
-        if row.get("state") == "too_many":
+        if not usernamecode.allowed(name, session):
             raise SessionError(429, "too_many", "Too many codes; try again in half an hour.")
+
+        def send(who: dict[str, Any]) -> None:
+            row = self.svc.odoo.call(
+                "belfry.key.code", "belfry_key_code_send", [who["email"], session, app or False]
+            )
+            if row.get("state") == "too_many":
+                log.info("sessions: no code sent, too many for the address (%s…)", session[:12])
+
+        # behind the answer, which never tells whether somebody has the name (ONB-103)
+        ask = usernamecode.Ask(lambda: self._member(name), send)
         with self._lock:
             now = time.time()
             for k in [k for k, v in self.pending.items() if v["at"] < now - REQUEST_SECONDS]:
                 del self.pending[k]
             self.pending[session] = {
                 "name": name,
-                "pubkey": pubkey,
-                "partner": pid,
-                "email": email,
+                "ask": ask,
                 "app": app,
                 "client": client[:40],
                 # what the asking request said of its device; verify's own word wins
@@ -216,7 +213,8 @@ class Sessions:
         log.info("sessions: key %s asks for %s@%s (%s)", session[:12], name, domain, app or "app")
         return {
             "state": "code_sent",
-            "to": mask(email),
+            # the address they typed: never the e-mail address behind it (ONB-100)
+            "to": f"{name}@{self.svc.settings.nip05_domain}",
             "nip05": f"{name}@{self.svc.settings.nip05_domain}",
         }
 
@@ -227,33 +225,39 @@ class Sessions:
             raise SessionError(
                 410, "expired", "Ask again with your address: no request is waiting."
             )
+        ask: usernamecode.Ask = req["ask"]
+        who = ask.who()
+        if ask.over():
+            raise SessionError(410, "expired", "The code expired: ask again with your address.")
+        # nobody has the name: the same question to the register, about an address with no code
+        address = who["email"] if who else f"{req['name']}@{self.svc.settings.nip05_domain}"
         try:
             row = self.svc.odoo.call(
-                "belfry.key.code", "belfry_key_code_verify", [req["email"], session, code]
+                "belfry.key.code", "belfry_key_code_verify", [address, session, code]
             )
         except OdooError as exc:
             raise SessionError(422, "invalid", "The code could not be checked.") from exc
         state = row.get("state")
-        if state == "wrong_code":
+        if who is None or state in ("wrong_code", "expired"):
+            # one count for a name somebody has and one nobody has (usernamecode.py)
+            left = ask.wrong()
             raise SessionError(
                 422,
                 "wrong_code",
-                f"That code is not right ({int(row.get('tries_left') or 0)} tries left).",
-                tries_left=int(row.get("tries_left") or 0),
+                f"That code is not right ({left} tries left).",
+                tries_left=left,
             )
-        if state == "expired":
-            raise SessionError(410, "expired", "The code expired: ask again with your address.")
         # the right code: Odoo answers other_key with the member's own key (the session key is
         # not theirs, and stays out of the registry)
-        if state != "other_key" or row.get("npub") != nostr.hex_to_npub(req["pubkey"]):
+        if state != "other_key" or row.get("npub") != nostr.hex_to_npub(who["pubkey"]):
             raise SessionError(409, "mismatch", "This address does not belong to that member.")
         name = req["name"]
         if not apps_mod.is_approved(self.svc, req["app"]):
             member = {
-                "partner": req["partner"],
-                "pubkey": req["pubkey"],
+                "partner": who["partner"],
+                "pubkey": who["pubkey"],
                 "name": name,
-                "email": req["email"],
+                "email": who["email"],
             }
             where = f"{self.svc.settings.console_url.rstrip('/')}/apps"
             with self._lock:
@@ -274,9 +278,9 @@ class Sessions:
                 f"{apps_mod.address(req['app'])} isn't approved yet. We asked the admins; sign in again once they approve it.",
             )
         result = self.svc.keycast.preload_user(
-            vine_id=f"odoo-partner-{req['partner']}", username=name, display_name=name
+            vine_id=f"odoo-partner-{who['partner']}", username=name, display_name=name
         )
-        if result.get("pubkey") != req["pubkey"]:
+        if result.get("pubkey") != who["pubkey"]:
             raise SessionError(409, "mismatch", "The member's key moved; ask again.")
         label = apps_mod.session_label(self.svc, req["app"], req.get("client", ""))
         # with the device: what the app named ("Belfry for Android · Pixel 8"), or the browser
@@ -318,8 +322,8 @@ class Sessions:
         return {
             "state": "open",
             "bunker_url": bunker["bunker_url"],
-            "pubkey": req["pubkey"],
-            "npub": nostr.hex_to_npub(req["pubkey"]),
+            "pubkey": who["pubkey"],
+            "npub": nostr.hex_to_npub(who["pubkey"]),
             "nip05": f"{name}@{self.svc.settings.nip05_domain}",
         }
 
@@ -344,7 +348,8 @@ class Sessions:
                 )
             r = self.request(sender, nip05 or text, app)
             return (
-                f"A code is on its way to {r['to']}. Send it back here to sign in as {r['nip05']}.",
+                f"If {r['nip05']} is an account here, a code is on its way to its e-mail address. "
+                "Send it back here to sign in.",
                 [["belfry", "code_sent"], ["nip05", r["nip05"]]],
             )
         except SessionError as exc:

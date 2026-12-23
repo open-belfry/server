@@ -238,7 +238,7 @@ class Register(OdooApi):
         """Every record of MODEL. The tests' ghost people (SRV-111: a contact and a pass
         marked ``ghost``, selftests.ghost) are in no list: only GHOSTS=True, or a question
         that names one record (``_names_one``), sees them."""
-        with self._lock:  # one connection, used from several threads (background jobs, requests)
+        with self._lock:  # one connection, several threads: a read between another's steps fails
             rows = self._db.execute(
                 "SELECT id, data FROM records WHERE model = ? ORDER BY id", (model,)
             ).fetchall()
@@ -263,15 +263,11 @@ class Register(OdooApi):
             )
 
     def _next(self, name: str, start: int = 0) -> int:
-        with self._lock:
-            row = self._db.execute(
-                "SELECT value FROM sequences WHERE name = ?",
-                (name,),
-            ).fetchone()
-            value = max(row[0] if row else 0, start) + 1
-            self._db.execute(
-                "INSERT OR REPLACE INTO sequences (name, value) VALUES (?, ?)", (name, value)
-            )
+        row = self._db.execute("SELECT value FROM sequences WHERE name = ?", (name,)).fetchone()
+        value = max(row[0] if row else 0, start) + 1
+        self._db.execute(
+            "INSERT OR REPLACE INTO sequences (name, value) VALUES (?, ?)", (name, value)
+        )
         return value
 
     def param(self, key: str, default: str = "") -> str:
@@ -284,6 +280,10 @@ class Register(OdooApi):
             self._db.execute(
                 "INSERT OR REPLACE INTO params (key, value) VALUES (?, ?)", (key, value)
             )
+
+    def drop_param(self, key: str) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM params WHERE key = ?", (key,))
 
     # the device a chat session named for itself (sessionnames.py), by its client key
     def session_names(self, clients: list[str]) -> dict[str, str]:
@@ -396,10 +396,9 @@ class Register(OdooApi):
         self._defaults(model, vals)
         self._check_unique(model, vals, None)
         rec_id = int(vals.pop("id", 0) or 0)
-        with self._lock:
-            top = self._db.execute(
-                "SELECT COALESCE(MAX(id), 0) FROM records WHERE model = ?", (model,)
-            ).fetchone()[0]
+        top = self._db.execute(
+            "SELECT COALESCE(MAX(id), 0) FROM records WHERE model = ?", (model,)
+        ).fetchone()[0]
         rec_id = rec_id or self._next("id:" + model, top)
         self._put(model, {**vals, "id": rec_id, "create_date": vals.get("create_date") or stamp()})
         return rec_id

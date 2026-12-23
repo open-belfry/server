@@ -796,6 +796,10 @@ def test_the_console_page_is_for_admins(land):
         features.set_enabled(rsvc, "cards", True)
         t = c.get("/cards", headers=H).text
         assert "Printed cards" in t and "No cards yet." in t and 'href="/cards"' in t
+        # the title stays, the form and the list scroll under it (UI-105)
+        assert 'class="page klist"' in t
+        assert t.index('class="khead"') < t.index("<h1>Printed cards") < t.index('class="lscroll"')
+        assert t.index('class="lscroll"') < t.index("Make cards")
         # the board's form: two tiles, cards per page, pages with the total, the batch's name
         for words in (
             "Account required",

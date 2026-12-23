@@ -281,7 +281,8 @@ chat). `agentprompt.py`:
   ignored: setting the same value twice gives the same result) → the same answer.
 - NIP-98 by the agent's OWNER (the member whose agent the belfry runs, `owner_key`); stewards keep
   the console page. Errors: `401`, `403 not_owner`, `404 not_run_here` (an agent this belfry does
-  not run, e.g. one run elsewhere with a link: it has no prompt here), `422 invalid`,
+  not run, e.g. one run elsewhere with a link: its instructions are docs/agents.md's, on
+  `/agents/<pubkey>/instructions`), `422 invalid`,
   `400 invalid_json`.
 - The runner builds its instructions at each answer, so a new prompt counts from the agent's
   next answer.

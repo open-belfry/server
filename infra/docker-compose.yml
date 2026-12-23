@@ -754,6 +754,10 @@ services:
       TESTS_AGENT_TOKENS: ${TESTS_AGENT_TOKENS:-}
       TESTS_AGENT_COST: ${TESTS_AGENT_COST:-}
       TESTS_AGENT_WAIT: ${TESTS_AGENT_WAIT:-}
+      # public forms (docs/public-forms.md): confirmation mails a day to addresses nobody has
+      # proven here, and whether the website's own calls must carry a proof of work (1 / 0)
+      CONFIRM_MAILS_PER_DAY: ${CONFIRM_MAILS_PER_DAY:-100}
+      FORM_PROOF_REQUIRED: ${FORM_PROOF_REQUIRED:-0}
       AVATARS: ${AVATARS:-1}
       SEALED_SELF_JOIN: ${SEALED_SELF_JOIN:-0}
       # docs/encrypted.md: the format apps write (1 or 3, belfry.json "encrypted") and the
@@ -779,6 +783,9 @@ services:
       # off. A public deployment has it from its domain (docker-compose.prod.yml).
       MEMBERS_URL: ${MEMBERS_URL:-}
       MEMBERS_SITE_DIR: /belfry-members-site
+      # the console's Website page with the website's versions, going back to one and publishing
+      # (docs/website-versions.md): 1 = on; empty or 0 = the page as it was
+      WEBSITE_VERSIONS: ${WEBSITE_VERSIONS:-}
       HOMEPAGE_RELAYS: ${HOMEPAGE_RELAYS:-}
       # /.well-known/belfry.json (discovery.py): the addresses an app needs to connect
       COMMUNITY_NAME: ${COMMUNITY_NAME:-Open Source Village}

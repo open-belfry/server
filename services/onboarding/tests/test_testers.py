@@ -127,6 +127,7 @@ def test_plugins_pages_and_key_refusals(envs, world, monkeypatch):
         assert sales.secret(rsvc, "stripe_key", "test") == TEST_KEY  # not an admin: unchanged
         signed_in(c, rsvc, ada_id)
         t = c.get("/plugins", headers=H).text
+        assert t.index("<h1>Plugins") < t.index('class="lscroll"') < t.index("Stripe</b>")  # UI-105
         assert "Stripe" in t and "Odoo" in t and "E-mail" in t
         # a short state per plugin in the list (board console_new-plugins); the testers below
         assert '<span class="chip-s ok">Live</span>' in t and "The test environment is ready" in t

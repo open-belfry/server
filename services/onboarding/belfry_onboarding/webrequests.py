@@ -35,7 +35,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import events, retries, sales, webthreads
+from . import events, publictext, retries, sales, webthreads
 from .core import Services
 from .places import fold
 
@@ -328,11 +328,19 @@ def _root(snap: dict[str, Any], t: dict[str, Any], mine: bool = False) -> dict[s
     return webthreads.edited(t["root"], t["edits"], snap["site"], mine)
 
 
-def _comments(snap: dict[str, Any], t: dict[str, Any], mine: bool = False) -> list[dict]:
-    """The thread's comments as they read now, oldest first."""
+def _hide(snap: dict[str, Any], text: str, mine: bool) -> str:
+    """TEXT as anyone but the thread's author reads it (PRIV-53)."""
+    return text if mine else publictext.hide(text, snap["site"].get("domains") or [])
+
+
+def _comments(
+    snap: dict[str, Any], t: dict[str, Any], mine: bool = False, own: str | None = None
+) -> list[dict]:
+    """The thread's comments as they read now, oldest first. OWN: the key of the one who asks:
+    what it wrote is shown whole (it may edit it)."""
     site = snap["site"]
     return [
-        webthreads.edited(r, t["edits"], site, mine)
+        webthreads.edited(r, t["edits"], site, mine, hide=not own or r["pubkey"] != own)
         for r in t["replies"]
         if not (t["offer"] and _is_decision(snap, r))
         and (mine or webthreads.public_at(site, r["created_at"]))
@@ -415,6 +423,9 @@ def item(
     state = _state(t)
     decided = _unix(f.get("decided_at")) if f and state in ("approved", "declined") else None
     asks = f if f and not sales.plain_offer(f) else None  # an offer: a pass or a ticket
+    stay = _stay(svc, f)
+    if stay["place"]:
+        stay["place"] = {**stay["place"], "name": _hide(snap, stay["place"]["name"], mine)}
     return {
         "id": root["id"],
         "number": t["number"],
@@ -428,7 +439,7 @@ def item(
         "percent_asked": int(asks["percent"]) if asks else None,
         # which ticket of which event is asked for (null for a product's offer or a plain thread)
         **_asked(svc, f),
-        **_stay(svc, f),
+        **stay,
         "state": state,
         "percent_approved": int(f.get("decided_percent") or 0) if state == "approved" else None,
         "approved_by": {"name": _name(f.get("decided_by"))} if state == "approved" else None,
@@ -471,13 +482,13 @@ def _timeline(
                     "field": "title",
                     "by": author,
                     "at": x["created_at"],
-                    "title": webthreads._title(now),
+                    "title": _hide(snap, webthreads._title(now), mine),
                 }
             )
         if webthreads._body(was) != webthreads._body(now):
             out.append({"type": "edited", "field": "body", "by": author, "at": x["created_at"]})
     first = {r["id"]: r for r in t["replies"]}  # as they were first written
-    for c in _comments(snap, t, mine):
+    for c in _comments(snap, t, mine, viewer["pubkey"] if viewer else None):
         who = _person(svc, snap, c)
         if _same_author(snap, root, c):
             who["role"] = "author"
@@ -515,7 +526,7 @@ def _timeline(
         if f["state"] == "accepted":
             entry["percent"] = int(f.get("decided_percent") or 0)
         if f.get("note"):
-            entry["note"] = f["note"]  # the admin's public note, as the thread's reply says it
+            entry["note"] = _hide(snap, f["note"], mine)  # the admin's public note
         out.append(entry)
     was = "open"
     for at, lab, who in t["labels"]:

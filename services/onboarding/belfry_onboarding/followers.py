@@ -1016,7 +1016,15 @@ def register(app: FastAPI) -> None:
         email: str = Form(""),
         website: str = Form(""),
         frequency: str = Form(""),
+        proof: str = Form("", alias="pow"),
     ):
+        from . import formguard
+        from .holder_invites import ApiError
+
+        def refused(exc: ApiError) -> HTMLResponse:
+            body = f"""<div class="card"><h1>Not now</h1><p>{E(exc.message)}</p></div>"""
+            return HTMLResponse(page("Announcements", body), status_code=exc.status)
+
         s = svc(request)
         email = email.strip()
         choice = frequency if frequency in CHOICES else DEFAULT
@@ -1032,8 +1040,17 @@ def register(app: FastAPI) -> None:
                 status_code=422,
             )
         try:
+            # the form is the website's own: the proof is asked for only where the belfry says so
+            formguard.api(s, "follow", {"pow": proof})
+        except ApiError as exc:
+            return refused(exc)
+        try:
             got = await run_in_threadpool(odoo, s, "belfry_follow_request", email, GENERAL)
             if got.get("state") == "send":
+                try:
+                    await run_in_threadpool(formguard.allow, s, email)
+                except formguard.DayFull as exc:
+                    return refused(exc)
                 subject, body = confirm_mail(s, got["token"], GENERAL, choice)
                 await run_in_threadpool(
                     odoo,

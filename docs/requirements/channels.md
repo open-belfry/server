@@ -237,6 +237,13 @@ home.
   so that agents know how to add a note with markdown. The note should have a small preview and
   then on click we should see it directly in a nice reading focus mode." (owner, 2026-11-30)
   → docs/notes.md, the Notes canvas
+  A note has an address of its own: `members.<domain>/<username>/notes/<slug>`, or
+  `<domain>/<username>/notes/<slug>` when it is public. Publishing offers the two: **Members
+  only** (the default) or **Public**. (owner, 2026-12-22, on the Notes canvas: "When publishing
+  the note there should be the option to publish for members only (default) or make it public.")
+  The editor's title names the audience, and on a phone a tap on it changes it: "New note in
+  #kitchen" (members only) or "New public note". (owner, same day: "New note in #channel or New
+  public note (with a way to change visibility)".)
 - **CH-98** [apps] (Owner, 2026-12-07; changes CH-94's Delete question) Swipes on an e-mail
   thread: a label never wraps; Delete asks no question and the row slides out to the left;
   Close changes the status in place and the list does not move; the person stays on the same
@@ -365,6 +372,9 @@ home.
   pulled further, the people to-dos were given to recently, and always **Other…**, which opens
   the list of everyone. A quick way to give any to-do to me or the most likely people, and
   still to anybody. "Recently" is worked out on the device from the 2101 assignments it holds.
+  **Everybody** counts as one of the recent choices, in its place by time like a person: once a
+  to-do was given to everybody, the next swipe offers it (channels and groups only, CH-118; not
+  on a to-do that is everybody's already). (owner, 2026-12-22.)
 - **CH-113** [all] An open to-do (owner, 2026-12-20): one feed where the timeline (made, taken,
   given, done, moved) and the discussion are interleaved by time; no separate sections. No big
   header and no big "Assign to me" / "Reassign" buttons under the top bar: the top bar already
@@ -385,6 +395,12 @@ home.
 - **CH-115** [apps] Assigning shows at once: the to-do's sub-line changes to the new person the
   moment it is picked (local record first, UI-71), dimmed until the event has reached the
   belfry, then normal. Same for Unassign and Everybody. (owner, 2026-12-21.)
+  The same change shows in the same moment everywhere the to-do is shown: its row, the list it
+  is in, its own screen, its card in the conversation, and the counts under the faces. One given
+  to everybody counts under every face until that person has done it, so each number goes up at
+  once. This holds for any change to a to-do (title, description, who, done) and never waits for
+  the belfry. (owner, 2026-12-22: "as soon as I assign one to everybody, I should immediately see
+  at the top, below each avatar, the number going up.")
 - **CH-116** [phones] An open to-do: the top bar reads "To-do: <beginning of the title>", left
   aligned with everything under it; the assign actions (Assign to me, Give to someone…, Put it
   back to Nobody, Start / Stop working on it, Mark as done, Open it again) live in the ⋯ menu on
@@ -406,9 +422,116 @@ home.
   them; it ends with an `assign` with a `p`, a `claim` (on the claimer), or an `unassign` with
   `["each","1"]` and no `p` (on nobody), and every mark is dropped; giving a done to-do to
   everybody opens it again with no marks. Channels and groups only (not a conversation's to-dos).
+- **CH-126** [all] In one person's to-dos (mine, or the face picked), the ones given to that
+  person by name come first, then the ones given to everybody: "this one is for you" is the
+  stronger signal. It holds inside each section (working on now, up next, done today); within
+  each half the usual order stays. Everywhere such a list shows: a place's To-dos, My to-dos,
+  Today, a profile. (owner, 2026-12-22.)
+  Details (lead, same day): an open Everybody to-do sits in "Up next", after the person's own;
+  "Open" holds only nobody's. A face stays in the row when that person's only to-do here is given
+  to everybody: the row holds me, whoever has a to-do here by name, and whoever had one by name
+  among the to-dos shown. The assign sheet's "x of y done" (CH-117) counts to-dos given by name.
+- **CH-127** [apps] The Files screen shows either **Images** or **Files**; there is no All. A drop
+  box link is made from ⋯; the app keeps no list of earlier ones. (owner, 2026-12-22; changes
+  CH-122.)
+- **CH-128** [apps] A group's or channel's Settings have one switch, "Reachable by e-mail". Only when
+  it is on does anything else about e-mail show: the address and the other options. (owner,
+  2026-12-22.) Off = mail to it is refused; its name stays its own and its other settings are kept. Never
+  set: on for the channels that existed when this went live, off for later ones. (lead.)
+- **CH-129** [apps] In an application's group every link stands on a line of its own with a › at the
+  end, never two on a line. (owner, 2026-12-22, on the approved boards.)
+- **CH-130** [apps] An open to-do: the top bar's second line says who it is on, when it is due and
+  where it is; the due date is not repeated under the title. When it is on me, its next steps are
+  buttons on the screen: Start, or Pause and Done while I work on it; they are not only in ⋯. The
+  field at the foot takes a comment, a picture, a file or a note. (owner, 2026-12-22; changes
+  CH-116 and CH-125 on these points.) The web's bar takes the same shape, and its assign actions move into ⋯ as
+  on the phones (CH-116). Given to everybody: "Everybody · 2 of 4 done · due Fri 25 Dec · in
+  #garden", the count dropped first when there is no room; one button, Done, for my own part while
+  I haven't done it; no Start or Pause; "Open it again" in ⋯. (lead, 2026-12-23.) Working on it
+  runs out only for an agent without a heartbeat for 5 minutes; a person stays on it until Pause,
+  Done or a new assignee.
+- **CH-131** [apps] The to-do list and an open to-do stay clean (owner, 2026-12-23; changes CH-116,
+  CH-125 and CH-130 where they differ). A row has no "…"; its › is right aligned. On an open to-do
+  "Show more" only opens a description that is too long, nothing else. The menu is not a drawer
+  from the bottom: it comes down from under the top bar, as a channel's does, and a tap on the top
+  bar opens and closes it. "Set a due date" is in it, and "Edit to-do". Only in edit mode do the
+  field for the description and the ways to add a file show. Boards first.
+  His changes on the boards (owner, same day): the caret stands at the right end of the top bar;
+  "Put it back to Nobody" has the dotted circle of the Nobody face; the to-do's own circle is a
+  bit bigger on its screen; Done never stands alone as a button: Start, Pause or Resume is always
+  beside it when the to-do is mine.
+  After trying it on his phone (owner, same day): "Edit to-do" is the first item of the menu; the
+  due date is set on the edit screen, not in the menu; there is no "Assign to me": one item,
+  "Assign to someone…" (was "Give to someone…"), whose list has Me. In a list of to-dos each row's
+  circle is level with the first line and a bit bigger.
+  In the row of faces above a list, Nobody is a face like the others and scrolls away with them; it
+  is never held in place. (owner, same day.)
+- **CH-132** [all] A to-do for everybody has its status per person. Everyone may start, pause, resume
+  and mark it done, each for themselves; every one of those is a line in the to-do's timeline. Only
+  giving it to one person by name ends "everybody". "Leen starting on it doesn't mean that I started
+  working on it. And Leen marking it as done doesn't mean it's done for me." (owner, 2026-12-23.)
+  Wire, nothing new: starting and resuming is the person's own 2101 `working`, pausing their
+  `idle`, as on any to-do; `done` / `undone` as in CH-118. Never `claim`: that takes the to-do for
+  one person and ends "everybody". Per person the newest of their working / idle / done / undone
+  counts (then the lowest id); `done` ends their start, `undone` leaves them not started. Counted
+  only while the to-do is everybody's, dropped with the other marks when that ends. A person's
+  start stays until Pause or Done (CH-130); an agent's still needs its heartbeat. My own row and
+  screen show only my own status (Start, Pause or Resume, beside Done); others' steps show in the
+  timeline, with who it was.
+- **CH-133** [apps] A channel's, a group's and a conversation's top bar works as an open to-do's (CH-131):
+  a caret at its right end and nothing else there; a tap on the bar or the caret brings the menu down
+  from under it, another tap closes it. No drawer: no handle to pull, no levels in between. Search
+  and Notifications leave the bar and are rows of the menu (Notifications says the choice:
+  Everything, For me, Nothing; it opens the sheet of CH-60). The menu starts with the description and
+  who can read it. While it is open nothing under the bar repeats what a row says. "Learn from the
+  todos interface. Drop this drawer idea from the top. Just use a down caret and move the search and
+  notifications to the menu." (owner, 2026-12-23; replaces CH-61's bell and the pull handle of
+  CH-100.) An event's page too (owner, same day: "remove the bell top right on an event like for channels.
+  Remove the drawer there too. It was a wrong good idea. There should be just the down caret top right"):
+  what the drawer showed (when, where, who hosts, RSVP or ticket, the description) stands at the top of
+  the event's screen and scrolls away with it. An e-mail thread keeps its own until he says otherwise.
+  Quieter still (owner, same day, on the web: "It's still too busy"): a channel's bar has no lock ("a
+  channel is not locked"; the lock is for what is encrypted; a public channel keeps its globe), and
+  the number of open to-dos is an icon with its count on the bar's second line, as in a group. So the
+  line "54 to-dos" under the bar is gone; that line is only for something that waits for me (a vote,
+  an event I haven't answered, a new pin).
 - **CH-119** [Android] The to-do list as on iOS: Nobody is the first face, a swipe on a row
   assigns (CH-112), and the field for a new to-do sits at the bottom of the list. (owner,
   2026-12-21.)
 - **CH-120** [Android] The left menu shows the first five groups or channels of a section, then
   "Show more", as on iOS; each group shows its own name (never a default or an id: UI-30).
-  (owner, 2026-12-21.)
+  (owner, 2026-12-21; for groups replaced by CH-124.)
+- **CH-121** [apps] In a thread (and anywhere a message shows a face), a tap on the avatar opens
+  that person's profile. (owner, 2026-12-21.)
+- **CH-122** [apps] The Files screen: the title bar's ⋯ holds "New drop box link" (no row for it
+  in the list; existing links stay reachable from ⋯); filter chips All · Images · Files; images are
+  a grid of equal square cells, cropped to fill, edge to edge with a hairline gap, newest first;
+  opening one shows it large and a swipe left or right goes to the next in the same order. (owner,
+  2026-12-21, on iPhone.)
+- **CH-123** [all] A group carries hashtags its stewards set in its Settings (up to 10). Wire: the
+  standard `["t", "<word>"]` tags on its kind 9002 / 39000, as `/group-meta` `tags` for a steward by
+  role (lower case, no `#`, spaces as `-`, 30 characters). The current metadata is what counts. The
+  Groups screen filters with chips like the Messages list: All, Applications (only when there are
+  any), then the other tags in use. Metadata, tags included, can be read by every member of the
+  belfry, a private group's too: the settings say so. An application's group keeps its tags off the
+  wire (EV-94). (owner, 2026-12-21; `t` on the metadata is the lead's choice, to confirm.)
+- **CH-124** [all] Groups are listed on the Groups screen only, never in the left menu (nested,
+  loose or at its end). Inside a channel a group shows only when it was created from that channel
+  or shared in it: its card in the conversation, and the channel's own list of groups. A group
+  whose channel or event isn't known is on the Groups screen like any other. (owner, 2026-12-22:
+  "groups should only be in the groups screen. Not on the left. They should only show up in a
+  channel whenever they are shared or created from that channel.") The count on Groups (bottom bar;
+  the laptop's left column) is how many of my groups have something unread, not the sum of their
+  messages. (lead, same day.) A guest, who has no Groups screen, keeps the groups they were let
+  into in their menu. "Shared" is the group's card posted in the channel (its `pod` tag); a pasted
+  link shows its box in the conversation only. (lead, same day.)
+- **CH-125** [apps] An open to-do on a phone is one scrolling screen, no drawer and no levels. The
+  top bar's second line says who is on it, the place it is in and how many pictures and files it
+  has; none of these is repeated under the title. An Everybody to-do reads "Everybody · 2 of 4
+  done · in #garden" there (CH-118's count; "2 done" in an open channel); whether I did it is what
+  the tick says, not the line. The tick is the only disc, level with the title's
+  first line. "Show more" / "Show less" sits under the to-do's text and files, never in the ⋯
+  menu: it opens in place the rest of a long text, "Add a picture or a file", the message it came
+  from, "Edit the to-do" and "Change the due date". The due date is the line under the title. Android's screen is the reference. (owner, 2026-12-22, to the Android agent,
+  then on the iPhone's TestFlight build: "The show more or less has no place in the ... menu. Like
+  for Android the assigned to and place should be in subtext of the top bar.")

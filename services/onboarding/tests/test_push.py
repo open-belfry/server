@@ -801,3 +801,16 @@ def test_the_groups_subscription_asks_for_to_do_comments(scene):
     rsvc, *_rest, w = scene
     kinds = [k for f in push.Runner(rsvc, w).groups_filters(True) for k in f["kinds"]]
     assert 2103 in kinds and 2101 not in kinds and 2100 not in kinds
+
+
+def test_a_notification_has_no_markdown_marks():
+    for text, shown in (
+        ("**A room in Etterbeek**\n\n_Talk_", "A room in Etterbeek\n\nTalk"),
+        ("## News\n> quoted, see [the page](https://a.test/x_y_z)", "News\nquoted, see the page"),
+        ("run `make up`, *now*", "run make up, now"),
+        (
+            "2 * 3 * 4, snake_case_name, https://a.test/b_c_d",
+            "2 * 3 * 4, snake_case_name, https://a.test/b_c_d",
+        ),
+    ):
+        assert push.unmarked(text) == shown

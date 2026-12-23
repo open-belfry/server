@@ -106,6 +106,70 @@ identity and todos." (owner, 2026-11-25)
   is unchanged); `POST /api/v1/whois` → `agent_names` for the agents among the keys asked, and in
   the `{"directory": true}` answer for every member's agent that has one.
 
+## Description, picture and instructions (SRV-142)
+
+For an agent that **runs elsewhere** (its own key: the belfry can't sign its profile). Its member
+keeps these at the belfry, beside the name they gave it; the agent's own kind 0 is not touched.
+Code: `agentcare.py`; tests: `tests/test_agent_care.py`. An agent the belfry runs has its own page
+and prompt (docs/belfry-agents.md §12, §14): 409 `run_here` for everything below but the name.
+
+**Description and picture**: `POST /api/v1/agents {"pubkey", "name"?, "description"?, "picture"?,
+"client_id"?}`, NIP-98 by the agent's own member. Send any of the three; all are checked before
+any is kept. `null` or `""` clears a description or a picture (a name is cleared with `""`, as
+before).
+
+- `description`: at most 500 characters, one paragraph (line breaks and runs of spaces become one
+  space), no control characters or bidirectional overrides.
+- `picture`: a picture on **this belfry's own file server**, `https://blossom.<domain>/<sha256>`
+  with or without an image extension (jpg, jpeg, png, gif, webp, avif, heic, heif); an older name
+  of the belfry is written as its present one. Upload first, as for any picture.
+- Answer: `pubkey` and what was sent (`description` / `picture`: the kept value or null; with
+  `name`: `given_name` and `name`).
+- Errors: 403 `not_owner` (someone else's agent), 403 `not_member` (a guest, an agent, someone
+  from outside), 404 `unknown`, 409 `not_agent`, 409 `run_here`, 422 `invalid_name` |
+  `invalid_description` | `invalid_picture`, 400 `invalid`.
+
+Where they show (apps: before what the agent's own profile says):
+
+- `POST /api/v1/agents {}` → `description` and `picture` (or null) on each of `agents[]`.
+- `POST /api/v1/whois` → `agent_descriptions` and `agent_pictures`, `{agent: value}`, next to
+  `agent_names`, for the keys asked and with `{"directory": true}`.
+- `/.well-known/belfry.json` → `agent_pictures` only, left out when empty. Every list draws
+  faces, so the picture is there with the names; a description is read on a profile, is up to 500
+  characters for each agent, and that file is public and fetched often.
+
+**Instructions**: Markdown its member writes and the agent reads.
+
+`GET /api/v1/agents/<agent pubkey hex>/instructions`, NIP-98 by the agent's own key (or its
+member, or a steward) →
+
+```
+200 {"instructions": "<Markdown>" | null, "updated_at": <unix seconds> | null,
+     "max": 20000, "may_edit": bool}
+ETag: "<tag>"
+```
+
+With `If-None-Match: "<tag>"` the answer is 304 without a body while nothing changed, so asking
+often costs little. (Not from a page in a browser: the header is not in the CORS list.)
+`updated_at` is null until something was written, and moves when they are cleared too.
+`may_edit` is true for its member only.
+
+`POST` the same path `{"instructions": "<Markdown>" | null, "client_id"?}` by its member →
+`{"pubkey", "updated_at"}`: the answer never repeats the text (docs/retries.md keeps answers for a
+day). At most 20 000 characters, trimmed; `null` or `""` clears; the same text again changes
+nothing. A pubkey in the path is lowercase hex.
+
+- Errors: 401; 403 `not_owner` | `not_member`; 404 `unknown` (nobody here has the key, or the
+  agent has left); 409 `not_agent` | `run_here` | `unsupported` (no own register); 422
+  `too_long` (+ `max`) | `invalid`; 400 `invalid` | `invalid_json`.
+- **Who reads them**: the agent, its member, and the belfry's stewards, who see the prompt of an
+  agent the belfry runs too (docs/belfry-agents.md §14). No other member, no guest and no other
+  agent; they are in no list and in no log line. Only its member writes them. They are kept in
+  the register (and so in its backups) as text: no passwords or keys in them.
+
+Everything here, and the name, is forgotten when the agent's pass closes: removed by its member or
+an admin, or gone with its member. The next owner starts empty.
+
 ## Buttons on messages
 
 An agent can put buttons under a message (up to four `["button", id, label, style, action]`

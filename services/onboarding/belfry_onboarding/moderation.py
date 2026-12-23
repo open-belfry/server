@@ -35,6 +35,7 @@ HEX = re.compile(r"^[0-9a-f]{64}$")
 PIN_NS = "belfry/pin"
 ENC_MSG = 8572  # a private group's message (docs/encrypted.md): signed by its author's account
 TODO = 2100
+NOTE = 30023  # a note (docs/notes.md) only with ["note", "1"]; without it, a proposal: never here
 # what people put in a channel and can be deleted one by one: messages (cards and e-mail cards
 # are kind 9), thread replies, polls, files, to-dos, reactions, edits, a private group's
 # messages. Not the group's own events (membership, roles, settings, labels), nor events and
@@ -90,13 +91,20 @@ def _by_ids(svc: Services, channel: str, ids: list[str]) -> list[dict[str, Any]]
     return _read(svc, [{"ids": part} for part in _chunks(ids, IDS_PER_FILTER)], channel)
 
 
-def _replies(svc: Services, channel: str, root: str) -> list[dict[str, Any]]:
+def _is_note(e: dict[str, Any]) -> bool:
+    return e.get("kind") == NOTE and events.tag(e, "note") == "1" and bool(events.tag(e, "d"))
+
+
+def _replies(svc: Services, channel: str, root: str, address: str = "") -> list[dict[str, Any]]:
     """The thread under ROOT: kind 1111 whose root (``E``) or parent (``e``) is ROOT, their own
-    replies, and an e-mail answer sent from a card (kind 9, ``e`` = the card, mail.sent_card)."""
+    replies, and an e-mail answer sent from a card (kind 9, ``e`` = the card, mail.sent_card).
+    ADDRESS: a note's (``30023:<author>:<d>``), whose thread names that (``A``), not a copy."""
     found: dict[str, dict[str, Any]] = {}
-    front = [root]
+    front = [] if address else [root]
     for _ in range(DEPTH):
         filters: list[dict[str, Any]] = []
+        if address and not found:
+            filters.append({"kinds": [1111], "#h": [channel], "#A": [address]})
         for part in _chunks(front, IDS_PER_FILTER):
             filters.append({"kinds": [1111], "#h": [channel], "#E": part})
             filters.append({"kinds": [1111, 9], "#h": [channel], "#e": part})
@@ -183,7 +191,8 @@ def delete(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]:
             return {"deleted": 0, "ids": [], "already": True}
         raise _error(404, "not_found", "No such message in this channel.")
     target = found[0]
-    if target.get("kind") not in DELETABLE:
+    note = _is_note(target)
+    if target.get("kind") not in DELETABLE and not note:
         raise _error(422, "not_deletable", "This can't be deleted here.")
     author = str(target.get("pubkey") or "")
 
@@ -203,7 +212,9 @@ def delete(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]:
 
     # the thread, and what the app names itself (a private group's replies and reactions are
     # encrypted: only the app knows which they are)
-    replies: list[dict[str, Any]] = _replies(svc, channel, target_id) if thread else []
+    d = events.tag(target, "d") or ""
+    address = f"{NOTE}:{author}:{d}" if note else ""
+    replies: list[dict[str, Any]] = _replies(svc, channel, target_id, address) if thread else []
     remaining = sum(1 for e in replies if not mine(e))
     replies = [e for e in replies if mine(e)]
     extra_ids = [x.lower() for x in also if x.lower() != target_id]
@@ -216,8 +227,18 @@ def delete(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]:
         if extra_ids
         else []
     )
+    # a note goes with every copy of it the relay still has: an older one must not come back
+    copies = (
+        [
+            e
+            for e in _read(svc, [{"kinds": [NOTE], "authors": [author], "#d": [d]}], channel)
+            if _is_note(e) and e.get("pubkey") == author and events.tag(e, "d") == d
+        ]
+        if note
+        else []
+    )
     messages: dict[str, dict[str, Any]] = {target_id: target}
-    for e in [*replies, *extra]:
+    for e in [*copies, *replies, *extra]:
         messages.setdefault(e["id"], e)
     hanging = _children(svc, channel, list(messages.values()))
     rest = [e["id"] for e in [*hanging, *list(messages.values())[1:]]]

@@ -50,6 +50,14 @@ def _no_dmarc_dns(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_kept_channel_creations():
+    """mailswitch.py keeps when a channel was made: not from one test to the next."""
+    from belfry_onboarding import mailswitch
+
+    mailswitch.forget()
+
+
+@pytest.fixture(autouse=True)
 def _no_outside_relays(monkeypatch):
     """No test dials a public relay: the outside-messages hub (outside.py), where a test starts
     it, finds nobody there. Its own tests give it fake relays."""
@@ -69,6 +77,15 @@ def _decisions_are_waited_for(monkeypatch):
     from belfry_onboarding import membership
 
     monkeypatch.setattr(membership, "DECIDE_WAIT", 30.0)
+
+
+@pytest.fixture(autouse=True)
+def _hosts_are_told_before_the_test_looks(monkeypatch):
+    """The hosts of an event hear of an application behind its answer (events._behind); tests
+    wait for it."""
+    from belfry_onboarding import events
+
+    monkeypatch.setattr(events, "BEHIND_WAIT", 30.0)
 
 
 @pytest.fixture(autouse=True)
@@ -346,3 +363,23 @@ def _an_unproven_address_may_be_asked_again(monkeypatch):
     from belfry_onboarding import webthreads
 
     monkeypatch.setattr(webthreads, "ASK_AGAIN_SECONDS", 0)
+
+
+@pytest.fixture(autouse=True)
+def _a_username_is_looked_up_before_the_answer(monkeypatch):
+    """usernamecode.py looks a username up and mails its code behind the answer; tests read the
+    mail right after it. Its limits don't carry over from one test to the next."""
+    from belfry_onboarding import usernamecode
+
+    monkeypatch.setattr(usernamecode, "IN_BACKGROUND", False)
+    usernamecode.PER_NAME._seen.clear()
+    usernamecode.PER_KEY._seen.clear()
+
+
+@pytest.fixture(autouse=True)
+def _pages_forms_need_no_proof_of_work(monkeypatch):
+    """The belfry's own forms want a proof of work their page's script makes (formguard.py):
+    tests post them without one; test_formguard checks the proof itself."""
+    from belfry_onboarding import formguard
+
+    monkeypatch.setattr(formguard, "check", lambda svc, form, proof: True)

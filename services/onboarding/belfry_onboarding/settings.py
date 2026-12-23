@@ -126,6 +126,17 @@ class Settings(BaseSettings):
         """Docker passes environment values as text; an empty or blank one is "off"."""
         return str(v or "").strip()
 
+    # The console's Website page with the versions of the website, going back to one, and
+    # "Publish a new version" (websitepage.py, docs/website-versions.md, SRV-143). Off: the page
+    # as it was before.
+    website_versions: bool = Field(default=False, alias="WEBSITE_VERSIONS")
+
+    @field_validator("website_versions", mode="before")
+    @classmethod
+    def _website_versions(cls, v: object) -> bool:
+        """Docker passes environment values as text: "1" is on; "0", an empty one: off."""
+        return str(v or "").strip().lower() in ("1", "true", "yes", "on")
+
     # The look of the pages (theme.py): one base look, Belfry's (THEME is not read here; the
     # host's `belfry apply` derives OSV_APPS and PASS_SIGNIN from it once), and the community's
     # own files (custom.css, logo, theme.json) in THEME_DIR (infra/data/theme).
@@ -446,6 +457,30 @@ class Settings(BaseSettings):
     # Pass info for the community apps (Keycast's "Your pass" card): bearer token of
     # GET /admin/partners/<id>/pass. Empty: the endpoint answers 503.
     pass_info_token: str = Field(default="", alias="PASS_INFO_TOKEN")
+
+    # Public forms (formguard.py, docs/public-forms.md): the most confirmation mails a day (UTC)
+    # to addresses no account here holds (0: none at all), and whether the website's and the
+    # apps' own calls must carry a proof of work too (the belfry's own pages always do).
+    confirm_mails_per_day: int = Field(default=100, alias="CONFIRM_MAILS_PER_DAY")
+    form_proof_required: bool = Field(default=False, alias="FORM_PROOF_REQUIRED")
+
+    @field_validator("confirm_mails_per_day", mode="before")
+    @classmethod
+    def _confirm_mails(cls, v: object) -> object:
+        """Docker passes environment values as text; an empty one is the default."""
+        if isinstance(v, str):
+            v = int(v.strip() or 100)
+        if isinstance(v, int) and v < 0:
+            raise ValueError("CONFIRM_MAILS_PER_DAY must be 0 or more")
+        return v
+
+    @field_validator("form_proof_required", mode="before")
+    @classmethod
+    def _form_proof_text(cls, v: object) -> object:
+        """Docker passes environment values as text; empty = off."""
+        if isinstance(v, str):
+            return v.strip().lower() in ("1", "true", "yes", "on")
+        return v
 
     log_level: str = Field(default="info", alias="LOG_LEVEL")
     reconcile_days: int = Field(default=30, alias="RECONCILE_DAYS")

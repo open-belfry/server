@@ -125,3 +125,14 @@ Prefix `PRIV`. Rules about what never shows, never leaves, never gets fetched. B
 - **PRIV-51** [server] A mailbox is stored under a random name, never the member's name or key.
 - **PRIV-52** [server] No plaintext login: TLS on 993 and 465, STARTTLS required on 587 before
   AUTH.
+- **PRIV-53** [server] On the public website, e-mail addresses outside the belfry's own domains
+  and phone numbers people wrote in a message are hidden ("[e-mail hidden]", "[phone number
+  hidden]"): in the belfry's own pages of a public channel, in the JSON a community's website
+  reads (`/api/v1/requests`), and in the updates of the belfry's homepage. The message itself is
+  not changed: members read it whole in the chat, its author reads it whole on the website. An
+  event's description is its hosts' own text and is left as written. (owner, 2026-12-22.)
+- **PRIV-54** [apps] It is clear when what I write will be public. While the text field has the
+  focus, a line right above it says "Public on <short address>" with an information icon; the icon
+  explains that anyone on the web can read it and asks not to post private information (address,
+  phone number, e-mail). In a channel that is published on the website, and when answering any
+  message of it (thread, reply, comment). (owner, 2026-12-22.)

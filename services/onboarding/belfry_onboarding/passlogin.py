@@ -207,9 +207,10 @@ def page(svc: Services, f: dict[str, Any], note: str = "", passkey: bool = True)
 <h1>Check your inbox</h1>
 <p class="muted">Type the 6-digit code we sent to <strong class="to">{to}</strong>.{mailproviders.sentence(sender)}</p>
 <form novalidate><div class="otp">{boxes}</div><p class="err" role="alert"></p>
-<div class="actions"><button class="btn" type="submit">Verify</button>
-<button type="button" class="quiet" data-again>Send a new code</button>{mailproviders.button(sender, pending["email"] if pending else "")}</div></form>
-<a href="#" class="quiet center" data-go="email">Use another e-mail</a></section>
+<div class="actions"><button class="btn" type="submit">Verify</button></div></form>
+<div class="rows"><button type="button" class="quiet" data-again>Send a new code</button>
+{mailproviders.button(sender, pending["email"] if pending else "")}
+<a href="#" class="quiet" data-go="email">Use another e-mail</a></div></section>
 
 <section data-step="other" hidden>
 <a href="#" class="quiet" data-go="email">‹ Back to e-mail</a>

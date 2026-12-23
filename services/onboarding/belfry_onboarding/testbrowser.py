@@ -162,10 +162,12 @@ def _by_address(base: str) -> str:
     raise Unreachable("no address")
 
 
-def connect(settings: Any, allowed: Callable[[str], bool]) -> CdpBrowser:
+def connect(
+    settings: Any, allowed: Callable[[str], bool], make: Callable[..., Any] | None = None
+) -> CdpBrowser:
     """A private window in the tests' browser. ALLOWED(host): whether a request may go there
     (the belfry's own names). NotSetUp when this belfry has none, Unreachable when it does
-    not answer."""
+    not answer. MAKE: another kind of window (siteshots.py)."""
     base = (getattr(settings, "tests_browser_url", "") or "").strip().rstrip("/")
     if not base:
         raise NotSetUp
@@ -182,7 +184,7 @@ def connect(settings: Any, allowed: Callable[[str], bool]) -> CdpBrowser:
         ws = wsync.connect(ws_url, open_timeout=10, max_size=MAX_MESSAGE)
     except Exception as exc:  # noqa: BLE001 — whatever the socket says
         raise Unreachable(type(exc).__name__) from None
-    browser = CdpBrowser(ws, allowed)
+    browser = (make or CdpBrowser)(ws, allowed)
     try:
         browser.start()
     except Exception as exc:  # noqa: BLE001
