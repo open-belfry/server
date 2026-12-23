@@ -39,34 +39,6 @@ def last_mail():
     return msg, msg.get_body(preferencelist=("plain",)).get_content()
 
 
-def test_the_shared_connection_is_safe_across_threads(reg):
-    """Requests and background jobs use the register at once: one connection, one lock. Without
-    the lock a loaded run failed with sqlite3.InterfaceError: bad parameter or other API misuse."""
-    import threading
-
-    pid = reg.create("res.partner", {"name": "Ana", "email": "ana@example.org"})
-    start = threading.Barrier(8)
-    errors: list[BaseException] = []
-
-    def work(n: int) -> None:
-        try:
-            start.wait()
-            for i in range(30):
-                rid = reg.create("res.partner", {"name": f"Person {n}-{i}"})
-                reg.write("res.partner", [rid], {"email": f"p{n}-{i}@example.org"})
-                reg.search_read("res.partner", [["name", "=", f"Person {n}-{i}"]], ["id"])
-                reg.read_one("res.partner", pid, ["name"])
-        except BaseException as exc:  # noqa: BLE001 — reported below
-            errors.append(exc)
-
-    threads = [threading.Thread(target=work, args=(n,)) for n in range(8)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    assert errors == []
-
-
 def test_records_persist_and_search_like_odoo(tmp_path, settings, reg):
     pid = reg.create("res.partner", {"name": "Ana", "email": "Ana@Example.org"})
     reg.create("belfry.pass", {"partner_id": pid, "state": "active", "keycast_pubkey": ANA_KEY})

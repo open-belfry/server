@@ -89,7 +89,9 @@ page's URL on this host (a query included when asked), `method` = GET (or HEAD).
 up in the passes that carry it (an agent's own key on its agent pass), and `may_enter` decides;
 the answer is the same page a session gets (or the fixed page when the key may not enter). No
 cookie is set and nothing is remembered: every request signs again. A missing or wrong
-authorization is 401.
+authorization is 401. Only the key of a pass that still counts reads: the key of a pass someone
+closed (a lost or replaced key, a removal) gets the fixed page, even when its person may still
+enter otherwise.
 
 ## Who gets in
 

@@ -604,6 +604,25 @@ def test_a_key_that_may_not_enter_gets_the_members_page_only(rsvc, hosts):
     assert "SECRET" not in r.text
 
 
+def test_the_key_of_a_closed_pass_reads_nothing(rsvc, hosts):
+    """The person may still enter (another pass is active), but the key of the pass someone
+    closed is not theirs to read with any more: a lost or replaced key opens nothing."""
+    put(rsvc, {"/rules.md": "Be kind."})
+    old = PrivateKey()
+    partner, pub = person(rsvc, "Ana", "ana@example.org")
+    give(rsvc, partner, pub, tier="member")
+    give(
+        rsvc,
+        partner,
+        old.public_key_xonly.format().hex(),
+        "revoked",
+        tier="member",
+        revoke_reason="a key that was lost",
+    )
+    r = with_key(hosts, old, MEMBERS + "/rules.md").get("/rules.md")
+    assert r.status_code == 403 and "Be kind." not in r.text
+
+
 def test_a_key_authorization_must_name_this_page_and_method(rsvc, hosts):
     put(rsvc, {"/rules.md": "Be kind."})
     key = PrivateKey()

@@ -1096,15 +1096,21 @@ def _session(request: Request) -> dict[str, Any] | None:
 
 def partner_of_key(svc: Services, pubkey: str) -> int:
     """The contact of PUBKEY when that person may enter the pages, else 0. A key rides the pass
-    that carries it (a member's, an agent's own key on its agent pass, a guest's)."""
+    that carries it (a member's, an agent's own key on its agent pass, a guest's), and only a
+    pass that still counts (``_counts``): the key of a pass someone closed reads nothing, even
+    when its person may still enter with another key or by signing in."""
     ids: set[int] = set()
     for field in ("keycast_pubkey", "own_pubkey"):
         try:
-            rows = svc.odoo.search_read("belfry.pass", [[field, "=", pubkey]], ["partner_id"])
+            rows = svc.odoo.search_read(
+                "belfry.pass", [[field, "=", pubkey]], ["partner_id", "state", "revoke_reason"]
+            )
         except Exception as exc:  # noqa: BLE001 — the register can't be read: nobody is let in
             log.warning("members' pages: the register could not be read: %s", type(exc).__name__)
             return 0
-        ids |= {int(pid) for r in rows if (pid := m2o_id(r.get("partner_id")))}
+        ids |= {
+            int(pid) for r in rows if _counts(r) and (pid := m2o_id(r.get("partner_id")))
+        }
     return next((pid for pid in sorted(ids) if may_enter(svc, pid)), 0)
 
 
