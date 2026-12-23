@@ -178,7 +178,6 @@ ENDED_QUIETLY = frozenset(
         "became a member",  # guests.became_member: the guest passes of someone now a member
         "signed in with their own account",  # guests: the placeholder of a guest who had one
         "moved to the account of the same address",  # sales: two contacts of one person
-        "their member left",  # agents.closed: an agent whose member's membership ended
     }
 )
 # A pass an admin, a steward or (for an agent) its member closed: the person was taken out.
@@ -199,6 +198,7 @@ _PASS_FIELDS = (
     "own_pubkey",
     "revoke_reason",
     "guest_inviter",
+    "guest_agent",
 )
 DEPTH = 6  # how far "invited by someone who was invited by…" is followed
 CACHE_SECONDS = 30.0
@@ -261,6 +261,8 @@ def may_enter(svc: Services, partner_id: int | None) -> bool:
     they brought in. An inviter an admin removed later is out themselves; their guests stay.
     Only a person's OWN removal puts that person out.
 
+    An agent (a member's own, or one invited as a guest) is in only while its pass is active.
+
     A pass counts while it is ``active``, and still once it is ``expired`` or was closed by the
     register's own bookkeeping (ENDED_QUIETLY): "ever" accepted. A ``pending`` pass (nobody
     accepted yet, or the address is not confirmed) never counts.
@@ -318,8 +320,11 @@ def _passes(svc: Services, domain: list[list[Any]]) -> list[dict[str, Any]]:
 
 
 def _counts(p: dict[str, Any]) -> bool:
-    """This pass says "accepted", today or once (see may_enter)."""
+    """This pass says "accepted", today or once (see may_enter). An agent's says it only while
+    it is active: an agent reads for its member, so it is out when the member leaves."""
     state = p.get("state")
+    if p.get("tier") == "agent" or p.get("guest_agent"):
+        return state == "active"
     if state in ("active", "expired"):
         return True
     return state == "revoked" and (p.get("revoke_reason") or "") in ENDED_QUIETLY
@@ -1099,18 +1104,18 @@ def partner_of_key(svc: Services, pubkey: str) -> int:
     that carries it (a member's, an agent's own key on its agent pass, a guest's), and only a
     pass that still counts (``_counts``): the key of a pass someone closed reads nothing, even
     when its person may still enter with another key or by signing in."""
+    from . import core
+
     ids: set[int] = set()
     for field in ("keycast_pubkey", "own_pubkey"):
         try:
             rows = svc.odoo.search_read(
-                "belfry.pass", [[field, "=", pubkey]], ["partner_id", "state", "revoke_reason"]
+                "belfry.pass", [[field, "=", pubkey]], core.pass_fields(svc, *_PASS_FIELDS)
             )
         except Exception as exc:  # noqa: BLE001 — the register can't be read: nobody is let in
             log.warning("members' pages: the register could not be read: %s", type(exc).__name__)
             return 0
-        ids |= {
-            int(pid) for r in rows if _counts(r) and (pid := m2o_id(r.get("partner_id")))
-        }
+        ids |= {int(pid) for r in rows if _counts(r) and (pid := m2o_id(r.get("partner_id")))}
     return next((pid for pid in sorted(ids) if may_enter(svc, pid)), 0)
 
 
