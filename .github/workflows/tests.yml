@@ -33,18 +33,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          enable-cache: false
-      - name: Install (from uv.lock, nothing newer)
-        run: uv sync --frozen --extra dev --python 3.12
+          python-version: "3.12"
+      - name: Install (as the service's Dockerfile does, from pyproject.toml)
+        run: pip install --no-cache-dir ".[dev]"
       - name: Tests, one file per process
         env:
           BELFRY_TEST_SIGNER: ${{ matrix.signer }}
         run: |
           failed=""
           for f in tests/test_*.py; do
-            if ! uv run --frozen --no-sync pytest -q -p no:cacheprovider "$f" > out.txt 2>&1; then
+            if ! python -m pytest -q -p no:cacheprovider "$f" > out.txt 2>&1; then
               failed="$failed $f"
               echo "::group::FAILED $f"; tail -60 out.txt; echo "::endgroup::"
             else
