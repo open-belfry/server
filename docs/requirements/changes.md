@@ -35,6 +35,9 @@ Nothing in this chapter is built unless a line says so; the contract will be `do
 - **CHG-4** [server] On the issues and proposals pages every named person shows with a small
   avatar that opens their profile. "Also show small avatars. Make them clickable to go to their
   profile." (owner, 2026-12-07, on the canvas) → boards issues/*, proposals/*
+  Built 2026-12-21: their profile picture, else the default drawn from their key, beside the
+  name, both linking to `https://chat.<domain>/u/<username>` (webthreads `_faces`, `_person`);
+  an e-mail sender from outside has no profile and no avatar.
 - **CHG-5** [all] Issues, proposals and their comments take tags (hashtags). A person writes a
   hashtag in the text, or adds or removes one through the interface; the interface does it by
   posting a reply that carries the change, so the timeline always shows who added or removed a

@@ -691,6 +691,10 @@ STYLE = """<style>
 .wt-list li{padding:12px 14px;border-top:1px solid var(--border,#e4e4e7)}.wt-list li:first-child{border-top:0}
 .wt-list a{font-weight:600;text-decoration:none;color:inherit;font-size:16px}
 .wt-meta{font-size:13px;color:var(--muted,#71717a);margin-top:2px}
+.wt-person{display:inline-flex;align-items:center;gap:5px;color:inherit;text-decoration:none;vertical-align:middle}
+a.wt-person:hover{text-decoration:underline}
+.wt-person img{width:20px;height:20px;border-radius:50%;object-fit:cover;background:var(--surface,#fafafa)}
+.wt-c .h .wt-person{font-weight:600}.wt-c .h .wt-person img{width:18px;height:18px}
 .wt-role{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:99px;border:1px solid var(--border,#e4e4e7);margin-left:4px;vertical-align:1px;text-transform:lowercase}
 .wt-role.admin{background:#09090b;color:#fff;border-color:#09090b}.wt-role.member{background:#dcfce7;border-color:#bbf7d0;color:#166534}
 .wt-role.external{background:#fef3c7;border-color:#fde68a;color:#92400e}
@@ -732,6 +736,107 @@ ICON_REPLIES = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="tru
 def _role(role: str) -> str:
     label = {"external": "from outside", "persona": "test persona"}.get(role, role)
     return f'<span class="wt-role {E(role)}">{E(label)}</span>' if role else ""
+
+
+def _face_user(svc: Services, key: str, raw: Any) -> str:
+    """The username a public page may link KEY to (CHG-4): their profile's ``nip05`` only when
+    it is at this belfry's own domain and the belfry's record says the name is this key's. A
+    stranger claiming ``ana@belfry.test`` or an address elsewhere links nowhere."""
+    from . import usernames, villagers
+
+    addr = str(raw or "").strip().lower()
+    if addr.count("@") != 1:
+        return ""
+    local, domain = addr.split("@")
+    own = (svc.settings.nip05_domain or "").strip().lower().strip(".")
+    if not local or not own or domain.strip(".") != own:
+        return ""
+    if not usernames.VALID.fullmatch(local):
+        return ""
+    try:
+        found = villagers.find(svc, local)
+    except Exception:  # noqa: BLE001 — no link then
+        found = None
+    if found is not None:
+        return local if found["pubkey"] == key else ""
+    # a name the signer holds for this key whose owner has no page of their own (a guest)
+    try:
+        return local if villagers._username_key(svc, local) == key else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _faces(svc: Services, keys: set[str]) -> dict[str, tuple[str, str]]:
+    """For each of KEYS (CHG-4): (the src of their small avatar, their username) as a **public**
+    page may show them. Only a person the belfry has an account for whose profile is ``listed``
+    or ``public`` (docs/website-accounts.md, "Villagers: profile pages") gets a face and a
+    profile link; a ``private`` profile, or a key that is no account here, is the name alone.
+    The avatar is a picture the belfry keeps itself (its Blossom), else the default drawn from
+    their key: never an outside address (the page CSP allows the belfry's own, and an outside
+    picture would leak visitors' addresses). The username is from the belfry's own record (never
+    a key, UI-30). The groups key (an e-mail sender) is no person: none."""
+    from . import avatar, notes, villagers
+
+    gk = _groups_pubkey(svc)
+    wanted = sorted(k for k in keys if k and k != gk and re.fullmatch(r"[0-9a-f]{64}", k))
+    if not wanted:
+        return {}
+    allowed: list[str] = []
+    for k in wanted:
+        try:
+            acct = villagers._account_of_key(svc, k)
+            level = (
+                villagers.visibility_of(villagers._contact(svc, acct["partner"]))
+                if acct is not None
+                else "private"
+            )
+        except Exception:  # noqa: BLE001 — no face then
+            continue
+        if level in ("listed", "public"):
+            allowed.append(k)
+    if not allowed:
+        return {}
+    latest: dict[str, tuple[int, dict[str, Any]]] = {}
+    got = _relay(svc)
+    if got is not None:
+        relay, sign = got
+        try:
+            for e in relay.query([{"kinds": [0], "authors": allowed, "limit": 1000}], sign) or []:
+                if e.get("pubkey") not in allowed:
+                    continue
+                try:
+                    c = json.loads(e.get("content") or "{}")
+                except ValueError:
+                    continue
+                if not isinstance(c, dict) or e["created_at"] < latest.get(e["pubkey"], (0, {}))[0]:
+                    continue
+                latest[e["pubkey"]] = (e["created_at"], c)
+        except Exception:  # noqa: BLE001 — a picture is a nicety; the default still shows
+            latest = {}
+    out: dict[str, tuple[str, str]] = {}
+    for k in allowed:
+        c = latest.get(k, (0, {}))[1]
+        raw = c.get("picture")
+        pic = notes._picture(svc, raw) if isinstance(raw, str) else None
+        out[k] = (
+            pic or avatar.avatar_url(svc.settings.public_url, k),
+            _face_user(svc, k, c.get("nip05")),
+        )
+    return out
+
+
+def _person(svc: Services, faces: dict[str, tuple[str, str]], pubkey: str, name: str) -> str:
+    """NAME as the page shows a person (CHG-4): a small avatar and the name, opening their
+    profile on the chat by username. Just the name when there is no avatar for them; the
+    avatar alone (no link) when no username is known."""
+    src, user = faces.get(pubkey, ("", ""))
+    if not src:
+        return E(name)
+    img = f'<img src="{E(src)}" alt="">'
+    if not user:
+        return f'<span class="wt-person">{img}{E(name)}</span>'
+    href = f"https://chat.{svc.settings.nip05_domain}/u/{quote(user, safe='')}"
+    return f'<a class="wt-person" href="{E(href)}">{img}{E(name)}</a>'
 
 
 def _ago(ts: int) -> str:
@@ -894,6 +999,7 @@ def list_page(
         shown.sort(key=lambda e: max(e["created_at"], last.get(e["id"], 0)), reverse=True)
         shown = shown[:MAX_THREADS]
         names, roles = _who(svc, shown)
+        faces = _faces(svc, {e["pubkey"] for e in shown})
         items = []
         for e in shown:
             who, role = _author(svc, e, names, roles)
@@ -904,7 +1010,7 @@ def list_page(
                 f"<li>{icon}<div>"
                 f'<a class="t" href="/{E(slug)}/{E(e["id"])}">{E(_title(e))}</a>'
                 f'<div class="wt-meta">#{numbers.get(e["id"], "")} opened {_when(e["created_at"])}'
-                f" by {E(who)}{_role(role)}</div></div>{replies_n}</li>"
+                f" by {_person(svc, faces, e['pubkey'], who)}{_role(role)}</div></div>{replies_n}</li>"
             )
         if not public:
             body += '<p class="wt-note">These were posted while the channel was public.</p>'
@@ -967,12 +1073,13 @@ def thread_page(
         key=lambda e: e["created_at"],
     )
     names, roles = _who(svc, [root, *comments])
+    faces = _faces(svc, {e["pubkey"] for e in [root, *comments]})
 
     def card(e: dict[str, Any]) -> str:
         who, role = _author(svc, e, names, roles)
         mark = ' · <span class="wt-edited">edited</span>' if e.get("edited_at") else ""
         return (
-            f'<div class="wt-c"><div class="h"><b>{E(who)}</b>{_role(role)} · {_ago(e["created_at"])}{mark}</div>'
+            f'<div class="wt-c"><div class="h"><b>{_person(svc, faces, e["pubkey"], who)}</b>{_role(role)} · {_ago(e["created_at"])}{mark}</div>'
             f'<div class="b">{followers.text_html(_body(e))}</div></div>'
         )
 
