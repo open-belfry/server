@@ -69,6 +69,10 @@ Nothing in this chapter is built unless a line says so; the contract will be `do
   proposal or any comment and expand and remember that for a given version. So if new version
   or edit of a comment it goes back to default expanded." (owner, 2026-12-07, on the canvas)
   → board proposals/one-phone-dark. Remembered on the device (lead, to confirm).
+  Built on the server 2026-12-21: the thread page's header names who took part and the
+  comment count, linking to the comments; the proposal and every comment fold, and the page
+  keeps each version's choice on the device, so a new version or an edit opens again
+  (webthreads.py). The apps' own cards are theirs to change.
 
 ## Proposals
 

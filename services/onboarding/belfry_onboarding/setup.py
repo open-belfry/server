@@ -246,6 +246,7 @@ def write_pending(settings: Any, values: dict[str, str], by: str) -> list[str]:
     text = "".join(line(k, v) for k, v in merged.items()) + line("BELFRY_BY", by)
     tmp = folder / f".pending.{secrets.token_hex(4)}"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o660)
+    os.fchmod(fd, 0o660)  # the umask of whoever runs the service never decides this file's mode
     with os.fdopen(fd, "w") as f:
         f.write(text)
     os.replace(tmp, pending)

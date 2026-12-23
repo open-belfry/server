@@ -4,6 +4,8 @@ Odoo; the invite page (invite.py) and the free activation (core.activate_free_pa
 from __future__ import annotations
 
 import re
+import threading
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -60,6 +62,40 @@ def test_records_persist_and_search_like_odoo(tmp_path, settings, reg):
     assert again.call("belfry.shift", "belfry_shift_board", []) == []
     assert again.call("belfry.pass", "belfry_steward_volunteers", []) == []
     assert again.call("belfry.shift", "belfry_volunteer_of_partner", [pid]) is False
+
+
+def test_a_read_waits_for_another_threads_write(reg):
+    """One connection serves requests and background jobs: a read never runs inside another
+    thread's write (it could return an empty row, or none of the pass just written)."""
+    started, release, read_started = threading.Event(), threading.Event(), threading.Event()
+    real = reg._dispatch
+    seen: list[list[dict]] = []
+
+    def slow(model, method, args, kwargs):
+        started.set()
+        assert release.wait(5)
+        return real(model, method, args, kwargs)
+
+    def writer():
+        reg._dispatch = slow
+        reg.execute_kw("res.partner", "create", [{"name": "Ada"}])
+
+    def reader():
+        read_started.set()
+        seen.append(reg._all("res.partner"))
+
+    w = threading.Thread(target=writer)
+    w.start()
+    assert started.wait(5)
+    r = threading.Thread(target=reader)
+    r.start()
+    assert read_started.wait(5)
+    time.sleep(0.2)
+    assert r.is_alive(), "the read ran inside another thread's write"
+    release.set()
+    w.join(5)
+    r.join(5)
+    assert [p["name"] for p in seen[0]] == ["Ada"]
 
 
 def test_the_steward_dashboard_opens_without_odoo(rsvc):

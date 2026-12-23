@@ -637,6 +637,21 @@ def _author(
     return names.get(e["pubkey"]) or "Someone", roles.get(e["pubkey"], "")
 
 
+def _participants(
+    svc: Services, events: list[dict[str, Any]], names: dict[str, str], roles: dict[str, str]
+) -> str:
+    """Who took part, once each, in the order they first wrote: "Mia, Eve"."""
+    seen: set[tuple[str, str]] = set()
+    out: list[str] = []
+    for e in events:
+        who, role = _author(svc, e, names, roles)
+        if (who, role) in seen:
+            continue
+        seen.add((who, role))
+        out.append(f"{E(who)}{_role(role)}")
+    return ", ".join(out)
+
+
 def _title(e: dict[str, Any]) -> str:
     subject = _tag(e, "subject")
     if subject:
@@ -696,8 +711,14 @@ STYLE = """<style>
 .wt-role.external{background:#fef3c7;border-color:#fde68a;color:#92400e}
 .wt-role.persona{background:#e0e7ff;border-color:#c7d2fe;color:#3730a3}
 .wt-c{border:1px solid var(--border,#e4e4e7);border-radius:10px;margin:0 0 12px}
-.wt-c .h{padding:8px 12px;border-bottom:1px solid var(--border,#e4e4e7);font-size:14px;background:var(--surface,#fafafa);border-radius:10px 10px 0 0}
+.wt-c .h{display:block;padding:8px 12px;border-bottom:1px solid var(--border,#e4e4e7);font-size:14px;background:var(--surface,#fafafa);border-radius:10px 10px 0 0}
+.wt-c summary{list-style:none;cursor:pointer}.wt-c summary::-webkit-details-marker{display:none}
+.wt-c summary::after{content:"▸";float:right;margin-left:8px;color:var(--muted,#71717a)}
+.wt-c[open] summary::after{content:"▾"}
+.wt-c:not([open]) .h{border-bottom:0;border-radius:10px}
 .wt-c .b{padding:10px 12px;overflow-wrap:anywhere}
+.wt-people{font-size:14px;margin:0 0 14px;color:var(--muted,#71717a)}
+.wt-people a{color:inherit;font-weight:600;text-decoration:none}.wt-people a:hover{text-decoration:underline}
 .wt-form label{display:block;margin:10px 0 4px;font-weight:600;font-size:14px}
 .wt-form input,.wt-form textarea{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--border,#e4e4e7);border-radius:8px;background:var(--surface,#fff);color:inherit}
 .wt-form button{margin-top:12px}
@@ -727,6 +748,20 @@ STYLE = """<style>
 ICON_OPEN = '<svg class="wt-ico open" viewBox="0 0 16 16" aria-label="Open"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>'
 ICON_CLOSED = '<svg class="wt-ico closed" viewBox="0 0 16 16" aria-label="Closed"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5 8.2l2 2 4-4.2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>'
 ICON_REPLIES = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 3h11v7.5h-6L4.5 13v-2.5h-2z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>'
+
+# Each folded card keeps its choice on the device, under its version's key (CHG-9). A new
+# version or an edit has a new key: it opens again.
+KEEP_FOLDED = """<script>
+(() => {
+  for (const d of document.querySelectorAll('details[data-keep]')) {
+    const k = 'belfry:wt:open:' + d.dataset.keep;
+    try { if (localStorage.getItem(k) === '0') d.open = false; } catch (_) {}
+    d.addEventListener('toggle', () => {
+      try { localStorage.setItem(k, d.open ? '1' : '0'); } catch (_) {}
+    });
+  }
+})();
+</script>"""
 
 
 def _role(role: str) -> str:
@@ -967,21 +1002,35 @@ def thread_page(
         key=lambda e: e["created_at"],
     )
     names, roles = _who(svc, [root, *comments])
+    n = len(comments)
+    count = "No comments yet" if not n else ("1 comment" if n == 1 else f"{n} comments")
+    people = _participants(svc, [root, *comments], names, roles)
+    header = (
+        f'<p class="wt-people"><a href="#comments">{count}</a>'
+        + (f" · {people}" if people else "")
+        + "</p>"
+    )
 
     def card(e: dict[str, Any]) -> str:
         who, role = _author(svc, e, names, roles)
         mark = ' · <span class="wt-edited">edited</span>' if e.get("edited_at") else ""
+        # the choice to fold is kept per version: an edit (or a new version) has a new key,
+        # so it shows expanded again (CHG-9)
+        version = f"{e['id']}:{e.get('edited_at') or 0}"
         return (
-            f'<div class="wt-c"><div class="h"><b>{E(who)}</b>{_role(role)} · {_ago(e["created_at"])}{mark}</div>'
-            f'<div class="b">{followers.text_html(_body(e))}</div></div>'
+            f'<details class="wt-c" open data-keep="{E(version)}">'
+            f'<summary class="h"><b>{E(who)}</b>{_role(role)} · {_ago(e["created_at"])}{mark}</summary>'
+            f'<div class="b">{followers.text_html(_body(e))}</div></details>'
         )
 
     body = (
         f'<p class="wt-note"><a href="/{E(slug)}">← {E(site["name"])}</a></p><h1>{E(_title(root))}</h1>'
         + (f'<p class="notice" role="status">{E(note)}</p>' if note else "")
+        + header
         + _offer_details(root)
         + card(root)
-        + "".join(card(c) for c in comments)
+        + f'<div id="comments" class="wt-comments">{"".join(card(c) for c in comments)}</div>'
+        + KEEP_FOLDED
     )
     if mine:
         body += f"""<form class="wt-form" method="post" action="/{E(slug)}/{E(root_id)}?k={E(k)}">

@@ -691,3 +691,65 @@ def test_an_unproven_address_gets_one_mail_a_day_and_old_ones_are_forgotten(worl
         left = webthreads._params_under(svc, "belfry.web.pending.")
         assert len(left) == 1 and "posted" in next(iter(left.values()))
         assert not webthreads._params_under(svc, webthreads.ASKED)
+
+
+def test_a_thread_names_who_took_part_and_keeps_each_versions_fold(world):
+    """CHG-9: the header says who took part and how many comments; every card folds, and the
+    choice is kept per version (an edit opens again)."""
+    svc, relay = world
+    setting(relay, MEMBER, at=11)
+    root_id, comment_id = "1" * 64, "2" * 64
+    relay.events += [
+        {
+            "id": root_id,
+            "kind": 9,
+            "pubkey": MEMBER,
+            "created_at": 1_800_000_100,
+            "content": "A tool library\n\nLet's share tools.",
+            "tags": [["h", "props"], ["subject", "A tool library"]],
+        },
+        {
+            "id": comment_id,
+            "kind": 1111,
+            "pubkey": ADMIN,
+            "created_at": 1_800_000_200,
+            "content": "Yes, please.",
+            "tags": [
+                ["h", "props"],
+                ["E", root_id, "", GK],
+                ["K", "9"],
+                ["e", root_id],
+                ["k", "9"],
+            ],
+        },
+        {
+            "id": "3" * 64,
+            "kind": 0,
+            "pubkey": ADMIN,
+            "created_at": 1,
+            "tags": [],
+            "content": '{"name":"Ada"}',
+        },
+    ]
+    with TestClient(create_app(svc), base_url="https://belfry.test") as c:
+        page = c.get(f"/ideas/{root_id}").text
+    assert 'href="#comments"' in page and "1 comment" in page
+    assert "Mia" in page and "Ada" in page and 'id="comments"' in page
+    assert page.count('<details class="wt-c" open') == 2
+    assert f'data-keep="{root_id}:0"' in page and f'data-keep="{comment_id}:0"' in page
+    assert "localStorage" in page and "belfry:wt:open:" in page
+    # the author's edit is a new version: a new key, so the card opens again
+    relay.events.append(
+        {
+            "id": "4" * 64,
+            "kind": 1010,
+            "pubkey": ADMIN,
+            "created_at": 1_800_000_300,
+            "content": "Yes, please!",
+            "tags": [["h", "props"], ["e", comment_id], ["k", "1111"]],
+        }
+    )
+    with TestClient(create_app(svc), base_url="https://belfry.test") as c:
+        page = c.get(f"/ideas/{root_id}").text
+    assert f'data-keep="{comment_id}:1800000300"' in page
+    assert f'data-keep="{comment_id}:0"' not in page
