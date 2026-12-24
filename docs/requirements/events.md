@@ -212,6 +212,11 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   questions, or the ticket's own `prompt`), free and joined tickets included; the same thread as
   an application's, one per person and event; the checkout names the thread, the answers never
   pass through the belfry. → docs/event-applications.md §4b, docs/sales.md §20
+- **EV-110** [all] The start and end dates of a ticket's price and of a discount code are always
+  inclusive (the owner, 2026-12-24): "until 31 December" is valid for all of 31 December. On the
+  wire `until` stays exclusive, so it is written as the midnight after that day, by date and in the
+  event's own time zone (the device's only when the event has none), and shown as the day of
+  `until` minus one second. A form with dated prices says which days have no price at all.
 - **EV-75** [all] Discount codes (EV-73), the lead's choices the owner approved with the boards
   (2026-12-16): the code field sits in a "Your order" step between Buy and payment; no code on a
   ticket the hosts must approve; a paused code tells the buyer "This code is paused"; when a buyer

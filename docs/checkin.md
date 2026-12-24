@@ -602,7 +602,8 @@ place.
   currency; ignored for hours and own labels). Without `included` the price is before VAT and is
   shown as "€50 + 21% VAT"; with it, "€50 incl. 21% VAT". No `vat` tag = no VAT stated.
 - `["price_at", "<amount>", "<currency>", "<from>", "<until>"]`, any number of them: a price for
-  a while. `from` / `until` are unix seconds, either may be empty. The first `price_at` (in tag
+  a while. `from` / `until` are unix seconds, either may be empty. `until` is exclusive: for "until 31
+  December" write the midnight after it, in the event's time zone (EV-110). The first `price_at` (in tag
   order) whose time it is gives the current price; otherwise the plain `price` tag does. A ticket
   with `price_at` tags only, none of them current, is not on sale: `/join` and `/apply` answer
   409 `not_on_sale`. An unreadable `price_at` makes the ticket priced with no readable amount.
