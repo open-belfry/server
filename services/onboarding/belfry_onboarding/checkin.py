@@ -906,6 +906,20 @@ def attendees(svc: Services, ev: events.Event, caller: str) -> dict[str, Any]:
     }
 
 
+def _by_pass(
+    svc: Services, tks: list[events.Ticket], have: dict[str, str | None], code: str
+) -> str | None:
+    """Whose pass CODE is (EV-109): someone who holds a ticket of this event that ``requires``
+    a ticket of another one (a day of a pass) may show the pass's own QR here. One card for all
+    the days; the day still has to be theirs, and it is this event they are checked in to."""
+    needs = {t.d: t.requires["event"] for t in tks if t.requires and t.requires["ok"]}
+    for p, ticket in have.items():
+        d = needs.get(ticket or "")
+        if d and hmac.compare_digest(ticket_code(svc, d, p), code):
+            return p
+    return None
+
+
 def checkin(svc: Services, ev: events.Event, caller: str, data: dict[str, Any]) -> dict[str, Any]:
     from .holder_invites import ApiError
 
@@ -925,6 +939,8 @@ def checkin(svc: Services, ev: events.Event, caller: str, data: dict[str, Any]) 
             who = next(
                 (p for p in have if hmac.compare_digest(ticket_code(svc, ev.d, p), code)), None
             )
+            if who is None:
+                who = _by_pass(svc, tks, have, code)
     else:
         p = str(pubkey).strip().lower()
         who = p if HEX.match(p) and p in have else None

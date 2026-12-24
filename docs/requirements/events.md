@@ -212,6 +212,11 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   questions, or the ticket's own `prompt`), free and joined tickets included; the same thread as
   an application's, one per person and event; the checkout names the thread, the answers never
   pass through the belfry. → docs/event-applications.md §4b, docs/sales.md §20
+- **EV-109** [server] The QR code of a pass (a 2-week or 3-day pass) also checks its holder in at
+  the door of a day it opens, when that day is theirs (the free day ticket that `requires` the
+  pass). So one card in a wallet is enough; the day's own code keeps working. On a day they did
+  not pick, the pass's code is refused like any other event's. (lead, 2026-12-24, from the osv
+  agent's question about which code counts.) → docs/checkin.md §3
 - **EV-110** [all] The start and end dates of a ticket's price and of a discount code are always
   inclusive (the owner, 2026-12-24): "until 31 December" is valid for all of 31 December. On the
   wire `until` stays exclusive, so it is written as the midnight after that day, by date and in the

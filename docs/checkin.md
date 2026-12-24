@@ -415,6 +415,9 @@ take it as a universal / app link (`/events/*` is already in apple-app-site-asso
   `{"person": {…}, "already": bool}`. `already` = it was in that state (then `checked_in` is the
   time of the first check-in). Errors: 404 `no_ticket` (also for another event's code or a code
   of the wrong shape), 403 `not_allowed`, 422 `invalid`, 503 `relay`.
+  The code of a pass is taken at the day events it opens too (EV-109): when somebody holds a
+  ticket of this event that `requires` a ticket of another event, their code for that other event
+  is theirs here as well. The label is written in this event's group, as always.
 - `"peek": true` (with a code or a pubkey): who it is and whether they are in
   (`already` = checked in), nothing recorded. For the card a ticket URL opens.
 - Recorded as kind 1985 by the groups key in the group: `["L","belfry/ticket"]`,

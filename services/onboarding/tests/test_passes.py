@@ -456,3 +456,28 @@ def test_a_ticket_given_back_at_once_sends_no_mail(site, monkeypatch):
     events.leave(rsvc, events.load(rsvc, DAYS[0]), pk(bob))
     events.watch(rsvc)
     assert sorted(told) == sorted([VILLAGE, DAYS[1]])
+
+
+def test_the_passs_own_code_at_a_days_door(site, monkeypatch):
+    """EV-109: one card for all the days, but only on a day that was picked."""
+    rsvc, w, ada = site
+    fortnight(w, ada)
+    monkeypatch.setattr(checkin, "groups_pubkey", lambda svc: pk(w.gkey))
+    with TestClient(create_app(rsvc)) as c:
+        kim = guest(c)
+        me = sitesessions.site_account(rsvc, pk(kim))["pubkey"]
+        admit(w, me, THREE)
+        assert call(c, kim, f"/events/{DAYS[0]}/join", {"ticket": "three"}).status_code == 200
+        code = {"code": checkin.ticket_code(rsvc, VILLAGE, me)}
+        r = call(c, ada, f"/events/{DAYS[0]}/checkin", {**code, "peek": True})
+        assert r.status_code == 200 and r.json()["person"]["pubkey"] == me
+        assert r.json()["already"] is False
+        r = call(c, ada, f"/events/{DAYS[0]}/checkin", code)
+        assert r.status_code == 200 and r.json()["person"]["checked_in"]
+        # the day's own code is the same person, in already
+        own = {"code": checkin.ticket_code(rsvc, DAYS[0], me)}
+        assert call(c, ada, f"/events/{DAYS[0]}/checkin", own).json()["already"] is True
+        # a day they did not pick, and a day's code at another day or at the pass's own event
+        for d, body in ((DAYS[1], code), (DAYS[1], own), (VILLAGE, own)):
+            r = call(c, ada, f"/events/{d}/checkin", body)
+            assert r.status_code == 404 and r.json()["error"] == "no_ticket", d
