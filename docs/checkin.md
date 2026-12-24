@@ -616,7 +616,7 @@ place.
 A ticket type (kind 30402) may carry **one** tag
 
 ```
-["requires", "<event>", "<ticket>"?]
+["requires", "<event>", "<ticket>"?, "<n>"?]
 ```
 
 - `<event>`: the required event, as its `a` coordinate (`31922:<pubkey>:<d>` or
@@ -624,6 +624,9 @@ A ticket type (kind 30402) may carry **one** tag
   and its creator), else the tag can't be read.
 - `<ticket>` (optional): one ticket type of that event, as its d (`<event d>:<id>`) or its id.
   Without it any ticket of the event will do.
+- `<n>` (optional, 2026-12-24, EV-99): `"1"` to `"99"`, only with a `<ticket>`: how many tickets
+  that need this same ticket one person may have ("A pass that opens N tickets", below).
+  Without it: as many as there are.
 
 **Meaning.** Only a key that holds that ticket **now** may take this one: admitted to the
 required event with a ticket (the group's 9000 with the `ticket` tag) and not taken out since
@@ -633,7 +636,8 @@ ticket is handed out, not afterwards: someone who loses the required ticket late
 
 **Unreadable = nobody.** A tag with a value that is neither a coordinate nor a d, a coordinate
 that is not the event's, a ticket that is not one of that event's (or was deleted), an event
-that can't be found, or more than one `requires` tag on the ticket: nobody qualifies.
+that can't be found, a number that is not `"1"` to `"99"`, a number without a ticket, a fifth
+value, or more than one `requires` tag on the ticket: nobody qualifies.
 
 **Where it is enforced** (409 `requires`, with `event_link`, `event_title` and, when the tag
 names a ticket, `ticket_title`, so a page can say which ticket is needed; all three are absent
@@ -657,6 +661,63 @@ slug or its id; `ticket`: the required ticket's d; `{"event_link": null, "event_
 for an unreadable tag). When the request is signed (NIP-98, also by a website session, which
 reads as its account) each ticket also gains `eligible`: `true` when it needs nothing or the
 viewer holds what it needs. `can_pay` is false for a viewer who is not eligible.
+
+### A pass that opens N tickets (2026-12-24, EV-99)
+
+A 3-day pass of a two-week event: each day is an event of its own, with a free ticket
+
+```
+["requires", "31923:<pubkey>:<village d>", "<village d>:three", "3"]
+```
+
+Whoever holds the ticket `<village d>:three` may take three of the tickets that need it, over
+all events.
+
+- **What counts**: every ticket the person holds now whose `requires` names that same ticket,
+  whatever number that tag carries. A day that is over, or where they were checked in, still
+  counts. A cancelled (or deleted) event does not. The number that decides is the one on the
+  ticket being asked for.
+- **Refusal**: 409 `requires_used_up` wherever `requires` is asked (join, apply, checkout,
+  offers, the waitlist), with `event_link`, `event_title`, `ticket_title` (the pass), `limit`,
+  `used` and `days`: `[{"event_link", "event_title", "start"}]`, soonest first. Someone without
+  the pass gets 409 `requires`, as before.
+- **A host admitting by hand** (their own 9000, `/decide`) is not refused; that day counts.
+- **A priced ticket** that needs such a pass is checked at the order. If the pass is used up
+  between the order and the payment, the buyer is admitted and the order is flagged
+  `pass_used_up`: a payment is never lost.
+- **`GET /events/<link>`**: `requires` gains `limit`; signed, also `used` and `days` (0 and `[]`
+  for someone without the pass). `eligible` is false once the pass is used up, except on the
+  ticket the viewer holds already. A tag without a number adds none of these.
+- **Counted once.** The count and the admission are made one person at a time, over all events
+  (one lock in the onboarding process, which is one process per belfry: a second one would need
+  another lock). The relay can show an admission late, so the belfry also keeps its own note of
+  each ticket it hands out (`picks` in events.sqlite) and counts both; a note ends when the
+  relay shows that the person was taken out since, or holds another ticket of that event.
+
+### Giving a free ticket back: `POST /events/<link>/leave` (2026-12-24, EV-100)
+
+NIP-98 by an account's key or a website session, body `{}` or `{"client_id"}` →
+`{"left": true, "ticket": "<d>", "days_left": 1}` (`days_left`: how many more the pass opens now;
+only for a ticket whose `requires` has a number, and left out when it could not be read). The
+groups key publishes the 9001 a removal publishes (`h`,
+`p`, `["by", <the person>]`): they are out of the event's group, the place is free, and a pass
+that opened this ticket has it back. They can take it again.
+
+| | |
+|---|---|
+| 404 `not_found` | no such event |
+| 409 `not_in` | they hold no ticket of it (an answer "Going" alone is not one) |
+| 409 `priced` | the ticket was not free: its 9000's `paid` is anything but `free` (without a `paid` tag: the ticket has a price now) |
+| 409 `checked_in` | they were checked in |
+| 409 `started` | the event has begun (a whole day: its first day, in the event's time zone) |
+| 503 `relay` | the relay did not answer: nothing changed |
+
+After it: `me.declined` stays false (they left, nobody turned them down); their own earlier
+"Going" no longer counts; an application approved for this ticket reads `withdrawn`; the event's
+announcements stop; a co-host stays co-host, without the ticket. A guest's pass of the event's
+group stays until its date, as when a host takes someone out. A kind 9022 a person sends the
+relay themselves does **not** give the ticket back (it never did): only this call does.
+CORS: the community's website and the chat, not a preview.
 
 ## The website's event page
 

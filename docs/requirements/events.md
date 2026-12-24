@@ -345,3 +345,12 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
 - **EV-98** [apps] A new meeting asks one thing about video: a switch "Video call". When it is on,
   the link shows below it, already filled in and editable. Never a line saying that a video link was
   added. (owner, 2026-12-22.)
+- **EV-99** [all] A pass can open a number of tickets of other events: a 3-day pass opens any
+  three of a village's twelve days. The number is on the days' tickets (`["requires", "<event>",
+  "<ticket>", "<n>"]`); the belfry counts and refuses one more, a cancelled day comes back, a day
+  that is over stays used, and a host can always let someone in by hand. (owner, 2026-12-24, on
+  the 3-day pass: "Yes go ahead.") → docs/checkin.md "A pass that opens N tickets"
+- **EV-100** [server, website] A person gives a free ticket back themselves until the event starts
+  and unless they are checked in; the place is free again and a pass that opened it has that day
+  back, so a day can be changed for another. (lead, 2026-12-24, part of EV-99.)
+  → docs/checkin.md "Giving a free ticket back"

@@ -75,6 +75,7 @@ FLAGS = {
     "refunded_admitted": "refunded after they were admitted to the event: "
     "remove them from the event yourself if they shouldn't come",
     "already_admitted": "they had a ticket of this event already: refund one",
+    "pass_used_up": "the pass this ticket needs had opened all its tickets already: look at it",
     "event_over": "paid after the event ended or was cancelled",
     "refunded": "refunded: its pass was closed",
 }

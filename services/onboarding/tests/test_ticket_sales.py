@@ -37,8 +37,8 @@ def fair(envs, world, monkeypatch):
     monkeypatch.setattr(events, "community", lambda svc, f, seconds=None: w.comm.query(f, None))
     monkeypatch.setattr(events, "groups", lambda svc, f, seconds=None: w.grp.query(f, None))
 
-    def publish(svc, kind, tags, content=""):
-        w.put(w.gkey, kind, tags, content)
+    def publish(svc, kind, tags, content="", at=None):
+        w.put(w.gkey, kind, tags, content, at)
         return True
 
     monkeypatch.setattr(events, "publish", publish)

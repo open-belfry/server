@@ -610,6 +610,28 @@ Not for a site session (it is a key nobody knows there): `POST /codes`,
   Never a new guest, never a `bunker_url`. 409 `requires` (with `event_link`, `event_title`,
   `ticket_title`) when the ticket needs one the account doesn't hold; the other errors as
   before (409 `payment`, `needs_application`, `full`, 403 `members_only`, …).
+- **A pass that opens N tickets** (docs/checkin.md, EV-99): a day's free ticket needs the
+  3-day pass, and a holder may have three such days. Signed, the day's ticket reads
+
+  ```json
+  {"d": "day004:three", "title": "Day RSVP", "left": 40, "price": null, "eligible": false,
+   "requires": {"event_link": "village-2027", "event_title": "The village",
+     "ticket": "<village d>:three", "ticket_title": "3-day pass", "limit": 3, "used": 3,
+     "days": [{"event_link": "day-1", "event_title": "Monday", "start": "2027-01-25"},
+              {"event_link": "day-2", "event_title": "Tuesday", "start": "2027-01-26"},
+              {"event_link": "day-5", "event_title": "Friday", "start": "2027-01-29"}]}}
+  ```
+
+  What a page does with it: `eligible` true → "Pick this day" (`POST /events/<d>/join
+  {"ticket"}`); the day is `me.ticket` → "Give this day back"; `used` = `limit` → "You picked
+  your 3 days" and the list. `join` past the number: 409 `requires_used_up` with the same
+  `limit`, `used` and `days`. Unsigned: only `limit`. A ticket that needs a pass without a number
+  has none of the three (every day is open to its holder).
+- `POST /events/<link>/leave` signed by a site session, `{}` → `{"left": true, "ticket", "days_left"?}`
+  (`days_left`: how many days the pass opens now, for a ticket of a pass with a number): the
+  account gives a **free** ticket back until the event starts, and can pick another day. 409
+  `not_in`, `priced`, `checked_in`, `started` (docs/checkin.md). Takes a `client_id`.
+- In `GET /site/me`, `tickets` lists the pass (the village) and each picked day (its event).
 - `POST /events/<d>/apply` signed by a site session, `{"ticket", "answer"?}` (the answer to the
   ticket's `prompt`, at most 2000 characters): the **account** applies. The signer signs the
   join request (a 9021 with `h` and `ticket`, `waitlist` when the ticket is full) as the
@@ -916,7 +938,7 @@ headers: `X-Belfry-Replayed, Retry-After`.
   endpoints, reading events and requests), plus `login/start`, `login/verify`, `site/me`,
   `site/profile`, `site/logout`, `site/notifications`, and reading `villagers` and
   `villagers/<slug>`. Still **not**: a comment or an edit on a request,
-  `events/<d>/join`, and nothing of an event's conversation (`events/<link>/chat`, `photos`,
+  `events/<d>/join`, `events/<link>/leave`, and nothing of an event's conversation (`events/<link>/chat`, `photos`,
   `links`, `participants`), nor a host's edits (`events/<link>/edit`, `events/<link>/questions`,
   §6d): those answer the apex only.
 
@@ -929,7 +951,7 @@ Can, for its own account only: read `/site/me`; change name, about, picture, tag
 its profile and (a guest) its page's name; read the profiles its account may see; choose
 which e-mails it gets; comment on public
 requests and edit its own comments, title and text; open a request (an offer); order through
-the checkout and read its own orders; check a code; take a free open ticket; apply for a ticket and read, comment and react on
+the checkout and read its own orders; check a code; take a free open ticket and give it back; apply for a ticket and read, comment and react on
 its own applications (docs/event-applications.md); a host's session reads, comments and reacts on
 the event's applications (never decides); read events as
 the account; read an event's conversation, photos, links and participants and write in it,

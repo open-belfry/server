@@ -78,6 +78,7 @@ All under `/api/v1/…` on `belfry.<domain>`, signed with NIP-98 unless said oth
 | `POST /welcome` | the same 200 for 24 hours, then 409 `already_set` | same |
 | `POST /message-delete` | not checked | the first answer |
 | `POST /events/<d>/join` | 200 `{"already": true}` ¹; someone new: the same account, a new session ¹ | the first answer ¹; someone new: runs again, same account ¹ |
+| `POST /events/<link>/leave` | 409 `not_in` ¹ | the first answer ¹ |
 | `POST /events/<d>/apply`, the signed request | 200 `applied`, and **the hosts are mailed again** | the first answer |
 | `POST /events/<d>/apply`, someone new | **a new code**; the first one stops working | the first answer (202 `code_sent`), one mail |
 | `POST /events/<d>/decide` | approve: `{"already": true}`; decline: a second 9001, no second mail | the first answer |
@@ -95,7 +96,7 @@ All under `/api/v1/…` on `belfry.<domain>`, signed with NIP-98 unless said oth
 | `POST /website/publish` | the same site, **one more line** in #website | one line |
 
 ¹ run in `tests/test_client_ids.py` (the two host edits: `tests/test_site_event_edit.py`; an
-agent's instructions: `tests/test_agent_care.py`). The others were read in the code, not run.
+agent's instructions: `tests/test_agent_care.py`; leaving an event: `tests/test_passes.py`). The others were read in the code, not run.
 
 ## Not covered
 

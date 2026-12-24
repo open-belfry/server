@@ -103,6 +103,13 @@ class Store:
                 kind TEXT NOT NULL DEFAULT 'application', answers_sent_at INTEGER,
                 withdrawn_at INTEGER, decided_via TEXT, UNIQUE (d, pubkey));
             CREATE INDEX IF NOT EXISTS applications_pubkey ON applications (pubkey);
+            -- the last ticket the belfry handed each person per event, and which ticket of
+            -- another event it needed ("" none): what a pass that opens N tickets is counted
+            -- by, together with the relay's own 9000s (picked, below). ended: given back
+            CREATE TABLE IF NOT EXISTS picks (
+                pubkey TEXT NOT NULL, d TEXT NOT NULL, ticket TEXT NOT NULL,
+                pass TEXT NOT NULL, at INTEGER NOT NULL, ended INTEGER,
+                PRIMARY KEY (pubkey, d));
             """
         )
         # decided_via: the interface a host decided from when it was not an app ("airtable");
@@ -294,8 +301,11 @@ def groups(
     return _shared(key, lambda: relay.query(filters, sign), seconds)
 
 
-def publish(svc: Services, kind: int, tags: list[list[str]], content: str = "") -> bool:
-    """An event by the groups key in the groups relay (a 9000, a label)."""
+def publish(
+    svc: Services, kind: int, tags: list[list[str]], content: str = "", at: int | None = None
+) -> bool:
+    """An event by the groups key in the groups relay (a 9000, a label). AT: its time, when it
+    has to come after another one of the same second."""
     from . import followers
 
     got = followers._relay(svc)
@@ -304,7 +314,14 @@ def publish(svc: Services, kind: int, tags: list[list[str]], content: str = "") 
     relay, sign = got
     try:
         relay.publish(
-            sign({"kind": kind, "created_at": int(time.time()), "tags": tags, "content": content}),
+            sign(
+                {
+                    "kind": kind,
+                    "created_at": at or int(time.time()),
+                    "tags": tags,
+                    "content": content,
+                }
+            ),
             sign,
         )
         forget_reads()  # the next read sees it
@@ -442,18 +459,24 @@ COORD_RE = re.compile(r"^(31922|31923):([0-9a-f]{64}):((?:\d{4}-)?[a-z0-9]{6})$"
 
 
 def requires_of(e: dict[str, Any]) -> dict[str, Any] | None:
-    """A ticket's ``["requires", "<event>", "<ticket d>"?]`` tag (docs/checkin.md "Tickets that
-    need another ticket"): ``{"event": <the required event's d>, "coord": <its coordinate when
-    the tag gave one>, "ticket": <the required ticket's d> | None, "ok": True}``. <event> is the
-    event's ``a`` coordinate (``31922|31923:<pubkey>:<d>``) or its d; <ticket> the ticket's d
-    (``<event d>:<id>``) or its id. A tag that can't be read, or more than one such tag, is
+    """A ticket's ``["requires", "<event>", "<ticket d>"?, "<n>"?]`` tag (docs/checkin.md
+    "Tickets that need another ticket"): ``{"event": <the required event's d>, "coord": <its
+    coordinate when the tag gave one>, "ticket": <the required ticket's d> | None, "limit": <how
+    many such tickets one holder may have> | None, "ok": True}``. <event> is the event's ``a``
+    coordinate (``31922|31923:<pubkey>:<d>``) or its d; <ticket> the ticket's d (``<event
+    d>:<id>``) or its id; <n> is "1" to "99". A tag that can't be read, or more than one, is
     ``{"ok": False}``: nobody qualifies. None: the ticket has no such tag."""
     found = [t for t in e.get("tags", []) if t[:1] == ["requires"]]
     if not found:
         return None
-    bad = {"ok": False, "event": None, "coord": None, "ticket": None}
-    if len(found) != 1 or not 2 <= len(found[0]) <= 3:
+    bad = {"ok": False, "event": None, "coord": None, "ticket": None, "limit": None}
+    if len(found) != 1 or not 2 <= len(found[0]) <= 4:
         return bad
+    limit = None
+    if len(found[0]) == 4:
+        if not re.fullmatch(r"[1-9][0-9]?", str(found[0][3])):
+            return bad
+        limit = int(found[0][3])
     raw = str(found[0][1]).strip()
     m = COORD_RE.match(raw)
     if m:
@@ -463,14 +486,14 @@ def requires_of(e: dict[str, Any]) -> dict[str, Any] | None:
     else:
         return bad
     ticket = None
-    if len(found[0]) == 3:
+    if len(found[0]) >= 3:
         want = str(found[0][2]).strip()
         if re.fullmatch(r"[A-Za-z0-9_-]{1,64}", want):
             want = f"{d}:{want}"
         if not want.startswith(d + ":") or len(want) > 100 or len(want) == len(d) + 1:
             return bad
         ticket = want
-    return {"ok": True, "event": d, "coord": coord, "ticket": ticket}
+    return {"ok": True, "event": d, "coord": coord, "ticket": ticket, "limit": limit}
 
 
 @dataclass
@@ -493,7 +516,7 @@ class Ticket:
     until: int | None = None  # when the current price ends (unix), if it does
     on_sale: bool = True  # False: it has dated prices and none of them is now
     prices: list[dict[str, Any]] = field(default_factory=list)
-    # ["requires", <event>, <ticket>?]: only for someone who holds a ticket of that event
+    # ["requires", <event>, <ticket>?, <n>?]: only for someone who holds a ticket of that event
     # (``requires_of``); None: no such tag
     requires: dict[str, Any] | None = None
 
@@ -502,7 +525,9 @@ class Ticket:
         """Taken through a request the hosts answer (an application, or a price to settle)."""
         return self.closed or self.priced
 
-    def price_text(self) -> str:
+    def price_text(self, tz: str = "") -> str:
+        """The price in words. Its end is said as its last whole day where the event is (TZ):
+        ``until`` is the moment after it (EV-110)."""
         if not self.priced:
             return ""
         if not self.on_sale:
@@ -518,7 +543,7 @@ class Ticket:
         if self.vat:
             out += f" incl. {self.vat}% VAT" if self.vat_included else f" + {self.vat}% VAT"
         if self.until:
-            day = dt.datetime.fromtimestamp(self.until, dt.UTC)
+            day = dt.datetime.fromtimestamp(self.until - 1, _zone(tz))
             out += " · until " + day.strftime("%-d %B %Y")
         return out
 
@@ -887,6 +912,11 @@ class People:
     rsvps: dict[str, str]  # pubkey → accepted / tentative / declined (both relays)
     # holders whose 9000 says ["test", "1"]: a tester's test order (ticketsales.py); no place
     tests: set[str] = field(default_factory=set)
+    # holder → what their 9000 says was paid ("paid", "free", "offer"…; "" when it says nothing)
+    paid: dict[str, str] = field(default_factory=dict)
+    # pubkey → when they were last taken out of the group (or gave their ticket back)
+    out: dict[str, int] = field(default_factory=dict)
+    since: dict[str, int] = field(default_factory=dict)  # holder → the time of their 9000
 
     def taken(self, ticket_d: str) -> int:
         return sum(1 for p, t in self.holders.items() if t == ticket_d and p not in self.tests)
@@ -912,6 +942,7 @@ def people(svc: Services, ev: Event) -> People:
     )
     put: dict[str, dict[str, Any]] = {}  # latest 9000 with a ticket
     out: dict[str, int] = defaultdict(int)  # latest 9001
+    gave_back: set[str] = set()  # whose latest 9001 is their own doing (leave)
     decided: dict[str, int] = defaultdict(int)
     applied: dict[str, dict[str, Any]] = {}
     left: dict[str, int] = defaultdict(int)
@@ -926,6 +957,7 @@ def people(svc: Services, ev: Event) -> People:
         elif k == 9001 and p:
             decided[p] = e["created_at"]
             out[p] = e["created_at"]
+            (gave_back.add if tag(e, "by") == p else gave_back.discard)(p)
         elif k == 9021:
             applied[e["pubkey"]] = e
         elif k == 9022:
@@ -940,7 +972,11 @@ def people(svc: Services, ev: Event) -> People:
         and decided.get(p, 0) < e["created_at"]
         and left.get(p, 0) < e["created_at"]
     }
-    declined = {p for p, at in out.items() if p not in holders and at >= decided.get(p, 0)}
+    declined = {
+        p
+        for p, at in out.items()
+        if p not in holders and at >= decided.get(p, 0) and p not in gave_back
+    }
     rsvps: dict[str, tuple[int, str]] = {}
     member_rsvps = community(svc, [{"kinds": [31925], "#a": [ev.coord]}])
     for e in [*member_rsvps, *(x for x in found if x.get("kind") == 31925)]:
@@ -951,6 +987,10 @@ def people(svc: Services, ev: Event) -> People:
             e["pubkey"] not in rsvps or rsvps[e["pubkey"]][0] <= e["created_at"]
         ):
             rsvps[e["pubkey"]] = (e["created_at"], s)
+    # who gave their ticket back is not going any more, whatever they answered before
+    for p in gave_back:
+        if p not in holders and p in rsvps and rsvps[p][0] <= out[p] and rsvps[p][1] == "accepted":
+            del rsvps[p]
     return People(
         holders=holders,
         applications=applications,
@@ -958,7 +998,114 @@ def people(svc: Services, ev: Event) -> People:
         members=members,
         rsvps={k: v[1] for k, v in rsvps.items()},
         tests={p for p in holders if has(put[p], "test")},
+        paid={p: tag(put[p], "paid") or "" for p in holders},
+        out=dict(out),
+        since={p: put[p]["created_at"] for p in holders},
     )
+
+
+# ── handing out a ticket ────────────────────────────────────────────────────────────────────
+def admit(
+    svc: Services, ev: Event, t: Ticket, pubkey: str, tags: list[list[str]], ppl: People
+) -> bool:
+    """The group's 9000 that gives PUBKEY the ticket T (TAGS: ``_ticket_tags`` and what the
+    caller adds), and the belfry's own note of it (``picks``). Called under ``_issue_lock``.
+    Someone who gave a ticket back, or was given another one, this very second gets a 9000
+    dated after that."""
+    st = store(svc)
+    row = st.rows("SELECT ended FROM picks WHERE pubkey = ? AND d = ?", (pubkey, ev.d))
+    last = max(
+        ppl.out.get(pubkey, 0),
+        ppl.since.get(pubkey, 0),
+        int((row[0]["ended"] if row else 0) or 0),
+    )
+    at = int(time.time())
+    if last >= at:
+        at = last + 1
+        ok = publish(svc, 9000, tags, at=at)
+    else:
+        ok = publish(svc, 9000, tags)
+    if ok:
+        req = t.requires or {}
+        st.run(
+            "INSERT OR REPLACE INTO picks (pubkey, d, ticket, pass, at, ended) "
+            "VALUES (?, ?, ?, ?, ?, NULL)",
+            (pubkey, ev.d, t.d, (req.get("ticket") or "") if req.get("ok") else "", at),
+        )
+    return ok
+
+
+NOTE_ALONE = 3600  # a note whose 9000 the relay still does not show after this is dropped
+
+
+def held_by(svc: Services, pubkey: str) -> dict[str, tuple[str, str | None]]:
+    """Every ticket PUBKEY holds: event d → (the ticket, the ticket it needed when the belfry
+    handed it out: "" none, None not noted). The relay's 9000s and 9001s, and the belfry's own
+    notes (``picks``) for what the relay's answer does not show yet; a note ends when the relay
+    shows a later 9001 or another ticket, or nothing at all for an hour (the event is lost)."""
+    found = groups(svc, [{"kinds": [9000, 9001], "#p": [pubkey]}])
+    put: dict[str, tuple[int, str]] = {}
+    out: dict[str, int] = {}
+    for e in sorted(found, key=lambda e: e["created_at"]):
+        h = tag(e, "h") or ""
+        if tag(e, "p") != pubkey or not h.startswith("ev-") or not D_RE.match(h[3:]):
+            continue
+        if e.get("kind") == 9001:
+            out[h[3:]] = e["created_at"]
+        elif e.get("kind") == 9000 and tag(e, "ticket"):
+            put[h[3:]] = (e["created_at"], str(tag(e, "ticket")))
+    held: dict[str, tuple[str, str | None]] = {
+        d: (ticket, None) for d, (at, ticket) in put.items() if at > out.get(d, 0)
+    }
+    st = store(svc)
+    for r in st.rows("SELECT * FROM picks WHERE pubkey = ?", (pubkey,)):
+        d, (at, ticket) = r["d"], put.get(r["d"], (0, ""))
+        if r["ended"] is not None:
+            if at <= r["ended"]:
+                held.pop(d, None)  # given back, and the relay does not show that yet
+        elif (
+            out.get(d, 0) >= r["at"]
+            or (at > r["at"] and ticket != r["ticket"])
+            or (not at and time.time() - r["at"] > NOTE_ALONE)
+        ):
+            st.run("DELETE FROM picks WHERE pubkey = ? AND d = ? AND at = ?", (pubkey, d, r["at"]))
+        else:
+            held[d] = (r["ticket"], r["pass"])
+    return held
+
+
+def picked(svc: Services, pass_d: str, pubkey: str) -> dict[str, dict[str, Any]]:
+    """The tickets PUBKEY holds that need the ticket PASS_D, over all events: event d →
+    ``{"event_link", "event_title", "start", "ticket"}``, soonest first. An event that is
+    cancelled or deleted does not count; one that is over does."""
+    held = held_by(svc, pubkey)
+    unknown = sorted({t for t, need in held.values() if need is None})
+    maybe: set[str | None] = set()
+    if unknown:
+        asked = community(svc, [{"kinds": [TICKET_KIND], "#d": unknown}])
+        maybe = {tag(e, "d") for e in asked if (requires_of(e) or {}).get("ticket") == pass_d}
+    got = []
+    for d, (ticket, need) in held.items():
+        if need != pass_d and not (need is None and ticket in maybe):
+            continue
+        ev = load(svc, d)
+        if ev is None or ev.status == "cancelled":
+            continue
+        if need is None:  # the ticket as its event's hosts have it now
+            t = next((t for t in tickets(svc, ev) if t.d == ticket), None)
+            if t is None or (t.requires or {}).get("ticket") != pass_d:
+                continue
+        got.append((d, ev, ticket))
+    got.sort(key=lambda x: (_iso(x[1].start) or "", x[0]))
+    return {
+        d: {
+            "event_link": link_of(svc, ev),
+            "event_title": ev.title,
+            "start": _iso(ev.start),
+            "ticket": ticket,
+        }
+        for d, ev, ticket in got
+    }
 
 
 # ── a ticket that needs another ticket ──────────────────────────────────────────────────────
@@ -968,7 +1115,11 @@ def required(svc: Services, t: Ticket, pubkey: str | None) -> tuple[dict[str, An
     None: the ticket needs nothing. Having it = holding a ticket of the required event now
     (admitted with one, not taken out since), that ticket when the tag names one. An admission
     made by a tester's test order counts only while its holder is a tester. A tag that can't be
-    read, or an event that can't be found: nobody has it."""
+    read, or an event that can't be found: nobody has it.
+
+    A tag with a number (a pass that opens N tickets): ``limit`` is in the info, and for a
+    PUBKEY ``used`` and ``days`` (``picked``); one who holds the pass and has N of them already
+    does not have it, except for the ticket they hold themselves."""
     req = t.requires
     if req is None:
         return None
@@ -985,6 +1136,10 @@ def required(svc: Services, t: Ticket, pubkey: str | None) -> tuple[dict[str, An
         if rt is None:
             return info, False  # the required ticket is gone: nobody can have it
         info["ticket_title"] = rt.title
+    if req.get("limit"):
+        info["limit"] = req["limit"]
+        if pubkey:
+            info.update(used=0, days=[])
     if not pubkey:
         return info, False
     ppl = people(svc, rev)
@@ -996,13 +1151,25 @@ def required(svc: Services, t: Ticket, pubkey: str | None) -> tuple[dict[str, An
 
         if not testers.is_tester_key(svc, pubkey):
             return info, False
+    if not req.get("limit"):
+        return info, True
+    days = picked(svc, req["ticket"], pubkey)
+    info["used"] = len(days)
+    info["days"] = [
+        {k: v[k] for k in ("event_link", "event_title", "start")} for v in days.values()
+    ]
+    here = t.d.partition(":")[0]  # the ticket they hold themselves is theirs, never one more
+    if here not in days and len(days) >= req["limit"]:
+        info["used_up"] = True
+        return info, False
     return info, True
 
 
 def refuse_requires(svc: Services, t: Ticket, pubkey: str | None) -> None:
     """409 ``requires`` (with ``event_link``, ``event_title`` and ``ticket_title`` when the tag
-    names a ticket) unless PUBKEY holds the ticket T needs. Asked wherever T is handed out: the
-    join, the application, the checkout, a request for it."""
+    names a ticket) unless PUBKEY holds the ticket T needs; 409 ``requires_used_up`` (with
+    ``limit``, ``used`` and ``days`` too) when they hold it and it opened all it opens. Asked
+    wherever T is handed out: the join, the application, the checkout, a request for it."""
     from .holder_invites import ApiError
 
     got = required(svc, t, pubkey)
@@ -1011,7 +1178,18 @@ def refuse_requires(svc: Services, t: Ticket, pubkey: str | None) -> None:
     info = got[0]
     what = info.get("ticket_title") or "a ticket"
     where = info.get("event_title") or "another event"
-    exc = ApiError(409, "requires", f"This ticket is for people who have {what} of {where}.")
+    if info.pop("used_up", False):
+        n = info["limit"]
+        exc = ApiError(
+            409,
+            "requires_used_up",
+            f"{info.get('ticket_title') or 'Your ticket'} of {where} opens {n} "
+            f"{'ticket' if n == 1 else 'tickets'} and you have {info['used']}. "
+            "Give one back to take this one.",
+        )
+    else:
+        exc = ApiError(409, "requires", f"This ticket is for people who have {what} of {where}.")
+        info = {k: v for k, v in info.items() if k not in ("limit", "used", "days")}
     exc.extra.update({k: v for k, v in info.items() if k != "ticket"})
     raise exc
 
@@ -1267,6 +1445,8 @@ def _needs(svc: Services, t: Ticket, viewer: str | None) -> dict[str, Any]:
         retries.soft(exc)
         log.warning("events: a required ticket was not read: %s", type(exc).__name__)
         got = ({"event_link": None, "event_title": None}, False)
+    if got:
+        got[0].pop("used_up", None)  # refuse_requires' own; ``eligible`` says it here
     out: dict[str, Any] = {"requires": got[0] if got else None}
     if viewer:
         out["eligible"] = got is None or got[1]
@@ -1533,11 +1713,16 @@ def _join(svc: Services, ev: Event, caller: str, data: dict[str, Any]) -> dict[s
         again = bool(prior) and prior[0].get("keycast_pubkey") in ppl.holders
         if t.quantity is not None and ppl.taken(t.d) >= t.quantity and not again:
             raise ApiError(409, "full", "This ticket is sold out: join the waitlist.")
+        if (t.requires or {}).get("limit"):
+            # again, now that nobody else is handed a ticket: two joins at once (two days of a
+            # pass that has one left) are counted one after the other. The lock is this
+            # process's; the belfry runs one
+            refuse_requires(svc, t, caller)
         has_account = any(p.get("state") == "active" for p in passes_of(svc, caller))
         if has_account:
             if not member:  # a guest of another channel: one more guest pass, this group's
                 svc.odoo.event_guest_pass(caller, ev.group, ev.guest_until(), "active")
-            if not publish(svc, 9000, _ticket_tags(ev, caller, t, [])):
+            if not admit(svc, ev, t, caller, _ticket_tags(ev, caller, t, []), ppl):
                 raise ApiError(503, "relay", "The event could not be reached. Try again.")
             return {"ticket": t.d, "pubkey": caller, "new": False}
         if not name:
@@ -1547,7 +1732,8 @@ def _join(svc: Services, ev: Event, caller: str, data: dict[str, Any]) -> dict[s
             extra = [["name", name], ["guest", ev.guest_until()]]
             if not email:
                 extra.append(["unsaved", "1"])
-            if not publish(svc, 9000, _ticket_tags(ev, made["pubkey"], t, extra)):
+            tags = _ticket_tags(ev, made["pubkey"], t, extra)
+            if not admit(svc, ev, t, made["pubkey"], tags, ppl):
                 raise ApiError(503, "relay", "The event could not be reached. Try again.")
         return {
             "ticket": t.d,
@@ -1556,6 +1742,84 @@ def _join(svc: Services, ev: Event, caller: str, data: dict[str, Any]) -> dict[s
             "new": True,
             "guest": True,
         }
+
+
+def started(ev: Event, now: dt.datetime | None = None) -> bool:
+    """Whether the event has begun: its start time, or for a whole-day event the first minute of
+    its first day where it takes place."""
+    now = now or dt.datetime.now(dt.UTC)
+    if isinstance(ev.start, dt.datetime):
+        return ev.start <= now
+    if isinstance(ev.start, dt.date):
+        return ev.start <= now.astimezone(_zone(ev.tz)).date()
+    return False
+
+
+def leave(svc: Services, ev: Event, caller: str) -> dict[str, Any]:
+    """``POST /events/<link>/leave``: CALLER gives their free ticket back, until the event
+    starts. They leave the group the way a host takes someone out (its 9001, ``by`` themselves),
+    so the place is free again and a pass that opens N tickets has this one back. A host stays
+    host. What was paid for is not given back here."""
+    from . import checkin
+    from .holder_invites import ApiError
+
+    with _issue_lock:
+        ppl = people(svc, ev)
+        held = ppl.holders.get(caller)
+        if not held:
+            raise ApiError(409, "not_in", "You have no ticket for this event.")
+        t = next((t for t in tickets(svc, ev) if t.d == held), None)
+        paid = ppl.paid.get(caller, "")
+        # how they were admitted decides; a 9000 that doesn't say: the ticket's price today
+        free = paid == "free" if paid else not (t is not None and t.priced)
+        if not free:
+            raise ApiError(409, "priced", "This ticket was not free: ask the hosts.")
+        if checkin.group_state(svc, ev.group).checked.get(caller):
+            raise ApiError(409, "checked_in", "You are checked in at this event.")
+        if started(ev):
+            raise ApiError(409, "started", "This event has started.")
+        # never dated before the ticket itself (one taken again in the second it was given back)
+        at = max(int(time.time()), ppl.since.get(caller, 0))
+        if not publish(svc, 9001, [["h", ev.group], ["p", caller], ["by", caller]], at=at):
+            raise ApiError(503, "relay", "The event could not be reached. Try again.")
+        store(svc).run(
+            "INSERT OR REPLACE INTO picks (pubkey, d, ticket, pass, at, ended) "
+            "VALUES (?, ?, ?, '', ?, ?)",
+            (caller, ev.d, held, at, at),
+        )
+        if caller in ev.hosts:
+            # the 9001 took a co-host's role too: back in as they were, without the ticket
+            role = [] if caller == ev.creator else [["role", "admin"]]
+            level = "member" if caller == ev.creator else "admin"
+            tags = [["h", ev.group], ["p", caller, level], *role, ["by", caller]]
+            if not publish(svc, 9000, tags, at=at + 1):
+                log.warning("events %s: a host who gave a ticket back is not back in", ev.d)
+    if threads_here(svc):
+        # an application that was approved for this ticket is over with it
+        store(svc).run(
+            "UPDATE applications SET state = 'withdrawn', withdrawn_at = ?, updated = ? "
+            "WHERE d = ? AND pubkey = ? AND state = 'approved'",
+            (at, at, ev.d, caller),
+        )
+    try:  # the event's announcements were turned on with the ticket (_ticket_issued)
+        partner = next(
+            (m2o_id(p["partner_id"]) for p in passes_of(svc, caller) if p.get("partner_id")), None
+        )
+        if partner:
+            svc.odoo.call(
+                "belfry.follower", "belfry_follow_member_set", [partner, ev.group, "stop"]
+            )
+    except Exception:  # noqa: BLE001 — no proven address: no follower
+        pass
+    log.info("events %s: a ticket given back", ev.d)
+    answer: dict[str, Any] = {"left": True, "ticket": held}
+    try:  # what the pass still opens, when it opens a number of them
+        got = required(svc, t, caller) if t is not None else None
+        if got and (got[1] or got[0].get("used_up")) and got[0].get("limit"):
+            answer["days_left"] = max(0, got[0]["limit"] - got[0]["used"])
+    except Exception as exc:  # noqa: BLE001 — given back all the same
+        log.info("events %s: days left not read: %s", ev.d, type(exc).__name__)
+    return answer
 
 
 def check_request(ev: Event, caller: str, t: Ticket, req: Any, waitlist: bool) -> dict[str, Any]:
@@ -2102,7 +2366,7 @@ def decide(
             return {"already": True}
         app = ppl.applications.get(who)
         extra = by + ([["e", app["id"]]] if app else [])
-        ok = publish(svc, 9000, _ticket_tags(ev, who, t, extra))
+        ok = admit(svc, ev, t, who, _ticket_tags(ev, who, t, extra), ppl)
     return {"approved": ok}
 
 
@@ -2138,7 +2402,7 @@ def watch(svc: Services) -> dict[str, int]:
         p = tag(e, "p") or ""
         if e["kind"] == 9000 and tag(e, "ticket") and p and st.once("going:" + e["id"]):
             ev = event(h[3:])
-            if ev is None:
+            if ev is None or not _new_holder(svc, ev, p, e):
                 continue
             _ticket_issued(svc, ev, p, mailer)
             done["going"] += 1
@@ -2169,6 +2433,23 @@ def watch(svc: Services) -> dict[str, int]:
         except Exception as exc:  # noqa: BLE001 — the next round tries again
             log.warning("events: %s not sent: %s", name, exc)
     return done
+
+
+def _new_holder(svc: Services, ev: Event, pubkey: str, e: dict[str, Any]) -> bool:
+    """Whether the 9000 E made PUBKEY a holder: not when they gave the ticket back since, nor
+    when it only changed the ticket of someone who had one."""
+    mine = sorted(
+        (
+            x
+            for x in groups(svc, [{"kinds": [9000, 9001], "#h": [ev.group]}])
+            if tag(x, "p") == pubkey and (x["kind"] == 9001 or tag(x, "ticket"))
+        ),
+        key=lambda x: x["created_at"],
+    )
+    if any(x["kind"] == 9001 and x["created_at"] >= e["created_at"] for x in mine):
+        return False
+    before = [x for x in mine if x["created_at"] < e["created_at"]]
+    return not before or before[-1]["kind"] == 9001
 
 
 def _ticket_issued(svc: Services, ev: Event, pubkey: str, mailer: Any) -> None:
@@ -2610,7 +2891,7 @@ def event_page(svc: Services, ev: Event) -> str:
             if n is None and t.quantity is not None:
                 n = max(0, t.quantity - ppl.taken(t.d))
             left = "" if n is None else f" · {n} left"
-            kind = t.price_text() or ("Apply" if t.closed else "Free")
+            kind = t.price_text(ev.tz) or ("Apply" if t.closed else "Free")
             if t.priced and t.closed:
                 kind += " · Apply"
             mem = " · Members only" if t.members else ""
@@ -3031,6 +3312,22 @@ def register(app: FastAPI) -> None:
         except Exception as exc:
             log.exception("events %s: join failed", d)
             raise ApiError(503, "failed", "That did not work just now. Try again.") from exc
+        return JSONResponse(out, headers={"Cache-Control": "no-store"})
+
+    @app.post(API + "/{link}/leave")
+    @retries.repeatable
+    async def event_leave(request: Request, link: str) -> JSONResponse:
+        """``{}`` by an account's key or a website session: gives a free ticket back until the
+        event starts (``leave``)."""
+        s, caller, data = await _signed(request, "POST", f"{API}/{link}/leave")
+        own(s)
+        _limit(request, link)
+        acting, _site = await _acting(s, caller)
+        await retries.begin(request, str(acting), data)
+        ev, _moved = await retries.run(resolve, s, link)
+        if ev is None:
+            raise ApiError(404, "not_found", "No such event.")
+        out = await retries.run(leave, s, ev, str(acting))
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
     @app.post(API + "/{d}/apply")

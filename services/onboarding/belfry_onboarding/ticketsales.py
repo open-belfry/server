@@ -613,7 +613,7 @@ def _admit(
         elif o.get("gift_of"):
             # a pass someone else paid for and gave away (gifts.py)
             tags = [["paid", "gift"] if x[:1] == ["paid"] else x for x in tags]
-        if not events.publish(svc, 9000, tags):
+        if not events.admit(svc, ev, t, pubkey, tags, ppl):
             raise RuntimeError("the event's group could not be reached")
     return "admitted"
 
@@ -699,6 +699,11 @@ def activate(svc: Services, o: dict[str, Any]) -> None:
             flags.append("already_admitted")
         if ev.status == "cancelled" or ev.ended():
             flags.append("event_over")  # paid after the event ended or was cancelled
+        need = events.required(svc, _ticket_of(svc, ev, o), pubkey)
+        if need and need[0].get("used_up"):
+            # the pass this ticket needs opened its N others since the order was made: they
+            # paid, they get in, the admins look
+            flags.append("pass_used_up")
         o = st.update(oid, ticket_pubkey=pubkey, flags=sales._flag(o, *flags))
     _admit(svc, ev, o, pubkey, extra)
     # EV-74: the buyer's thread with the hosts, when the event asks questions (the order's
