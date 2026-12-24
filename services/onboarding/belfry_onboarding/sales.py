@@ -1744,7 +1744,9 @@ def _partner_by_email(svc: Services, email: str, but: int) -> int | None:
     return None
 
 
-_confirm_lock = threading.Lock()
+# One confirmation at a time. It is taken BEFORE any order's lock, never while one is held
+# (``moved`` takes the orders' locks inside it); re-entrant for ``confirm_order``, which does both
+_confirm_lock = threading.RLock()
 
 
 def _has_pass(svc: Services, partner_id: int) -> bool:
@@ -1756,13 +1758,44 @@ def _has_pass(svc: Services, partner_id: int) -> bool:
     return any(r.get("tier") != "guest" for r in rows)
 
 
+def _proven(svc: Services, partner_id: int, pending: str, name: str) -> dict[str, Any]:
+    """The address is this contact's own from now on."""
+    from . import core, usernames
+
+    svc.odoo.write(
+        "res.partner",
+        [partner_id],
+        {
+            "email": pending,
+            "belfry_pending_email": False,
+            "belfry_email_verified_at": core.now_utc_str(),
+        },
+    )
+    log.info("sales: partner %s proved their address", partner_id)
+    # now it may have a username of its own: its name, as for every member
+    try:
+        from . import community
+
+        found = None
+        if _has_pass(svc, partner_id):
+            found = community.member_token(svc, partner_id)
+        if found:
+            number = (
+                svc.odoo.read_one("res.partner", partner_id, ["belfry_member_number"]) or {}
+            ).get("belfry_member_number") or ""
+            usernames.give_default(svc, found[1], name, str(number), mine=found[0])
+    except Exception:  # noqa: BLE001 — the address is proven; the name can come later
+        log.exception("sales: no username for partner %s", partner_id)
+    return {"state": "confirmed", "partner": partner_id}
+
+
 def confirm(svc: Services, partner_id: int, address: str) -> dict[str, Any]:
     """ADDRESS was proven for the contact (the link mailed to it, or a code mailed to it). It
     becomes the contact's ``email`` only if it is the contact's pending address, nothing else
     ever does; when another account has it already, the passes move there and the temporary
-    account closes. ``{"state": "confirmed" | "moved" | "already" | "mismatch", "partner"}``."""
-    from . import core, usernames
-
+    account closes. A contact with this address and no active pass (last year's guest) gets its
+    account back for it, with the key it had. ``{"state": "confirmed" | "moved" | "already" |
+    "mismatch", "partner"}``."""
     address = (address or "").strip().lower()
     with _confirm_lock:
         row = (
@@ -1776,34 +1809,33 @@ def confirm(svc: Services, partner_id: int, address: str) -> dict[str, Any]:
             return {"state": "mismatch", "partner": partner_id}
         other = _partner_by_email(svc, pending, partner_id)
         if other is None:
-            svc.odoo.write(
-                "res.partner",
-                [partner_id],
-                {
-                    "email": pending,
-                    "belfry_pending_email": False,
-                    "belfry_email_verified_at": core.now_utc_str(),
-                },
-            )
-            log.info("sales: partner %s proved their address", partner_id)
-            # now it may have a username of its own: its name, as for every member
-            try:
-                from . import community
+            return _proven(svc, partner_id, pending, row.get("name") or "")
+        from . import apps, ticketsales
 
-                found = None
-                if _has_pass(svc, partner_id):
-                    found = community.member_token(svc, partner_id)
-                if found:
-                    number = (
-                        svc.odoo.read_one("res.partner", partner_id, ["belfry_member_number"]) or {}
-                    ).get("belfry_member_number") or ""
-                    usernames.give_default(
-                        svc, found[1], row.get("name") or "", str(number), mine=found[0]
-                    )
-            except Exception:  # noqa: BLE001 — the address is proven; the name can come later
-                log.exception("sales: no username for partner %s", partner_id)
-            return {"state": "confirmed", "partner": partner_id}
-        moved = _move_passes(svc, partner_id, other)
+        lapsed = apps.signin_member(svc, pending)  # an admin signs in without a pass
+        admin = bool(lapsed and lapsed["partner"] == other)
+        key = (
+            ticketsales._pubkey_of(svc, other)
+            or ticketsales.revive(svc, other, admin=admin)
+            or (lapsed["pubkey"] if admin else "")
+        )
+        if not key:
+            # a contact without a pass whose account does not open again (they held their own
+            # key; an admin took them out): the account they bought with stays, and is that
+            # person's from now on. One address, one contact: the old one keeps its history,
+            # not the address
+            if ticketsales.taken_out(svc, other):
+                for o in store(svc).orders():  # a steward sees who it is
+                    if partner_id in (o.get("partner_id"), o.get("account")):
+                        with _order_lock(o["id"]):
+                            o = store(svc).order(o["id"]) or o
+                            flags = _flag(o, "address_of_removed")
+                            store(svc).update(o["id"], address_of=other, flags=flags)
+            svc.odoo.write(
+                "res.partner", [other], {"email": False, "belfry_email_moved_to": partner_id}
+            )
+            return _proven(svc, partner_id, pending, row.get("name") or "")
+        moved = _move_passes(svc, partner_id, other, key)
         log.info("sales: partner %s's passes moved to an existing account (%d)", partner_id, moved)
         return {"state": "moved", "partner": other}
 
@@ -1854,26 +1886,39 @@ def cancel_by_owner(svc: Services, oid: str) -> None:
     cancel(svc, oid, "the address's owner said it wasn't them")
 
 
-def _move_passes(svc: Services, temp: int, other: int) -> int:
+def _move_passes(svc: Services, temp: int, other: int, pubkey: str) -> int:
     """The temporary contact's passes open again on OTHER's account; the temporary ones close
     (its key leaves the relays, its signer account is suspended). The tokens the pass came
-    with go along (nothing is minted twice)."""
+    with go along (nothing is minted twice). PUBKEY: OTHER's key; an event's guest pass becomes one
+    of theirs, so the account that is left can sign in whatever it had before."""
     from . import core
 
     rows = svc.odoo.search_read(
         "belfry.pass",
         [["partner_id", "=", temp], ["state", "=", "active"]],
-        ["tier", "date_start", "date_end", "sale_order", "cashu_token", "cashu_amount"],
+        [
+            "tier",
+            "date_start",
+            "date_end",
+            "sale_order",
+            "cashu_token",
+            "cashu_amount",
+            "guest_channel",
+            "event_email",
+        ],
     )
     st = store(svc)
     n = 0
-    for r in rows:
-        sold = st.order(r["sale_order"]) if r.get("sale_order") else None
-        if sold and sold.get("ticket"):
-            # an event ticket's guest pass: the ticket goes to OTHER's own key, no new pass
-            from . import ticketsales
+    from . import ticketsales
 
-            ticketsales.moved(svc, sold, temp, other)
+    # every event ticket they hold goes to OTHER's own key, with every order of theirs
+    ticketsales.moved(svc, temp, other, pubkey)
+    for r in rows:
+        if str(r.get("guest_channel") or "").startswith("ev-") and r.get("tier") == "guest":
+            # an event's guest pass: its ticket has moved
+            until = r.get("date_end") or today().isoformat()
+            mail = r.get("event_email") or ""
+            ticketsales.event_pass(svc, other, pubkey, r["guest_channel"], until, mail)
             core.revoke_pass(svc, r["id"], "moved to the account of the same address")
             n += 1
             continue
@@ -3249,7 +3294,7 @@ def confirm_order(svc: Services, oid: str) -> dict[str, Any]:
     """A free order's address was confirmed by its link: the pass opens. If the address is an
     account's already, the pass goes on that account."""
     st = store(svc)
-    with _order_lock(oid):
+    with _confirm_lock, _order_lock(oid):
         o = st.order(oid)
         if o is None or o["state"] != "confirm":
             return o or {}

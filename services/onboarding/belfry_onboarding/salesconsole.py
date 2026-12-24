@@ -76,6 +76,7 @@ FLAGS = {
     "remove them from the event yourself if they shouldn't come",
     "already_admitted": "they had a ticket of this event already: refund one",
     "pass_used_up": "the pass this ticket needs had opened all its tickets already: look at it",
+    "address_of_removed": "their address is of someone who was removed, or got their money back",
     "event_over": "paid after the event ended or was cancelled",
     "refunded": "refunded: its pass was closed",
 }
@@ -668,6 +669,9 @@ def page_html(svc: Services, who: dict[str, Any], msg: str, err: str) -> str:
         act += react
         renote += documents_html(o)
         what = E(o["product_name"] if o.get("ticket") else o["product"]) + gifts_html(svc, o)
+        if o.get("address_of"):  # address_of_removed: which contact that was
+            was = svc.odoo.read_one("res.partner", int(o["address_of"]), ["name"]) or {}
+            erase += f"<br><span class=hint>That was: {E(was.get('name') or 'Somebody')}</span>"
         row = (
             f"<tr><td>{E(o['created'][:10])}{'<br><span class=test-mark>TEST</span>' if test else ''}</td><td>{E(o['name'])}<br><span class='hint'>{E(o['email'])}</span>"
             f"{f'<br><span class=hint>{bl}</span>' if (bl := billing_line(o.get('billing'))) else ''}</td>"

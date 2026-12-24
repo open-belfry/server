@@ -756,8 +756,20 @@ application>]` when they had one). "Show my ticket" and the check-in QR work fro
   confirm link; the sign-in by e-mail code proves it too). The address is also the guest pass's
   `event_email`: the event's own mails (reminder, cancellation) go there. A browser key that
   applied to this event before gets its ticket on that same guest.
-- when the address is confirmed and belongs to another account already: the ticket moves to
-  that account's key (a new 9000 for it), the temporary guest is closed and leaves the group.
+- when the address is confirmed and belongs to another account already: **everything** the
+  temporary guest has moves to that account's key (since 2026-12-24; before, one order only):
+  each event ticket it holds, bought, given, free or picked with a pass (a new 9000 for each), and
+  all its orders, also open and ended ones, so that a late payment admits the account that is
+  left. The temporary guest is closed and leaves the groups. A contact with that address and **no
+  active pass** (last year's guest) gets its account back for it, with the key it had and none of
+  its old sessions. Not when its key is not here (they held their own), nor when a pass of
+  theirs was ever closed by an admin or a steward, or for money (a refund, a chargeback): then the
+  account they bought with stays and takes the address, and in the second case their orders are
+  flagged `address_of_removed`, with the earlier contact's name in the console.
+  Where both hold a ticket of one event, **the better one stays**: a paid one before a free one,
+  else the dearer by list price before VAT, equal: the account's own; the order of the other is
+  flagged `already_admitted`. A ticket the guest no longer held is flagged `pass_closed`. A
+  check-in made as the guest does not move.
 - a tester's test order: the tester's own account only; nothing is created, no key is bound.
 
 **Ended unpaid**: nobody is admitted, the place is free again (credit note as in §5 when it had

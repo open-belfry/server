@@ -189,6 +189,8 @@ REMOVED = frozenset(
         "removed by its member",  # agents: a member took their own agent out
     }
 )
+# A pass closed because its money went back.
+MONEY = frozenset({"refund", "refunded", "chargeback", "credit note"})
 APPROVED = ("approved", "paid", "in")  # an application to an event a host said yes to
 _PASS_FIELDS = (
     "partner_id",
@@ -252,6 +254,8 @@ def may_enter(svc: Services, partner_id: int | None) -> bool:
       who is or ever was a member in this sense (a channel's guest link, "add to this channel",
       a meeting's guest held by a member, an agent invited as a guest, a printed card's guests
       when the person who started the card counts);
+    - someone whose address came from an earlier contact of theirs (``belfry_email_moved_to``,
+      sales.confirm) that may enter;
     - a guest a host accepted: an application to an event recorded at the belfry (the
       ``applications`` table of events.sqlite) for one of the person's keys, in state approved,
       paid or in, with the host who decided (``decided_by``) someone who is or ever was a
@@ -367,12 +371,24 @@ def _enters(svc: Services, pid: int, seen: set[int], depth: int, ever: bool = Fa
         ):
             accepted.append(p)
     if ever:
-        return bool(accepted)
+        return bool(accepted) or _before_moving(svc, pid, seen, depth)
     if any(p.get("state") == "active" for p in accepted):
         return True
     if any(_was_removed(p) for p in rows):
         return False
-    return bool(accepted)
+    return bool(accepted) or _before_moving(svc, pid, seen, depth)
+
+
+def _before_moving(svc: Services, pid: int, seen: set[int], depth: int) -> bool:
+    """The contact whose address became this one's (sales.confirm: they held their own key then,
+    and bought from a new browser) is the same person: what they were still counts, by the same
+    rules, so not when they were taken out."""
+    from . import invite
+
+    if not invite.own(svc):
+        return False
+    old = svc.odoo.search_read("res.partner", [["belfry_email_moved_to", "=", pid]], ["id"])
+    return any(_enters(svc, int(r["id"]), seen, depth - 1) for r in old)
 
 
 def _key_enters(svc: Services, pubkey: str, seen: set[int], depth: int) -> bool:

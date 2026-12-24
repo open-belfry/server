@@ -654,6 +654,7 @@ def activate(svc: Services, o: dict[str, Any]) -> None:
 
     st = sales.store(svc)
     oid = o["id"]
+    o = st.order(oid) or o
     if sales.gifts_only(o):
         _activate_gifts_only(svc, o)
         return
@@ -692,6 +693,10 @@ def activate(svc: Services, o: dict[str, Any]) -> None:
         if not events.is_member(svc, pubkey):
             # a guest of another channel: one more guest pass, this event's group's
             svc.odoo.event_guest_pass(pubkey, ev.group, ev.guest_until(), "active")
+    now = st.order(oid) or o
+    if (now["key"], now.get("partner_id")) != (o["key"], o.get("partner_id")):
+        activate(svc, now)  # its account moved meanwhile (``moved``): never the old key
+        return
     flags = []
     if o.get("ticket_pubkey") != pubkey:  # the first try (a retry finds its own 9000)
         if pubkey in events.people(svc, ev).holders:
@@ -785,30 +790,211 @@ def questions_fields(svc: Services, o: dict[str, Any], make: bool = False) -> di
         return {}
 
 
-def moved(svc: Services, o: dict[str, Any], temp: int, other: int) -> None:
-    """The buyer's address was proven and belongs to another account already (sales.confirm):
-    the ticket goes to that account's own key. The caller closes the temporary guest pass, which
-    takes the temporary key out of the event's group."""
-    st = sales.store(svc)
-    ev = events.load(svc, o["event"])
-    pubkey = _pubkey_of(svc, other)
-    flags: list[str] = []
-    if ev is None or not pubkey:
-        flags.append("pass_closed")  # nothing to admit: the admins look
-    else:
-        if not events.is_member(svc, pubkey):
-            svc.odoo.event_guest_pass(pubkey, ev.group, ev.guest_until(), "active")
-        _admit(svc, ev, o, pubkey, [])
-    done = st.update(
-        o["id"],
-        partner_id=other,
-        pass_id=None,
-        moved_from=temp,
-        bunker_url=None,
-        ticket_pubkey=pubkey or o.get("ticket_pubkey"),
-        flags=sales._flag(o, *flags),
+def list_net(t: events.Ticket, terms: events.Ticket) -> tuple[str, int] | None:
+    """(currency, price before VAT in cents) of a ticket now; one that is no longer on sale at
+    the last price it had, with the VAT stated as on TERMS (its own is not read then)."""
+    amount, currency, by = t.amount, t.currency, t
+    if not amount and t.prices:
+        amount, currency, by = t.prices[-1]["amount"], t.prices[-1]["currency"], terms
+    if not amount:
+        return None
+    return currency, amounts_at(by, sales.cents(amount))[0]
+
+
+def better(tks: list[events.Ticket], ppl: events.People, new: str, old: str) -> bool:
+    """At a merge, whether the ticket of the key NEW is worth more than the one of OLD (both
+    hold one of this event): a real one than a tester's, a paid one than a free one, else the
+    dearer by list price before VAT. Equal, or not comparable: no."""
+    if (new in ppl.tests) != (old in ppl.tests):
+        return old in ppl.tests
+    a, b = (next((t for t in tks if t.d == ppl.holders[k]), None) for k in (new, old))
+
+    def paid(k: str, t: events.Ticket | None) -> bool:
+        said = ppl.paid.get(k, "")
+        return said != "free" if said else bool(t and t.priced)
+
+    if paid(new, a) != paid(old, b):
+        return paid(new, a)
+    if a is None or b is None:
+        return False
+    x, y = list_net(a, b), list_net(b, a)
+    return bool(x and y and x[0] == y[0] and x[1] > y[1])
+
+
+def event_pass(
+    svc: Services, partner: int, pubkey: str, group: str, until: str, email: str = ""
+) -> None:
+    """PARTNER's account (PUBKEY) is a guest of the event's GROUP until UNTIL; a member needs no
+    pass for it. Also for a contact that has no active pass at all."""
+    if svc.odoo.event_guest_pass(pubkey, group, until, "active") is not None:
+        return
+    svc.odoo.create(
+        "belfry.pass",
+        {
+            "partner_id": partner,
+            "tier": "guest",
+            "guest_channel": group,
+            "guest_days": 0,
+            "guest_inviter": "",
+            "guest_event": True,
+            "keycast_pubkey": pubkey,
+            "event_email": email or False,
+            "date_start": sales.today().isoformat(),
+            "date_end": until,
+            "state": "active",
+        },
     )
-    sales.mark_erase(svc, other, done)
+
+
+def taken_out(svc: Services, partner: int) -> bool:
+    """Whether a pass of this contact was ever closed by an admin or a steward, or for money (a
+    refund, a chargeback): not an account that buying a ticket opens again."""
+    from . import membersite
+
+    return any(
+        p.get("state") == "revoked"
+        and (p.get("revoke_reason") or "") in membersite.REMOVED | membersite.MONEY
+        for p in svc.odoo.search_read(
+            "belfry.pass", [["partner_id", "=", int(partner)]], ["state", "revoke_reason"]
+        )
+    )
+
+
+def revive(svc: Services, partner: int, admin: bool = False) -> str:
+    """The key of a contact that has no active pass (last year's guest), usable again: the
+    signer's own account of that person, the same key as before. Its old sessions end: a device
+    of last year does not wake up, whoever has it now; the sign-in that follows makes its own.
+    "" when there is none to give: they hold their own key, the signer does not have the
+    register's key, or they were taken out (``taken_out``; not asked for an ADMIN, who is one
+    today)."""
+    from . import appsignin, core, signerguard
+    from .clients.signer import KeyNotHeld
+
+    row = (
+        svc.odoo.read_one(
+            "res.partner",
+            partner,
+            ["name", "belfry_member_number", "belfry_key_version", "belfry_key_custody"],
+        )
+        or {}
+    )
+    if row.get("belfry_key_custody") == "self" or signerguard.own_key_person_once(svc, partner):
+        return ""
+    if not admin and taken_out(svc, partner):
+        return ""
+    number = str(row.get("belfry_member_number") or f"guest-{partner}")
+    try:
+        pubkey, npub, token = core._ensure_keycast_user(svc, {**row, "id": partner}, number)
+    except KeyNotHeld:
+        log.warning("sales: the signer does not hold the key of contact %d: not reopened", partner)
+        return ""
+    try:
+        for s in svc.keycast.list_sessions(token):
+            if s.get("bunker_pubkey"):
+                svc.keycast.revoke_session(token, s["bunker_pubkey"])
+    except Exception:
+        # not open with an old device on it: closed again, and the whole confirmation is retried
+        svc.keycast.set_user_status(pubkey, "suspended", reason="its old sessions did not end")
+        raise
+    appsignin.session_revoked(svc, partner)
+    svc.odoo.site_drop(partner_id=partner)
+    svc.odoo.write("res.partner", [partner], {"belfry_npub": npub})
+    return pubkey
+
+
+def moved(svc: Services, temp: int, other: int, pubkey: str) -> None:
+    """The buyer's address was proven and belongs to another account already (sales.confirm):
+    everything the temporary account TEMP has goes to OTHER's own key PUBKEY: its orders, and
+    each event ticket it holds (bought, given, picked with a pass, a free one). Of two tickets of
+    one event the better one stays (``better``; equal: OTHER's own) and the order of the one that
+    lost is flagged. The caller closes the temporary passes, which takes the temporary key out
+    of the events' groups. Done again (a try that broke off), it goes on where it stopped."""
+    st = sales.store(svc)
+    was = _pubkey_of(svc, temp)
+    # first the orders that may still be paid, ended ones included (a late payment): from here
+    # on they admit the account that is left, never the key that closes
+    for oid in [o["id"] for o in st.orders() if temp in (o.get("partner_id"), o.get("account"))]:
+        with sales._order_lock(oid):
+            o = st.order(oid)
+            if o is None or o["state"] == "active":
+                continue
+            vals: dict[str, Any] = {"partner_id": other, "account": other, "key": pubkey}
+            st.update(oid, moved_from=temp, bunker_url=None, **vals)
+    mine = [
+        o
+        for o in st.orders(("active",))
+        if o.get("ticket") and temp in (o.get("partner_id"), o.get("account"))
+    ]
+    held = {d: x[0] for d, x in events.held_by(svc, was).items()} if was else {}
+    ours: dict[str, set[str]] = {}  # event → the tickets TEMP's orders are for
+    for o in [*mine, *(o for o in st.orders(("active",)) if o.get("moved_from") == temp)]:
+        if o.get("event") and not sales.gifts_only(o):
+            ours.setdefault(o["event"], set()).add(o["ticket"])
+    flags: dict[str, str] = {}  # event → what its orders of TEMP say
+    beaten: list[str] = []  # OTHER's own tickets that lost
+    for d in {*held, *ours}:
+        ev = events.load(svc, d)
+        if ev is None:
+            flags[d] = "pass_closed"  # nothing to admit: the admins look
+            continue
+        with events._issue_lock:
+            ppl = events.people(svc, ev)
+            theirs = ppl.holders.get(pubkey)
+            if was not in ppl.holders:
+                # moved by the try that broke off; else a host took them out before
+                if theirs not in ours.get(d, set()):
+                    flags[d] = "already_admitted" if theirs else "pass_closed"
+                continue
+            tks = events.tickets(svc, ev)
+            ticket = ppl.holders[was]
+            if theirs and not better(tks, ppl, was, pubkey):
+                flags[d] = "already_admitted"
+            else:
+                t = next((t for t in tks if t.d == ticket), None) or events.Ticket(
+                    d=ticket, id=ticket.partition(":")[2], title="Ticket"
+                )
+                said = ppl.paid.get(was) or ("paid" if t.priced else "free")
+                tags = events._ticket_tags(
+                    ev, pubkey, t, [["by", pubkey if said == "free" else "checkout"]]
+                )
+                tags = [["paid", said] if x[:1] == ["paid"] else x for x in tags]
+                if was in ppl.tests:
+                    tags.append(["test", "1"])
+                if not events.is_member(svc, pubkey):
+                    event_pass(svc, other, pubkey, ev.group, ev.guest_until())
+                if not events.admit(svc, ev, t, pubkey, tags, ppl):
+                    raise RuntimeError("the event's group could not be reached")
+                if theirs:
+                    beaten.append(theirs)
+            # the temporary key leaves, dated after its own ticket whatever second that was
+            # given in (closing its guest pass says it again)
+            at = max(int(time.time()), ppl.since.get(was, 0))
+            events.publish(svc, 9001, [["h", ev.group], ["p", was], ["by", pubkey]], at=at)
+    for ticket in beaten:
+        for o in st.orders(("active",)):
+            if (
+                o.get("ticket") == ticket
+                and o.get("ticket_pubkey") == pubkey
+                and not sales.gifts_only(o)
+            ):
+                with sales._order_lock(o["id"]):
+                    now = st.order(o["id"]) or o
+                    st.update(o["id"], flags=sales._flag(now, "already_admitted"))
+    for row in mine:
+        with sales._order_lock(row["id"]):
+            o = st.order(row["id"]) or row
+            say = flags.get(o["event"]) if not sales.gifts_only(o) else None
+            done = st.update(
+                o["id"],
+                partner_id=other,
+                account=other if o.get("account") else None,
+                pass_id=None,
+                moved_from=temp,
+                bunker_url=None,
+                ticket_pubkey=pubkey if o.get("ticket_pubkey") else None,
+                flags=sales._flag(o, *([say] if say else [])),
+            )
+        sales.mark_erase(svc, other, done)
 
 
 def refunded(svc: Services, o: dict[str, Any]) -> None:
