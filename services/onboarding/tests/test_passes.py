@@ -477,7 +477,9 @@ def test_the_passs_own_code_at_a_days_door(site, monkeypatch):
         # the day's own code is the same person, in already
         own = {"code": checkin.ticket_code(rsvc, DAYS[0], me)}
         assert call(c, ada, f"/events/{DAYS[0]}/checkin", own).json()["already"] is True
-        # a day they did not pick, and a day's code at another day or at the pass's own event
-        for d, body in ((DAYS[1], code), (DAYS[1], own), (VILLAGE, own)):
+        # a day they did not pick is a question now (EV-118, test_door_signup.py)
+        assert call(c, ada, f"/events/{DAYS[1]}/checkin", code).json()["error"] == "sign_up"
+        # a day's code at another day or at the pass's own event is nobody's
+        for d, body in ((DAYS[1], own), (VILLAGE, own)):
             r = call(c, ada, f"/events/{d}/checkin", body)
             assert r.status_code == 404 and r.json()["error"] == "no_ticket", d

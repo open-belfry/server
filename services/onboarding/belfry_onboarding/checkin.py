@@ -886,7 +886,8 @@ def _person(
         "pubkey": pubkey,
         "name": name,
         "ticket": ticket_d,
-        "ticket_title": t.title if t else "",
+        # <d>:free next to ticket types: signed up at the door without one (doorsignup.py)
+        "ticket_title": t.title if t else "RSVP" if ticket_d == f"{ev.d}:{events.FREE}" else "",
         "rsvp": ppl.rsvps.get(pubkey, "accepted"),
         "checked_in": st.checked.get(pubkey),
         "role": roles[0] if roles else "member",
@@ -932,7 +933,17 @@ def _by_pass(
     return None
 
 
+def _noted(svc: Services, ev: events.Event, pubkey: str) -> dict[str, str | None]:
+    """PUBKEY's ticket of EV by the belfry's own note, while the relay does not show it yet."""
+    held = events.held_by(svc, pubkey).get(ev.d)
+    return {pubkey: held[0]} if held else {}
+
+
 def checkin(svc: Services, ev: events.Event, caller: str, data: dict[str, Any]) -> dict[str, Any]:
+    """Check someone in by their code or key, or undo it. A code that is a ticket of the event
+    this one is part of (EV-118, doorsignup.py) is a question first (409 ``sign_up``); the same
+    call with ``"sign_up": true`` signs them up here and checks them in."""
+    from . import doorsignup
     from .holder_invites import ApiError
 
     st = _check_allowed(svc, ev, caller)
@@ -945,11 +956,38 @@ def checkin(svc: Services, ev: events.Event, caller: str, data: dict[str, Any]) 
     tks = events.tickets(svc, ev)
     have = holders(ev, ppl, tks)
     who = None
+    signed_up: dict[str, Any] = {}
     if code is not None:
         code = str(code).strip().lower()
         who = holder_of(svc, ev, have, code)
-        if who is None and CODE_RE.fullmatch(code):
-            who = _by_pass(svc, tks, have, code)
+        if CODE_RE.fullmatch(code):
+            if who is None:
+                who = _by_pass(svc, tks, have, code)
+            found = doorsignup.find(svc, ev, tks, code) if who is None else None
+            if found is not None:
+                p = found.pubkey
+                if p not in have and p in (noted := _noted(svc, ev, p)):
+                    have.update(noted)
+                if p in have:  # signed up here already: no question
+                    who = p
+                elif not undo:
+                    role = next(iter(viewer_roles(svc, st, p, ev.creator)), "member")
+                    if data.get("sign_up") is not True or data.get("peek") is True:
+                        asked = doorsignup.question(svc, ev, tks, ppl, found, role)
+                        if data.get("peek") is True:
+                            return {**asked, "already": False, "sign_up": True}
+                        exc = ApiError(409, "sign_up", asked.pop("message"))
+                        exc.extra = asked
+                        raise exc
+                    got, ppl, full = doorsignup.sign_up(svc, ev, tks, found, caller, role)
+                    who = p
+                    if got is None:  # another scanner was quicker
+                        have = {**holders(ev, ppl, tks), **_noted(svc, ev, p)}
+                        st = group_state(svc, ev.group)
+                    else:
+                        have[p] = got.d
+                        signed_up = {"signed_up": True, "full": full}
+                        st.checked.pop(p, None)  # from an earlier ticket they no longer had
     else:
         p = str(pubkey).strip().lower()
         who = p if HEX.match(p) and p in have else None
@@ -969,9 +1007,11 @@ def checkin(svc: Services, ev: events.Event, caller: str, data: dict[str, Any]) 
             st.checked.pop(who, None)
         else:
             st.checked[who] = int(time.time())
+    if signed_up:
+        doorsignup.thread_later(svc, ev, who, have[who] or "")
     name = events.names(svc, [who]).get(who, "")
     person = _person(svc, ev, st, ppl, {t.d: t for t in tks}, who, have[who], name)
-    return {"person": person, "already": already}
+    return {"person": person, "already": already, **signed_up}
 
 
 # ── routes ──────────────────────────────────────────────────────────────────────────────────

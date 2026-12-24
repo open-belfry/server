@@ -215,8 +215,17 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
 - **EV-109** [server] The QR code of a pass (a 2-week or 3-day pass) also checks its holder in at
   the door of a day it opens, when that day is theirs (the free day ticket that `requires` the
   pass). So one card in a wallet is enough; the day's own code keeps working. On a day they did
-  not pick, the pass's code is refused like any other event's. (lead, 2026-12-24, from the osv
-  agent's question about which code counts.) → docs/checkin.md §3
+  not pick, the pass's code asks first (EV-118). (lead, 2026-12-24, from the osv agent's question
+  about which code counts.) → docs/checkin.md §3
+- **EV-118** [all] Checking someone in takes a ticket of the parent event (the owner, 2026-12-24):
+  "Keep it generic … when checking in somebody, it should accept a ticket from a parent event (in
+  that case, it should show clearly what ticket it is and confirm to sign up that person and check
+  them in for this event)." The scanner says who it is and which ticket they showed, and asks; one
+  yes signs them up and checks them in. Any ticket of the event this one is part of counts, and of
+  an event a ticket of this one requires; one level up only. Whoever may check people in here may
+  say yes, also when the event is full (the scanner says so). A pass that opens N tickets has one
+  less, and none left is a refusal that names the days. Someone signed up already goes straight in.
+  → docs/checkin.md §3 "A ticket of the parent event"
 - **EV-110** [all] The start and end dates of a ticket's price and of a discount code are always
   inclusive (the owner, 2026-12-24): "until 31 December" is valid for all of 31 December. On the
   wire `until` stays exclusive, so it is written as the midnight after that day, by date and in the

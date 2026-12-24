@@ -659,8 +659,9 @@ def _when(value: str | None, all_day: bool) -> dt.datetime | dt.date | None:
 
 
 def _group_events(svc: Services, group: str, seconds: float | None) -> list[dict[str, Any]]:
-    """What GROUP says about its hosts and its status label, as one question: ``hosts_of`` and
-    ``load`` ask it one after the other and share the answer (``_shared``)."""
+    """What GROUP says about its hosts, its ticket holders and its status label, as one question:
+    ``hosts_of``, ``load`` and ``people`` ask it one after the other and share the answer
+    (``_shared``)."""
     return groups(
         svc,
         [
@@ -932,10 +933,11 @@ class People:
 
 
 def people(svc: Services, ev: Event) -> People:
-    found = groups(
+    # the 9000s (thousands, at a big event) are the ones ``load`` just read: one answer for both
+    found = _group_events(svc, ev.group, None) + groups(
         svc,
         [
-            {"kinds": [9000, 9001, 9021, 9022], "#h": [ev.group]},
+            {"kinds": [9021, 9022], "#h": [ev.group]},
             {"kinds": [39002], "#d": [ev.group], "limit": 1},
             {"kinds": [31925], "#h": [ev.group]},
         ],
@@ -1076,7 +1078,7 @@ def held_by(svc: Services, pubkey: str) -> dict[str, tuple[str, str | None]]:
 
 def picked(svc: Services, pass_d: str, pubkey: str) -> dict[str, dict[str, Any]]:
     """The tickets PUBKEY holds that need the ticket PASS_D, over all events: event d →
-    ``{"event_link", "event_title", "start", "ticket"}``, soonest first. An event that is
+    ``{"event_link", "event_title", "start", "tz", "ticket"}``, soonest first. An event that is
     cancelled or deleted does not count; one that is over does."""
     held = held_by(svc, pubkey)
     unknown = sorted({t for t, need in held.values() if need is None})
@@ -1102,6 +1104,7 @@ def picked(svc: Services, pass_d: str, pubkey: str) -> dict[str, dict[str, Any]]
             "event_link": link_of(svc, ev),
             "event_title": ev.title,
             "start": _iso(ev.start),
+            "tz": ev.tz,
             "ticket": ticket,
         }
         for d, ev, ticket in got
@@ -2452,16 +2455,23 @@ def _new_holder(svc: Services, ev: Event, pubkey: str, e: dict[str, Any]) -> boo
     return not before or before[-1]["kind"] == 9001
 
 
+def door_key(d: str, pubkey: str) -> str:
+    """The note (``sent``) that PUBKEY was signed up at D's door (doorsignup.py)."""
+    return f"door:{d}:{pubkey}"
+
+
 def _ticket_issued(svc: Services, ev: Event, pubkey: str, mailer: Any) -> None:
     """Someone holds a ticket: an applicant's pending pass opens; a guest with an e-mail is
-    told; whoever has a proven address follows the event's announcements (asap)."""
+    told, unless they got it standing at the door; whoever has a proven address follows the
+    event's announcements (asap)."""
     rows = passes_of(svc, pubkey)
     guest = not any(p.get("state") == "active" and p.get("tier") != "guest" for p in rows)
     for p in rows:
         if p.get("guest_channel") == ev.group and p.get("state") == "pending":
             svc.odoo.write("belfry.pass", [p["id"]], {"state": "active"})
     email = _email_of(svc, pubkey, ev.group)
-    if guest and email:
+    at_door = store(svc).run("DELETE FROM sent WHERE key = ?", (door_key(ev.d, pubkey),)) > 0
+    if guest and email and not at_door:
         from .eventmails import going_mail
 
         going_mail(svc, ev, email, mailer, pubkey=pubkey)
