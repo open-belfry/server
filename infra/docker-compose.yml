@@ -835,6 +835,8 @@ services:
   # apps' publisher (belfry.sh), with PUSH_GATEWAY=1 (the belfry command adds the profile). It
   # holds the APNs key and the FCM service account and passes every belfry's encrypted
   # notifications on; push.<domain> (Caddyfile). Without the secrets it starts and answers 503.
+  # It also signs every belfry's wallet tickets (docs/wallet.md) with Apple's pass certificate
+  # and Google's wallet account, when it has them.
   push-gateway:
     build: ../services/push-gateway
     image: belfry-push-gateway:local
@@ -842,7 +844,7 @@ services:
     <<: *nonroot
     read_only: true
     group_add: *secret-group
-    secrets: [apns_key, fcm_service_account]
+    secrets: [apns_key, fcm_service_account, pass_signing_key, pass_signing_cert, google_wallet_service_account]
     environment:
       # the address belfries sign their requests for (NIP-98). A gateway whose belfry moved to
       # another domain keeps its old address (PUSH_PUBLIC_URL, written by `belfry domains
@@ -851,6 +853,11 @@ services:
       APNS_KEY_ID: ${APNS_KEY_ID:-}
       APNS_TEAM_ID: ${APNS_TEAM_ID:-}
       APNS_TOPIC: ${APNS_TOPIC:-sh.belfry.app}
+      # wallet tickets (docs/wallet.md): Google's issuer id; keys of belfries refused
+      GOOGLE_WALLET_ISSUER_ID: ${GOOGLE_WALLET_ISSUER_ID:-}
+      WALLET_BLOCKED_KEYS: ${WALLET_BLOCKED_KEYS:-}
+      WALLET_LIMIT_PER_BELFRY: ${WALLET_LIMIT_PER_BELFRY:-}
+      WALLET_LIMIT_TOTAL: ${WALLET_LIMIT_TOTAL:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     healthcheck:
       test: ["CMD-SHELL", "python3 -c \"import urllib.request;urllib.request.urlopen('http://localhost:8200/health')\""]
@@ -1225,6 +1232,10 @@ secrets:
   # the push gateway's (PUSH_GATEWAY=1): Apple's .p8 key and the Firebase service account JSON
   apns_key: {file: ./secrets/apns_key}
   fcm_service_account: {file: ./secrets/fcm_service_account}
+  # and for wallet tickets: Apple's pass key and certificate, Google Wallet's service account
+  pass_signing_key: {file: ./secrets/pass_signing_key}
+  pass_signing_cert: {file: ./secrets/pass_signing_cert}
+  google_wallet_service_account: {file: ./secrets/google_wallet_service_account}
 
 volumes:
   git-data:

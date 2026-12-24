@@ -26,6 +26,13 @@
 {
 	email {$ACME_EMAIL}
 	order rate_limit before basic_auth
+	# Caddy keeps no access log here, but an error it logs (the service restarting) names the
+	# address asked for: the secret code of an event ticket (/events/<event>/t/<code>) is cut
+	log default {
+		format filter {
+			request>uri regexp /t/[^/?]+ /t/-
+		}
+	}
 	# A certificate made at the first visit, only for the host of a preview this belfry knows
 	# (<code>.preview.<domain>, website.py): onboarding answers 200 for those, 404 otherwise.
 	on_demand_tls {
@@ -477,7 +484,8 @@ relay.{$BELFRY_DOMAIN}, relay.members.{$BELFRY_DOMAIN} {
 
 # The push gateway (services/push-gateway, docs/push.md §2): only on the phone apps' publisher's
 # belfry, with PUSH_GATEWAY=1 (compose profile push-gateway); elsewhere the host answers 404.
-# Belfries POST /v1/send signed with their own key (NIP-98); the gateway limits per token and
+# Belfries POST /v1/send, and /v1/wallet/* for event tickets in Apple and Google Wallet
+# (docs/wallet.md), signed with their own key (NIP-98); the gateway limits per token and
 # per belfry itself, so no per-address limit here (every belfry is one address).
 push.{$BELFRY_DOMAIN} {
 	import security
@@ -489,7 +497,7 @@ push.{$BELFRY_DOMAIN} {
 	handle @push_off {
 		error "Not found" 404
 	}
-	@push path /v1/send /health
+	@push path /v1/send /v1/wallet /v1/wallet/apple /v1/wallet/google /health
 	handle @push {
 		reverse_proxy push-gateway:8200
 	}

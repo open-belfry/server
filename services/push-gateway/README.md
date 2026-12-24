@@ -35,6 +35,22 @@ Without credentials it starts and answers `503 {"error": "not_configured"}` for 
    `*.<domain>` wildcard does).
 4. Check: `curl https://push.<domain>/health` → `{"ok": true, "apns": true, "fcm": true}`.
 
+## Event tickets in Apple Wallet and Google Wallet
+
+The gateway also signs the wallet tickets of every belfry's events, because those need the
+publisher's Apple certificate and Google account: `GET /v1/wallet`, `POST /v1/wallet/apple`,
+`POST /v1/wallet/google`. Contract, settings and the steps at Google:
+[`docs/wallet.md`](../../docs/wallet.md) §2.
+
+```
+BELFRY_PASS_SIGNING_KEY_FILE=/home/belfry/wallet/pass.key
+BELFRY_PASS_SIGNING_CERT_FILE=/home/belfry/wallet/pass-and-wwdr.pem
+BELFRY_GOOGLE_WALLET_ISSUER_ID=3388000000000000000
+BELFRY_GOOGLE_WALLET_SERVICE_ACCOUNT_FILE=/home/belfry/wallet/google-wallet.json
+```
+
+Apple's certificate lasts about a year: `/health` gives its last day (`wallet_apple_until`).
+
 Rotating a key: run `belfry config` again with the new file (and key id); the gateway restarts
 with it on `belfry apply`.
 

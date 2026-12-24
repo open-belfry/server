@@ -105,6 +105,13 @@
 #   BELFRY_APNS_KEY_FILE             a file: the APNs .p8 key (copied to the secret apns_key)
 #   BELFRY_FCM_SERVICE_ACCOUNT_FILE  a file: the Firebase service account JSON (secret
 #                                    fcm_service_account)
+#   BELFRY_PASS_SIGNING_KEY_FILE, BELFRY_PASS_SIGNING_CERT_FILE   event tickets in Apple Wallet
+#                                    (docs/wallet.md), on the gateway only: the RSA key and its
+#                                    Pass Type ID certificate followed by Apple's intermediate, PEM
+#   BELFRY_GOOGLE_WALLET_ISSUER_ID, BELFRY_GOOGLE_WALLET_SERVICE_ACCOUNT_FILE   the same for
+#                                    Google Wallet: the issuer id and a service account of its own
+#   BELFRY_WALLET_BLOCKED_KEYS       belfry keys (hex, spaces between) the gateway signs no
+#                                    ticket for; empty: none
 #   BELFRY_ENV_<NAME>=<value>        any other infra/.env setting, e.g. BELFRY_ENV_ACCOUNTING_JOURNAL=7
 # Secrets are written to infra/secrets/ and never printed; status shows only whether they are set.
 # Changes are recorded in the changelog (/changelog) with who started them: BELFRY_BY names who
@@ -432,6 +439,31 @@ cmd_config() {
     python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("type")=="service_account" and d.get("private_key") and d.get("project_id") else 1)' "$BELFRY_FCM_SERVICE_ACCOUNT_FILE" \
       || die "BELFRY_FCM_SERVICE_ACCOUNT_FILE is not a Firebase service account (JSON with type service_account)"
     secret_set fcm_service_account "$(cat "$BELFRY_FCM_SERVICE_ACCOUNT_FILE")"; changed=1
+  fi
+  # event tickets in Apple Wallet and Google Wallet (docs/wallet.md): the gateway's too
+  if [[ -n "${BELFRY_PASS_SIGNING_KEY_FILE:-}" ]]; then
+    [[ -r "$BELFRY_PASS_SIGNING_KEY_FILE" ]] || die "cannot read $BELFRY_PASS_SIGNING_KEY_FILE (as $(id -un))"
+    grep -qE -- "-----BEGIN (RSA )?PRIVATE KEY-----" "$BELFRY_PASS_SIGNING_KEY_FILE" || die "BELFRY_PASS_SIGNING_KEY_FILE is not a PEM private key without a password"
+    secret_set pass_signing_key "$(cat "$BELFRY_PASS_SIGNING_KEY_FILE")"; changed=1
+  fi
+  if [[ -n "${BELFRY_PASS_SIGNING_CERT_FILE:-}" ]]; then
+    [[ -r "$BELFRY_PASS_SIGNING_CERT_FILE" ]] || die "cannot read $BELFRY_PASS_SIGNING_CERT_FILE (as $(id -un))"
+    [[ "$(grep -c -- "-----BEGIN CERTIFICATE-----" "$BELFRY_PASS_SIGNING_CERT_FILE")" -ge 2 ]] || die "BELFRY_PASS_SIGNING_CERT_FILE holds the pass certificate followed by Apple's intermediate (WWDR), both PEM"
+    secret_set pass_signing_cert "$(cat "$BELFRY_PASS_SIGNING_CERT_FILE")"; changed=1
+  fi
+  if [[ -n "${BELFRY_GOOGLE_WALLET_ISSUER_ID:-}" ]]; then
+    [[ "$BELFRY_GOOGLE_WALLET_ISSUER_ID" =~ ^[0-9]{6,25}$ ]] || die "BELFRY_GOOGLE_WALLET_ISSUER_ID is a number (Google Pay & Wallet Console)"
+    pairs+=(GOOGLE_WALLET_ISSUER_ID "$BELFRY_GOOGLE_WALLET_ISSUER_ID")
+  fi
+  if [[ -n "${BELFRY_GOOGLE_WALLET_SERVICE_ACCOUNT_FILE:-}" ]]; then
+    [[ -r "$BELFRY_GOOGLE_WALLET_SERVICE_ACCOUNT_FILE" ]] || die "cannot read $BELFRY_GOOGLE_WALLET_SERVICE_ACCOUNT_FILE (as $(id -un))"
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("type")=="service_account" and d.get("private_key") and d.get("client_email") else 1)' "$BELFRY_GOOGLE_WALLET_SERVICE_ACCOUNT_FILE" \
+      || die "BELFRY_GOOGLE_WALLET_SERVICE_ACCOUNT_FILE is not a Google service account (JSON with type service_account)"
+    secret_set google_wallet_service_account "$(cat "$BELFRY_GOOGLE_WALLET_SERVICE_ACCOUNT_FILE")"; changed=1
+  fi
+  if [[ -n "${BELFRY_WALLET_BLOCKED_KEYS+set}" ]]; then
+    [[ "$BELFRY_WALLET_BLOCKED_KEYS" =~ ^([0-9a-f]{64}( |$))*$ ]] || die "BELFRY_WALLET_BLOCKED_KEYS: hex public keys, one space between"
+    pairs+=(WALLET_BLOCKED_KEYS "$BELFRY_WALLET_BLOCKED_KEYS")
   fi
   local name
   while IFS= read -r name; do
@@ -794,7 +826,8 @@ cmd_apply() {
   missing=$(compose --profile app config --format json 2>/dev/null | python3 -c '
 import json, os, sys
 c = json.load(sys.stdin)
-skip = {"apns_key", "fcm_service_account"}  # optional: an empty file below
+skip = {"apns_key", "fcm_service_account", "pass_signing_key", "pass_signing_cert",
+        "google_wallet_service_account"}  # optional: an empty file below
 print(" ".join(sorted(k for k, v in (c.get("secrets") or {}).items()
                       if k not in skip and (v or {}).get("file") and not os.path.exists(v["file"]))))' || true)
   if [[ -n "$missing" ]]; then
@@ -803,7 +836,7 @@ print(" ".join(sorted(k for k, v in (c.get("secrets") or {}).items()
   fi
   # secrets added after this belfry was installed: an empty file, so Compose can mount it
   local sec
-  for sec in apns_key fcm_service_account; do
+  for sec in apns_key fcm_service_account pass_signing_key pass_signing_cert google_wallet_service_account; do
     [[ -e "$SECRETS/$sec" ]] || (umask 027; : > "$SECRETS/$sec")
   done
   say "Starting the stack"
@@ -932,6 +965,7 @@ print(next((a["username"] for a in r.json().get("accounts", []) if a.get("userna
   printf '  push         through %s\n' "$gw"
   if push_gateway; then
     printf '  push gateway on: APNs key %s (id %s, team %s), FCM account %s\n' "$(secret_state apns_key)" "$(env_get APNS_KEY_ID)" "$(env_get APNS_TEAM_ID)" "$(secret_state fcm_service_account)"
+    printf '  wallet       Apple pass key %s, certificate %s; Google issuer %s, account %s\n' "$(secret_state pass_signing_key)" "$(secret_state pass_signing_cert)" "$(env_get GOOGLE_WALLET_ISSUER_ID)" "$(secret_state google_wallet_service_account)"
   fi
   printf '  accounting   %s (key %s)\n' "$(env_get ACCOUNTING_ODOO_URL || true)" "$(secret_state accounting_odoo_api_key)"
   printf '  sales        %s\n' "$(compose --profile app exec -T onboarding python -m belfry_onboarding sales-status 2>/dev/null | tail -n1 || echo 'not known (is the stack running?)')"

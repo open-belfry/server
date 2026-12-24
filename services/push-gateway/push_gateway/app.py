@@ -13,6 +13,10 @@ deletes the device); 429 ``rate`` (120 an hour per token, 10 000 an hour per bel
 ``invalid``; 401 ``unauthorized``; 503 ``not_configured`` (that platform's credentials are
 missing); 502 ``upstream`` (APNs or FCM failed). Logs carry no payloads and tokens only as a
 hash prefix.
+
+It also signs the wallet tickets of every belfry's events (docs/wallet.md §2), because those need
+the publisher's Apple certificate and Google issuer account: ``GET /v1/wallet``,
+``POST /v1/wallet/apple`` and ``POST /v1/wallet/google`` (wallet.py).
 """
 
 from __future__ import annotations
@@ -34,9 +38,12 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from . import nip98
+from . import nip98, wallet
 from .apns import Apns
+from .applepass import ApplePass
+from .belfries import Belfries
 from .fcm import Fcm
+from .googlepass import GooglePass
 from .settings import Settings
 
 log = logging.getLogger("push_gateway")
@@ -142,10 +149,22 @@ def create_app(
             clock,
         )
         app.state.fcm = Fcm(settings.fcm_json(), client, clock)
+        app.state.wallet_apple = ApplePass(settings.pass_key_pem(), settings.pass_cert_pem(), clock)
+        app.state.wallet_google = GooglePass(
+            settings.google_wallet_issuer_id, settings.google_wallet_json(), client, clock
+        )
+        app.state.belfries = Belfries(client, clock=clock)
         log.info(
-            "push gateway: apns %s, fcm %s",
-            "on" if app.state.apns.configured else "not configured",
-            "on" if app.state.fcm.configured else "not configured",
+            "push gateway: %s",
+            ", ".join(
+                f"{name} {'on' if part.configured else 'not configured'}"
+                for name, part in (
+                    ("apns", app.state.apns),
+                    ("fcm", app.state.fcm),
+                    ("wallet apple", app.state.wallet_apple),
+                    ("wallet google", app.state.wallet_google),
+                )
+            ),
         )
         try:
             yield
@@ -163,7 +182,13 @@ def create_app(
             "ok": True,
             "apns": app.state.apns.configured,
             "fcm": app.state.fcm.configured,
+            "wallet_apple": app.state.wallet_apple.configured,
+            "wallet_google": app.state.wallet_google.configured,
+            # Apple's certificate lasts a year: when it ends, nothing new is signed
+            "wallet_apple_until": app.state.wallet_apple.until,
         }
+
+    wallet.register(app, settings, replays, clock)
 
     @app.post("/v1/send")
     async def send(request: Request) -> JSONResponse:
