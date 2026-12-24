@@ -125,7 +125,7 @@ def test_me_needs_a_valid_signature(services, client):
     assert r.status_code == 401 and r.json()["error"] == "unauthorized"
     auth = nip98(key, BASE + "/api/me")
     assert client.get("/api/me", headers={"Authorization": auth}).status_code == 200
-    assert client.get("/api/me", headers={"Authorization": auth}).status_code == 401  # replay
+    assert client.get("/api/me", headers={"Authorization": auth}).status_code == 200  # again: a read
 
 
 def test_cors_of_the_api_for_configured_origins(services, odoo, client):

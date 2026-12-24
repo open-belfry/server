@@ -94,7 +94,10 @@ def authenticate(
         payload = tag_values(event, "payload")
         if payload[:1] != [hashlib.sha256(body).hexdigest()]:
             raise ApiError(401, "unauthorized", "payload tag is not the body's SHA-256")
-    if not seen.first_use(event["id"]):
+    # A read may come twice: two GETs of one page within the same second are the same event, and
+    # the second one was answered as if nobody was signed in (events._viewer). It changes nothing,
+    # and the event stays valid for its minute only. Everything else is used once.
+    if method not in ("GET", "HEAD") and not seen.first_use(event["id"]):
         raise ApiError(401, "unauthorized", "this authorization was used already")
     domains.note_use(svc, pubkey)
     return pubkey
