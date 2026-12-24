@@ -279,3 +279,9 @@ approved." (owner, 2026-12-23.) Contract: docs/member-keys.md. Not built.
   there get the option to share the earlier messages with them. Nothing is shared without a member
   choosing it. (Changes event-applications.md §6, where it happened by itself.)
 
+- **ENC-111** [all] No card for a device that was added and removed again while this device was away
+  (the owner, 2026-12-25, on "A new device was added and removed while you were away": "This button
+  ok doesn't work. But also I don't think that that message should exist."). It mostly told people
+  about their own browser that signed in and out. The card for a device that is still there stays
+  ("asks for your earlier messages"), and so does the warning about two different lists. This changes
+  ENC-34's "also one added and removed while offline" and docs/encrypted.md §17.7.
