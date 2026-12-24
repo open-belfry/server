@@ -381,3 +381,10 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   page with Google's button says so. The ticket's code is in no log. (lead, 2026-12-24.)
 - **EV-117** [server] The gateway signs wallet tickets only for the belfry of the domain they name,
   and nothing but tickets. (lead, 2026-12-24.)
+- **EV-101** [server, website] A ticket is upgraded by paying only the difference: from a day pass
+  to a 3-day pass or to the 2-week pass, and from the 3-day pass to the 2-week pass. What was
+  really paid comes off, before VAT; all the day passes together; nothing is paid back. The days
+  the person had stay theirs. A normal invoice for the difference says what it is; refunds around
+  an upgrade are flagged for the admins. (owner, 2026-12-24: "Yes go ahead. Also offer the option
+  to upgrade and pay only the difference (from a day pass to a 3 day pass or to a 2 week pass, or
+  from a 3-day pass to a 2-week pass).") → docs/sales.md §22

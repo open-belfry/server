@@ -230,6 +230,10 @@ def _receipt(svc: Services, oid: str, address: str) -> Mail | None:
         lines.append(
             f"Paid: {_money(o['total']['gross'])}" + (f" (invoice {inv})." if inv else ".")
         )
+    elif (o.get("upgrade") or {}).get("credit"):
+        lines.append("Nothing to pay: what you paid already covers it.")
+    elif o.get("upgrade") and not o.get("discount"):
+        lines.append("Nothing to pay: your approved request covered it.")
     elif o.get("discount"):
         lines.append("Nothing to pay: your code covered it.")
     if sales.booked(o) or not o["total"]["gross"] or pinv.get("number"):
@@ -306,8 +310,8 @@ def _rate(o: dict[str, Any]) -> str:
 def discount_lines(o: dict[str, Any]) -> list[str]:
     """An event's discount code on an order (docs/sales.md §18.7), VAT included."""
     d = o.get("discount") or {}
-    if not d.get("gross"):
-        return []
+    if not d.get("gross") or o.get("upgrade"):
+        return []  # an upgrade's one line says it (upgrades.line)
     return [f"Discount (code {d['code']}): −{_money(int(d['gross']))}"]
 
 

@@ -638,6 +638,28 @@ Not for a site session (it is a key nobody knows there): `POST /codes`,
   (`days_left`: how many days the pass opens now, for a ticket of a pass with a number): the
   account gives a **free** ticket back until the event starts, and can pick another day. 409
   `not_in`, `priced`, `checked_in`, `started` (docs/checkin.md). Takes a `client_id`.
+- **Upgrades** (docs/sales.md §22, EV-101): signed, each ticket of `GET /events/<link>` has
+  `upgrade`: null, or what the account would pay for this ticket with what it holds:
+
+  ```json
+  {"d": "<village d>:two", "title": "2-week pass", "can_pay": true, "checkout_url": "https://…",
+   "price": {"amount": "200", "currency": "EUR", "vat": "21", "vat_included": false, "until": null},
+   "upgrade": {"from": [{"event_link": "village-2027", "event_title": "The village",
+                         "ticket_title": "3-day pass"}],
+     "price": 200.0, "credit": 100.0, "to_pay": 100.0, "currency": "EUR", "vat": "21"}}
+  ```
+
+  A button "Upgrade for €100 + 21% VAT" where it is not null (the sums are before VAT) →
+  `POST /checkout {"ticket": "<village d>:two", "upgrade": true, "pay": "card", "billing"?,
+  "code"?, "client_id"?}`, signed by the site session → the usual order with the same `upgrade`,
+  `total` (the difference with its VAT) and `card_url` / `pay_url`. `state: "active"` at once
+  when there is nothing to pay. Errors to know: 409 `not_verified`,
+  `no_upgrade`, `too_many_days` (`limit`,
+  `used`, `days`), `upgrade_pending` (`order`: one by invoice or transfer that waits; an unpaid
+  card order simply gives way to the new one). A day that was bought may be swapped afterwards
+  (`leave`, then another day). Upgrades are shown on the event
+  the better ticket belongs to: a person with a day pass sees them on the village, not on the
+  day. After it, the days they had are days of the new pass (`requires.used` counts them).
 - In `GET /site/me`, `tickets` lists the pass (the village) and each picked day (its event).
 - `POST /events/<d>/apply` signed by a site session, `{"ticket", "answer"?}` (the answer to the
   ticket's `prompt`, at most 2000 characters): the **account** applies. The signer signs the

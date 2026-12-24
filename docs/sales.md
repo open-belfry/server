@@ -2004,3 +2004,145 @@ the old Odoo payment provider's).
 - Whether Mollie calls the hook for `pending` and for a cancel on the method's own page.
 - `GET /v2/methods` as the key check with a fresh account's key.
 
+## 22. Upgrading a ticket: paying the difference (2026-12-24)
+
+Someone who holds a cheaper ticket pays the difference to a better one: from a day pass to a
+3-day pass or to the 2-week pass, from the 3-day pass to the 2-week pass. Code: `upgrades.py`;
+rule EV-101; tests `tests/test_upgrades.py` (fakes only: §8 applies).
+
+### 22.1 What can be upgraded to what
+
+No tag says it: it follows from the tickets. A ticket **T** (priced, on sale, one the checkout
+sells) can be upgraded to by someone who holds a priced ticket **P**, when
+
+- P is another ticket of the **same event**; or
+- P is a ticket of an event that has a **free ticket which `requires` T by name**
+  (docs/checkin.md): a day pass of a day that T opens. A tag that names only the event, not the
+  ticket, does not count.
+
+And P costs **less** than T: list prices now, before VAT, in the same currency, with the VAT
+stated the same way (same rate, same "included"). A P that is no longer on sale is compared at
+the last price it had, with its VAT read as T states its own. A P whose ticket the hosts deleted
+leads nowhere. Never from a test ticket to a live order or the reverse, and never from
+a ticket of a cancelled event. Someone who holds a ticket of T's own event that is not such a P
+(a free one, a dearer one) has no upgrade to T.
+
+### 22.2 The sum
+
+- **Credit** of a ticket = what was really paid for it, before VAT: after its codes, and
+  without what a contribution or a sponsor covered. For a pass someone gave away: what the
+  giver paid for that pass. For a ticket that was itself an upgrade: the difference paid then
+  and what it credited, less any of that money that went back since. Let in by a host with no order: 0. An order that was refunded, or that
+  Mollie says was refunded (even in part) or charged back: 0.
+- One payment is credited once: known by its order, whoever's account holds the ticket now. An
+  upgrade that was refunded no longer counts as having used it.
+- Everything the person holds that qualifies is credited **together** (two day passes; a 3-day
+  pass and a day pass bought on top).
+- **To pay** = T's price now, less a code or their own approved request if there is one, less
+  the credit, plus the VAT. Never below 0: **nothing is ever paid back**, and the part of a
+  credit that was not needed is not kept for later.
+
+- **Prices that include their VAT**, for a person: the amounts are subtracted as they are said,
+  VAT included: from 100 to 200 is 100.00 to pay (82.64 + 17.36). For an organisation, and for
+  prices before VAT, the subtraction is before VAT.
+
+Example: 3-day pass €100 + 21%, 2-week pass €200 + 21%: 200 − 100 = 100, + €21 VAT = €121.
+With a code of 10%: 200 − 20 − 100 = 80, + €16.80 = €96.80.
+
+### 22.3 `POST /checkout {"ticket": T, "upgrade": true, …}`
+
+Signed by the account that holds P: a website session, or the account's own key. Everything else
+is an order of T (§10): `pay`, `billing`, `code`, `offer`, `client_id`, the 7-day hold, places
+(it holds a place of T while it waits), limits, mails. The answer, and `GET /checkout/<order>`,
+gain
+
+```json
+"upgrade": {"from": [{"event_link": "village-2027", "event_title": "The village",
+                      "ticket_title": "3-day pass"}],
+            "price": 200.0, "credit": 100.0, "to_pay": 100.0, "currency": "EUR", "vat": "21"}
+```
+
+(sums before VAT; `price` is T's list price, so with a code `to_pay` is less than `price` −
+`credit`; `vat` null without one). `total` is what is paid. Errors besides §10's:
+
+| | |
+|---|---|
+| 422 `invalid` | `upgrade` is not a boolean, or goes with no `ticket`, with `items` or with `invite` |
+| 409 `not_verified` | the account's e-mail address is not confirmed yet (someone who bought without logging in): what it holds may still move to another account with that address. `GET /events/<link>` gives it no `upgrade` either |
+| 409 `no_upgrade` | the signer holds nothing that leads to T, or is a key with no account |
+| 409 `too_many_days` | they have more days than T opens; with `limit`, `used`, `days` (docs/checkin.md) |
+| 409 `upgrade_pending` | an upgrade by invoice or transfer credits one of these tickets already and waits to be paid (or was paid this moment); with `order`: pay that one, cancel it with the link in its mail, or wait for its 7 days |
+| 409 `already` | they hold T |
+
+**An unpaid card order gives way.** A new upgrade order replaces the person's open one that credits
+one of the same tickets, when that one is by card and nothing was invoiced: it is cancelled
+("replaced by a new order"), its place and its code's use come back, and its Stripe session or
+Mollie payment is closed. So someone who left the card page can pick another ticket at once. The
+same ticket asked again, with the same code or none, is still the same order, as long as it would
+say the same: another day bought since, or a refund, makes a new one (409 `upgrade_pending` when
+the old one is by invoice or transfer). If the replaced
+order is paid after all (a card page that could not be closed in time), it is a late payment
+(§5): admitted or flagged, never credited twice without a word (§22.6).
+
+Without `upgrade`, nothing changes: a second ticket of the same event is 409 `already`.
+
+**Nothing to pay**: the order is active at once, with no payment, no invoice and no confirmation
+mail, as a 100% code. The switch (§10) must be on, or the buyer a tester.
+
+### 22.4 Paid → admitted
+
+The groups key publishes T's admission as for any ticket order (`["paid", "paid"]`, `["by",
+"checkout"]`). A person holds the ticket of their newest admission, so in the same event P's place
+is free again. Then each of their days becomes a day of T: a new admission on that day's event
+with its free ticket that `requires` T, so the count of T, the list at the door and
+`GET /site/me` agree. That goes for
+
+- the days they had bought (the day pass; its place is free again), and
+- the days picked with the pass they had (3-day → 2-week). A day whose event has no ticket for T
+  stays as it was picked, and counts for nothing.
+
+A day moved this way is held with a free ticket: **a day that was bought may be swapped after the
+upgrade**, given back (`/leave`) and another one picked, like any day of the pass (the lead,
+2026-12-24). The free ticket's own number of places is not looked at: they had the
+day. A check-in stays. Nobody is mailed "you're going" again for a day they had.
+
+### 22.5 The invoice
+
+An ordinary invoice (Odoo's, or the belfry's PDF, §19; without either the receipt) for the
+difference alone, in one line: "2-week pass, upgrade from 3-day pass · The village (already paid:
+€100.00 before VAT)", with "; code SPRING: −€20.00" when there was one. VAT on the difference. The
+earlier invoice stands: no credit note. Stripe and Mollie get one amount, with the same name
+without the brackets. The event code's use counts as for any order.
+
+### 22.6 When something changed, and refunds
+
+A payment is never lost, and nothing is undone by itself. Flags on Sales → Orders:
+
+- `upgrade_changed`: when it was paid, a credited ticket was no longer held, its money had gone
+  back, or another upgrade had used it. They are admitted with T all the same, unless they hold a
+  ticket of the event that this order did not start from (then also `already_admitted`: refund
+  one). A day they were taken out of is not given again. When an order that was replaced (§22.3)
+  is paid after all, both say it: the credit was used in both, so part of the money goes back by
+  hand. Whichever comes first, the person ends with the better ticket.
+- `upgrade_source_refunded` on the upgrade and `refunded_upgraded` on the earlier order: the
+  earlier order (or the giver's, for a pass given away) was refunded or credited after the upgrade
+  used it, also when Mollie says so. An upgrade of that upgrade is flagged too.
+- **Known limit: a refund made at Stripe itself.** Belfry does not learn of it: its hook acts on
+  `checkout.session.completed` and `checkout.session.async_payment_succeeded` only, and
+  `charge.refunded`, when an admin added it, only makes the Odoo journal sync run (§15). Until an
+  admin presses "Mark refunded", or credits the invoice in Odoo, such a payment is still credited.
+- The upgrade refunded: `refunded_admitted`, as for any ticket. They keep T.
+
+The order row shows what was credited, from which order.
+
+### 22.7 On the event
+
+Signed `GET /events/<link>`: each ticket has `upgrade` (the object above, without a code) when the
+viewer could order it that way now, else null. It is only given with `can_pay` true. `can_pay`
+itself is as before: it does not look at the tickets the viewer holds, so for someone who holds a
+ticket of the event, show "Upgrade" only where `upgrade` is not null.
+
+Not in this version: the phone apps and the web chat (they show the server's messages), a page of
+the belfry's own for it, upgrades of a product (a membership pass), and moving one ticket of a
+person who holds none for themselves (passes bought to give away).
+

@@ -602,6 +602,7 @@ between them as above. Each ticket in `GET /events/<link>` says which it is:
 - `can_pay`: this viewer could buy it through the checkout now (without a viewer: anyone could);
 - `checkout_url`: the page where it is bought, when the admins set one and `can_pay` is true
   (else null);
+- `upgrade`: what this viewer would pay with what they hold already (docs/sales.md §22), or null;
 - `needs_payment`: unchanged (the ticket has a price).
 
 `/join` on a priced ticket still answers 409 `payment`, with `"checkout": true` in the body

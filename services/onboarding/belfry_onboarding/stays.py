@@ -342,10 +342,13 @@ def _own_offers(svc: Services, key: str, email: str) -> list[dict[str, Any]]:
     ]
 
 
-def own_grant(svc: Services, key: str, pid: str, email: str = "") -> str:
+def own_grant(
+    svc: Services, key: str, pid: str, email: str = "", ignore: set[str] | tuple = ()
+) -> str:
     """The code of the best unused grant KEY's own approved offers hold for PID ("" when
     none). EMAIL: the proven address of KEY's account. Only ever the author's own: someone who
-    knows a request's number or id gets nothing here."""
+    knows a request's number or id gets nothing here. IGNORE: orders about to give way to the
+    one being made, whose use of a grant comes back (upgrades.py)."""
     st = sales.store(svc)
     best: tuple[int, str] | None = None
     for f in _own_offers(svc, key, email):
@@ -353,7 +356,7 @@ def own_grant(svc: Services, key: str, pid: str, email: str = "") -> str:
             c = st.code(code)
             if c is None or c.get("offer") != f["id"]:
                 continue
-            if sales._usable(c, pid, author=True) is None:
+            if sales._usable(c, pid, author=True, ignore=ignore) is None:
                 percent = int(c["percent"])
                 if best is None or percent > best[0]:
                     best = (percent, code)
@@ -530,7 +533,6 @@ def _make_group(svc: Services, f: dict[str, Any], group: str, pubkey: str) -> No
         *access,
         ["house", "1"],
         by,  # no tag naming the request: a private group's metadata is readable by members
-
     ]
     if not events.publish(svc, 9002, meta):
         raise Later("relay")

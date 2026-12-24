@@ -1425,7 +1425,7 @@ def public_json(
     }
 
 
-NOT_SOLD = {"can_pay": False, "checkout_url": None}
+NOT_SOLD = {"can_pay": False, "checkout_url": None, "upgrade": None}
 
 
 def _codes(svc: Services, ev: Event) -> bool:

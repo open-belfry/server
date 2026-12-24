@@ -1547,11 +1547,13 @@ def _usable(
     key: str = "",
     verified_email: str = "",
     author: bool = False,
+    ignore: set[str] | tuple = (),
 ) -> str | None:
     """Why the code can't be used for product PID by KEY (whose account has VERIFIED_EMAIL
     proven, if any), or None. A personal code (an offer's) works only for the requester's key or
     an account proven with the requester's address (AUTHOR: the checkout named the offer and
-    proved its author). An event ticket (PID "ticket:<d>") takes only a code made for it."""
+    proved its author). IGNORE: orders whose use does not count (they give way to this one). An
+    event ticket (PID "ticket:<d>") takes only a code made for it."""
     if c is None or c.get("revoked") or c.get("event"):
         return "unknown_code"  # an event's code (evcodes.py) never goes this way
     if (c.get("bound_key") or c.get("bound_email")) and not author:
@@ -1568,7 +1570,7 @@ def _usable(
         return "unknown_code"  # a code for any product is for passes, never for tickets
     if c.get("expires") and dt.date.fromisoformat(c["expires"]) < today():
         return "unknown_code"
-    if len(c["used"]) >= int(c["uses"]):
+    if len([x for x in c["used"] if x not in ignore]) >= int(c["uses"]):
         return "code_used"
     return None
 
@@ -2102,6 +2104,13 @@ def answer(
         out["items"] = gifts.items_answer(o)
         if o["state"] in ("paid", "active"):
             out["invites"] = gifts.invites_answer(svc, o)
+    if o.get("upgrade"):
+        from . import upgrades
+
+        # what it starts from and the sums before VAT (upgrades.py, docs/sales.md §22)
+        out["upgrade"] = upgrades.shown(
+            svc, o["upgrade"], settings(svc)["currency"], o.get("vat_rate") or 0
+        )
     if o.get("discount"):
         # an event's discount code (evcodes.py): what it took off, VAT included
         d = o["discount"]
@@ -2273,6 +2282,12 @@ def checkout(
         raise
 
 
+def _upgrade_stands(svc: Services, o: dict[str, Any], wanted: Any) -> bool:
+    from . import upgrades
+
+    return upgrades.still(svc, o, wanted)
+
+
 def _offer_author(svc: Services, f: dict[str, Any], thread_key: str) -> bool:
     """Whether THREAD_KEY is the key of the offer's own thread link (the one mailed to its
     author, webthreads.thread_key)."""
@@ -2323,6 +2338,15 @@ def _checkout(
 
     if not own(svc):
         raise ApiError(409, "unsupported", "Selling needs the belfry's own register.")
+    upgrade = data.get("upgrade")  # pay the difference to a better ticket (upgrades.py)
+    if upgrade not in (None, False, True) or (
+        upgrade
+        and (data.get("ticket") is None or data.get("items") or data.get("invite") is not None)
+    ):
+        raise ApiError(
+            422, "invalid", 'upgrade: true, with a "ticket", no "items" and no "invite".'
+        )
+    upgrade = bool(upgrade)
     if data.get("invite") is not None:
         # a pass someone paid for and gave away (gifts.py, docs/sales.md §16): nothing to pay
         from . import gifts
@@ -2422,8 +2446,10 @@ def _checkout(
             and (o["state"] != "active" or o["created"] >= recent)
             and (o.get("items") or []) == items_key
             and gifts_only(o) == gift_only
+            and bool(o.get("upgrade")) == upgrade
             # with an event's code, a retry is one with the same code (docs/sales.md §18.6)
             and (not (event_code or o.get("event_code")) or (o.get("code") or "") == code)
+            and (not upgrade or o["state"] in ("paid", "active") or _upgrade_stands(svc, o, wanted))
         ):
             if (
                 o["state"] in ("pending", "invoiced")
@@ -2477,13 +2503,20 @@ def _checkout(
     sells = can_sell
     proven = acct["email"] if acct and acct["verified"] else ""
     auto = False
+    giving_way: set[str] = set()  # their open upgrade orders this one may replace
+    if upgrade:
+        from . import upgrades
+
+        who = ticketsales._pubkey_of(svc, tester) if tester is not None else key
+        giving_way = {x["id"] for x in upgrades.open_orders(svc, who) if upgrades.gives_way(x)}
     if not code and not gift_only:
         # no code typed, no offer named: the best unused grant of the buyer's own approved
         # offers (docs/stays.md §2). Only the author's: their key or their proven address.
         # Never for passes to give away only: no discount on them, nothing of the buyer's own.
         from . import stays
 
-        code = stays.own_grant(svc, key, pid, proven)
+        more = {"ignore": giving_way} if giving_way else {}
+        code = stays.own_grant(svc, key, pid, proven, **more)
         auto = by_offer = bool(code)
         if code and gifts_wanted:
             # their own approved request covers this ticket: never together with extras
@@ -2492,6 +2525,7 @@ def _checkout(
                 "items_with_code",
                 "Your approved request covers this ticket: buy the passes to give away apart.",
             )
+    up = None  # the upgrade's plan (upgrades.py)
     if wanted is not None:
         # the switch, who may have it, and whether tickets can be invoiced at all. An approved
         # offer at 100% goes through while the switch is off: nothing is sold
@@ -2500,9 +2534,26 @@ def _checkout(
             c
             and c.get("offer")
             and int(c["percent"]) == 100
-            and _usable(c, pid, key, proven, by_offer) in (None, "code_used")
+            and _usable(c, pid, key, proven, by_offer, giving_way) in (None, "code_used")
         )
-        ticketsales.check(svc, wanted, key, env, tester, owner, switch=not given, own=not gift_only)
+        ticketsales.check(
+            svc,
+            wanted,
+            key,
+            env,
+            tester,
+            owner,
+            switch=not given,
+            own=not gift_only,
+            upgrade=upgrade,
+        )
+        if upgrade:
+            if owner and not owner["verified"]:
+                # a buyer's address that is not proven may belong to another account, where
+                # what they hold goes once it is (sales.confirm)
+                raise ApiError(409, "not_verified", "Confirm your e-mail address first.")
+            up = upgrades.wanted(svc, wanted, who if owner else "", env)
+            p = {**p, "name": upgrades.title(up)}
         # with Odoo connected and no product picked for tickets, Belfry finds or makes one now
         # (outside the lock: Odoo can be slow)
         ticketsales.prepare(svc, env)
@@ -2516,6 +2567,7 @@ def _checkout(
 
     ev_units: list = []
     ev_rel = None
+    up_rec = None
     if event_code:
         # refused in the contract's order (§18.5); each refusal counts toward the key's limit
         from .holder_invites import ApiError as _ApiError
@@ -2587,6 +2639,14 @@ def _checkout(
             if pr is None:
                 raise ApiError(409, "not_on_sale", "This product is not on sale.")
             lft = left(svc, p)
+        replaced: list[dict[str, Any]] = []
+        if up is not None:
+            # one ticket is credited by one open order: an unpaid card one gives way to this
+            # one, one with an invoice stands (409 upgrade_pending)
+            replaced = upgrades.to_replace(svc, up)
+            giving_way = {ro["id"] for ro in replaced}
+            if lft is not None and env == "live":
+                lft += sum(1 for ro in replaced if ro["product"] == pid)  # the place it held
         if lft is not None and lft <= 0:
             raise ApiError(409, "sold_out", "Sold out.")
         oid = "o_" + "".join(
@@ -2597,7 +2657,7 @@ def _checkout(
         with st.tx() as db:
             if code and not event_code:
                 c = st.code(code, db)
-                why = _usable(c, pid, key, proven, by_offer)
+                why = _usable(c, pid, key, proven, by_offer, giving_way)
                 if why and auto and not (wanted is not None and given):
                     # their own grant was taken by another order of theirs meanwhile: this
                     # one goes on without it (never a second use, never a refusal for that)
@@ -2629,8 +2689,7 @@ def _checkout(
             )
             total = gifts.total_of(order_lines)
         discount = None
-        replaced: list[dict[str, Any]] = []
-        if wanted is not None and not by_offer:
+        if wanted is not None and not by_offer and up is None:
             # an open unpaid order of this key, ticket and address with another code, or none,
             # gives way to this one while nothing of it went out to be paid: no invoice, no
             # transfer reference, no card session (docs/sales.md §18.6)
@@ -2661,6 +2720,24 @@ def _checkout(
             )
             total = evcodes.total_of(order_lines)
             discount = evcodes.summary(code, order_lines)
+        if up is not None:
+            # the ticket's price now, less a code, less what was paid (all before VAT); one
+            # line, for the difference (docs/sales.md §22)
+            after, said = None, ""
+            if event_code:
+                less = cents(wanted.t.amount) - offs[0]
+                after, said = ticketsales.amounts_at(wanted.t, less)[:2], f"code {code}"
+            elif percent:
+                full = ticketsales.amounts(wanted.t)[:2]
+                after = tuple(_round(Decimal(x) * (100 - percent) / 100) for x in full)
+                said = f"{percent}% off"
+            up_rec = upgrades.record(
+                svc, up, upgrades.Books(svc), after, said, kind=billing["kind"]
+            )
+            up_rec["instead_of"] = upgrades.instead_of(up_rec, replaced)
+            pr["amount"] = up_rec["unit"]
+            order_lines = [upgrades.line(up, up_rec, billing["kind"])]
+            total = order_lines[0]["total"]
         if total["gross"] > 0 and env == "test" and not sells(svc, "test"):
             # never a fall back to production
             _give_back(svc, {"id": oid, "code": code})
@@ -2699,6 +2776,8 @@ def _checkout(
             not event_code or (owner.get("email") or "").lower() == email.lower()
         )
         gate = total["gross"] == 0 and (not code or event_code) and not proven_here
+        if up is not None:
+            gate = False  # the account that signed holds a ticket here already
         if gate:  # its link is mailed to an address nobody proved (docs/public-forms.md)
             from . import formguard
 
@@ -2767,7 +2846,9 @@ def _checkout(
             o.update(ticketsales.order_fields(wanted))
         if discount is not None:
             o.update(event_code=True, discount=discount)
-        if order_lines:
+        if up_rec is not None:
+            o.update(upgrade=up_rec, lines=order_lines)
+        elif order_lines:
             # several lines: the buyer's own ticket and the passes to give away (lines_of)
             o.update(
                 lines=order_lines,
@@ -2777,7 +2858,11 @@ def _checkout(
             if gift_only:
                 o["own"] = False  # nothing for the buyer: never admitted, takes no place
         for ro in replaced:
-            _end(svc, ro["id"], "replaced by a new order")  # no call out under the lock
+            was, _ended = _end(svc, ro["id"], "replaced by a new order")  # no call out here
+            if up is not None and was["state"] not in ("cancelled", "expired"):
+                # paid in this very moment: its credit is used, this order is not made
+                _give_back(svc, {"id": oid, "code": code})
+                raise upgrades.pending(was)
         if discount is not None:
             # the code's use and the order in one transaction, under the checkout's lock
             with st.tx() as db:

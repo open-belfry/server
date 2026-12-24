@@ -301,12 +301,16 @@ def fields(
     viewer: str | None,
 ) -> dict[str, dict[str, Any]]:
     """Per ticket d, for ``GET /events/<link>`` and the public page: ``left`` (places, counting
-    the orders that hold one), ``can_pay`` (this viewer could buy it through the checkout now)
-    and ``checkout_url`` (the console's template filled, when can_pay and one is set)."""
+    the orders that hold one), ``can_pay`` (this viewer could buy it through the checkout now),
+    ``checkout_url`` (the console's template filled, when can_pay and one is set) and
+    ``upgrade`` (what the viewer would pay with what they hold, upgrades.py; else None)."""
     if not sales.own(svc):
         return {}
+    from . import testers, upgrades
+
     st = sales.settings(svc)
     tester: bool | None = None
+    holds_now: upgrades.Holdings | None = None
 
     def sold(t: events.Ticket) -> bool:
         """The checkout can take this ticket's money: live (the switch), or for a tester in
@@ -318,8 +322,6 @@ def fields(
         if not viewer:
             return False
         if tester is None:
-            from . import testers
-
             tester = testers.is_tester_key(svc, viewer)
         return tester and can_sell(svc, "test", vat)
 
@@ -340,7 +342,25 @@ def fields(
                 inside = bool(viewer) and (viewer in ev.hosts or events.is_member(svc, viewer))
             ok = inside
         url = checkout_url(svc, ev, t, st["checkout_url"]) if ok else ""
-        out[t.d] = {"left": lft, "can_pay": bool(ok), "checkout_url": url or None}
+        up = None
+        if ok and viewer:
+            # what they hold can be paid up to this one (upgrades.py, docs/sales.md §22);
+            # not before their address is proven
+            if holds_now is None:
+                priced = [x for x in tks if x.priced]
+                acct = sales.account_of(svc, viewer)  # the checkout's own test
+                known = bool(acct and acct["verified"])
+                holds_now = upgrades.Holdings(svc, viewer, priced if known else [])
+            if tester is None:
+                tester = testers.is_tester_key(svc, viewer)
+            env = "test" if tester else "live"
+            up = upgrades.offered(svc, Wanted(ev, t), viewer, env, holds_now)
+        out[t.d] = {
+            "left": lft,
+            "can_pay": bool(ok),
+            "checkout_url": url or None,
+            "upgrade": up,
+        }
     return out
 
 
@@ -542,11 +562,13 @@ def check(
     owner: dict[str, Any] | None,
     switch: bool = True,
     own: bool = True,
+    upgrade: bool = False,
 ) -> None:
     """Whether this buyer may order the ticket: the switch (a tester's test order passes while
     it is off; SWITCH false: an approved offer at 100%, where nothing is sold), members-only
     tickets, one ticket of an event per person. OWN false: passes to give away only
-    (gifts.py): nothing is for the buyer, so only the switch counts."""
+    (gifts.py): nothing is for the buyer, so only the switch counts. UPGRADE: a ticket of the
+    event they hold is what the order starts from (upgrades.py), unless it is this very one."""
     from .holder_invites import ApiError
 
     if switch and env == "live" and not on(svc):
@@ -559,8 +581,11 @@ def check(
     who = _pubkey_of(svc, tester) if tester is not None else (key if owner else "")
     # a ticket that needs another one: only an account that holds that one (409 requires)
     events.refuse_requires(svc, w.t, who or None)
-    if who and who in events.people(svc, w.ev).holders:
+    held = events.people(svc, w.ev).holders.get(who) if who else None
+    if held and not (upgrade and held != w.t.d):
         raise ApiError(409, "already", "You have a ticket for this event already.")
+    if upgrade:
+        return
     for o in sales.store(svc).orders(("paid", "active"), key=key):
         if (
             o.get("event") == w.ev.d
@@ -598,8 +623,14 @@ def _admit(
         extra = [*extra, ["test", "1"]]  # a tester's ticket takes no place (events.people)
     with events._issue_lock:
         ppl = events.people(svc, ev)
-        if pubkey in ppl.holders:
-            return "already"
+        held = ppl.holders.get(pubkey)
+        if held:
+            from . import upgrades
+
+            # an upgrade's ticket takes the place of the one it started from: the newest
+            # admission's ticket is the one a person holds (events.people)
+            if held == t.d or not upgrades.replaces(o, held):
+                return "already"
         app = ppl.applications.get(pubkey)
         tags = events._ticket_tags(
             ev, pubkey, t, [["by", "checkout"], *([["e", app["id"]]] if app else []), *extra]
@@ -699,7 +730,13 @@ def activate(svc: Services, o: dict[str, Any]) -> None:
         return
     flags = []
     if o.get("ticket_pubkey") != pubkey:  # the first try (a retry finds its own 9000)
-        if pubkey in events.people(svc, ev).holders:
+        held = events.people(svc, ev).holders.get(pubkey)
+        if o.get("upgrade"):
+            from . import upgrades
+
+            if upgrades.changed(svc, o, pubkey):
+                flags.append("upgrade_changed")
+        if held and not (o.get("upgrade") and upgrades.replaces(o, held)):
             # they held a ticket of this event before this order was paid: the admins look
             flags.append("already_admitted")
         if ev.status == "cancelled" or ev.ended():
@@ -711,6 +748,10 @@ def activate(svc: Services, o: dict[str, Any]) -> None:
             flags.append("pass_used_up")
         o = st.update(oid, ticket_pubkey=pubkey, flags=sales._flag(o, *flags))
     _admit(svc, ev, o, pubkey, extra)
+    if o.get("upgrade"):
+        from . import upgrades
+
+        upgrades.keep_days(svc, o, pubkey)  # their days, as days of the new pass
     # EV-74: the buyer's thread with the hosts, when the event asks questions (the order's
     # answer then carries `questions`; a failure here never holds the ticket back)
     from . import eventthreads
@@ -919,7 +960,7 @@ def moved(svc: Services, temp: int, other: int, pubkey: str) -> None:
             if o is None or o["state"] == "active":
                 continue
             vals: dict[str, Any] = {"partner_id": other, "account": other, "key": pubkey}
-            st.update(oid, moved_from=temp, bunker_url=None, **vals)
+            st.update(oid, moved_from=temp, bunker_url=None, **vals, **_moved_upgrade(o, pubkey))
     mine = [
         o
         for o in st.orders(("active",))
@@ -993,8 +1034,13 @@ def moved(svc: Services, temp: int, other: int, pubkey: str) -> None:
                 bunker_url=None,
                 ticket_pubkey=pubkey if o.get("ticket_pubkey") else None,
                 flags=sales._flag(o, *([say] if say else [])),
+                **_moved_upgrade(o, pubkey),
             )
         sales.mark_erase(svc, other, done)
+
+
+def _moved_upgrade(o: dict[str, Any], pubkey: str) -> dict[str, Any]:
+    return {"upgrade": {**o["upgrade"], "pubkey": pubkey}} if o.get("upgrade") else {}
 
 
 def refunded(svc: Services, o: dict[str, Any]) -> None:
@@ -1003,6 +1049,9 @@ def refunded(svc: Services, o: dict[str, Any]) -> None:
     flag = "refunded" if sales.gifts_only(o) else "refunded_admitted"  # nobody admitted
     sales.store(svc).update(o["id"], closed=sales.iso(sales.now()), flags=sales._flag(o, flag))
     log.warning("sales: order %s: refunded after its buyer was admitted to the event", o["id"])
+    from . import upgrades
+
+    upgrades.money_back(svc, o)
 
 
 __all__ = ["activate", "can_pay", "can_sell", "check", "fields", "find", "moved", "on", "refunded"]

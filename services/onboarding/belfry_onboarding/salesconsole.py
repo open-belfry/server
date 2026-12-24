@@ -77,6 +77,9 @@ FLAGS = {
     "already_admitted": "they had a ticket of this event already: refund one",
     "pass_used_up": "the pass this ticket needs had opened all its tickets already: look at it",
     "address_of_removed": "their address is of someone who was removed, or got their money back",
+    "upgrade_changed": "an upgrade: what it credited had changed when it was paid. Look at it",
+    "upgrade_source_refunded": "an upgrade: a payment it credited was refunded since",
+    "refunded_upgraded": "refunded, though an upgrade credited this payment",
     "event_over": "paid after the event ended or was cancelled",
     "refunded": "refunded: its pass was closed",
 }
@@ -253,6 +256,13 @@ def gifts_html(svc: Services, o: dict[str, Any]) -> str:
     out = ""
     if o.get("gift_from"):
         out += f'<br><span class="hint">given by order {E(o["gift_from"])}</span>'
+    if up := o.get("upgrade"):
+        said = ", ".join(
+            f"{E(x['ticket_title'])} {_money(x['credit'])}"
+            + (f" (order {E(x['order'])})" if x["order"] else " (admitted by a host)")
+            for x in up["from"]
+        )
+        out += f'<br><span class="hint">credited, before VAT: {said}</span>'
     if not o.get("extras"):
         return out
     for x in o.get("lines") or []:
