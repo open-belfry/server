@@ -1,0 +1,34 @@
+/* panes: the few rules the engine needs. Colours: --pane-bg, --pane-line, --pane-shade from the page. */
+.panes { position: relative; isolation: isolate; overflow: hidden; touch-action: pan-y; }
+.pane { position: absolute; top: 0; bottom: 0; left: 0; display: flex; flex-direction: column; min-width: 0; background: var(--pane-bg); will-change: transform; outline: none;
+  box-shadow: 1px 0 0 var(--pane-line), 10px 0 30px -6px var(--pane-shade); touch-action: pan-y; }
+/* what is hidden under the pane on its left: a door that swings a little past its stop shows itself, never a gap */
+.pane::before { content: ''; position: absolute; top: 0; bottom: 0; right: 100%; width: 90px; background: var(--pane-bg); pointer-events: none; }
+.pane > .pane-dark { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 30; }
+.pane > .pane-grip { position: absolute; top: 0; bottom: 0; right: -5px; width: 11px; z-index: 40; cursor: col-resize; touch-action: none; }
+.pane > .pane-grip::after { content: ''; position: absolute; top: 0; bottom: 0; left: 4px; width: 3px; background: var(--pane-grip, #7aa2ff); opacity: 0; transition: opacity .15s; }
+.pane > .pane-grip:hover::after, .pane > .pane-grip:focus-visible::after, .panes.resizing .pane > .pane-grip.on::after { opacity: 1; }
+.panes.one .pane-grip { display: none; }
+.panes.grabbed, .panes.grabbed * { user-select: none !important; -webkit-user-select: none !important; cursor: grabbing !important; }
+.panes.resizing, .panes.resizing * { user-select: none !important; -webkit-user-select: none !important; cursor: col-resize !important; }
+/* a finger moving sideways is ours, also inside what scrolls (touch-action stops at a scroller); data-no-drag keeps its own */
+.pane, .pane *:not([data-no-drag], [data-no-drag] *) { touch-action: pan-y; }
+.pane > .pane-grip { touch-action: none; }
+.pane:focus-visible { outline: none; }
+[data-pane-bar] { cursor: grab; }
+.panes.one [data-pane-bar] { cursor: auto; }
+/* a header that folds out: more of it slides down from under the bar, over the content */
+.pane-bar { position: relative; z-index: 22; background: var(--pane-bg); }
+.pane-clip { position: absolute; left: 0; right: 0; z-index: 21; overflow: hidden; pointer-events: none; visibility: hidden; }
+.pane-clip.open { pointer-events: auto; visibility: visible; }
+.pane-more { position: relative; display: flex; flex-direction: column; background: var(--pane-bg); border-radius: 0 0 16px 16px; box-shadow: 0 8px 24px -4px var(--pane-shade); }
+.pane-more::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: 60px; background: var(--pane-bg); }
+.pane-more > [data-pane-more] { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.pane-pull { flex: none; height: 22px; display: grid; place-items: center; cursor: grab; touch-action: none !important; }
+.pane-pull::after { content: ''; width: 38px; height: 4px; border-radius: 4px; background: var(--pane-pull, #9a9aa2); transition: width .18s, height .18s; }
+.pane-more.ready .pane-pull::after { width: 62px; height: 6px; }
+.pane-dim { position: absolute; inset: 0; z-index: 20; background: #000; opacity: 0; pointer-events: none; }
+.pane-dim.open { pointer-events: auto; }
+.pane [data-pane-bar] { touch-action: none; }
+.pane-more { transform-origin: 50% 0; }
+.panes.one .pane::before { display: none; }

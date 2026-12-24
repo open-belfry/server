@@ -849,6 +849,7 @@ ICONS = {
     "cards": '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20v.01M20 20v.01M17 20h.01M20 17h.01"/>',
     "airtable": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 10v10"/>',
     "close": '<path d="M18 6 6 18M6 6l12 12"/>',
+    "fold": '<rect x="3.500" y="4.500" width="17" height="15" rx="2.500"/><path d="M9.500 4.500v15"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
     "trash": '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
     "signout": '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
@@ -975,7 +976,7 @@ def side_menu(current: str, who: dict[str, Any]) -> str:
         groups += f'<p class="sec">{section}</p>{links}'
     role = "Admin · " if who.get("admin") else ""
     return f"""<aside class="side" id="side" aria-label="Menu">
-<div class="side-top"><a class="side-brand" href="/">{logo_img()}<span>{E(name)}</span></a>
+<div class="side-top"><button type="button" class="icon-btn fold" aria-label="Fold the menu" hidden>{icon("fold")}</button><a class="side-brand" href="/">{logo_img()}<span>{E(name)}</span></a>
 <label for="nav-open" class="icon-btn close" aria-label="Close the menu" tabindex="0" role="button">{icon("close")}</label></div>
 <nav class="side-nav" aria-label="Manage">{groups}</nav>
 <a class="side-me" href="/profile"{' aria-current="page"' if current == "/profile" else ""} aria-label="Your profile"><span class="av" aria-hidden="true">{E(initial(who.get("name", "")))}</span>
@@ -1140,7 +1141,8 @@ def frame(
 <header class="mbar"><label for="nav-open" class="icon-btn menu-btn" role="button" tabindex="0"
 aria-label="Open the menu" aria-controls="side" aria-expanded="false">{icon("menu")}</label>
 {logo_img(cls="mlogo")}<b>{E(shown)}</b></header>
-<div class="{page_cls}">{inner}</div>{"" if layout == "cols" else foot}</div></div>{SHELL_SCRIPT}{consoleui.SCRIPT}"""
+<div class="{page_cls}">{inner}</div>{"" if layout == "cols" else foot}</div></div>{SHELL_SCRIPT}{consoleui.SCRIPT}
+<link rel="stylesheet" href="/static/panes.css"><script src="/static/panes.js"></script>"""
     return theme.frame(title, style + page_, TEST_NOTICE, bare=True)
 
 

@@ -286,6 +286,33 @@ background:var(--k-acc);font-weight:700;font-size:15px;overflow:hidden}
 .cfoot{position:sticky;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
 .chead{position:sticky;top:57px;z-index:3}
 }
+/* ---- the sliding panes (static/panes.js; the same as the chat's): with the script only ---- */
+.side .fold{display:none}
+@media (min-width:900px){
+.side{transition:none;overflow-x:hidden}.side .fold{width:44px;height:44px;flex:none}.side .fold:not([hidden]){display:inline-grid}
+.shell:not(.anon){grid-template-columns:232px minmax(0,1fr)}
+.shell.folded{grid-template-columns:60px minmax(0,1fr)}
+.shell .side{padding:8px}.shell .side-top{padding:0 0 6px;min-height:44px}.shell .side-brand img{display:none}
+.shell .side-nav a{min-height:44px;padding:0 13px;box-sizing:border-box;font-weight:500;white-space:nowrap}
+.shell .side-nav a svg{flex:none}
+.side-brand,.side .sec,.side-nav .lbl,.side-nav .badge,.side-me .me-name{transition:opacity .16s;white-space:nowrap}
+.shell.folded :is(.side-brand,.sec,.lbl,.badge,.me-name){opacity:0}
+.shell .side-me{padding:8px 6px;overflow:hidden}
+}
+.panes-on{display:block!important;height:100vh;height:100dvh;overflow:hidden;position:relative;
+--pane-bg:var(--k-list);--pane-line:var(--k-line);--pane-shade:rgba(20,20,30,.22);--pane-grip:var(--k-acc)}
+@media (prefers-color-scheme:dark){.panes-on{--pane-shade:rgba(0,0,0,.8)}}
+@media (min-width:900px){.panes-on .side{position:absolute;inset:0 auto 0 0;z-index:5;width:232px;height:auto;overflow:hidden auto;
+box-shadow:1px 0 0 var(--k-line),10px 0 30px -6px var(--pane-shade)}}
+.panes-on .content{position:absolute;inset:0;height:auto!important;background:color-mix(in srgb,var(--k-acc) 7%,var(--k-soft))!important}
+.panes-on .page.kcols{flex:1;min-height:0;height:auto;display:block;position:relative;overflow:hidden}
+.panes-on .kcols.open .lcol{display:block}
+.panes-on .kcols.open .lcol:has(> .lscroll){display:flex}
+.panes-on .kpane > .lcol{width:auto;flex:1;min-height:0;border:0;overflow-y:auto;background:none}
+.panes-on .kpane > .lcol:has(> .lscroll){overflow:hidden}
+.panes-on .kpane > .rcol{position:static;width:auto;flex:1;min-height:0;height:auto;border:0;box-shadow:none}
+.panes-on .cbody{overflow-y:auto}.panes-on .chead{position:static}.panes-on .cfoot{position:static}
+.panes-on .chead a,.panes-on .lhead a{cursor:pointer}
 </style>"""
 )
 
@@ -400,15 +427,20 @@ def column(
     foot: str = "",
     label: str = "",
 ) -> str:
-    """The column to the right of a list: ‹ back (when there is a step before), the title and its
-    small caps line, ✕ close; its body; its footer with the actions."""
-    b = f'<a class="ib" href="{E(back)}" aria-label="Back">{svg(BACK, 20)}</a>' if back else ""
+    """The column to the right of a list: ‹ back to the list (static/panes.js slides it shut), or to
+    the step before, then ✕ for the list; the title and its small caps line; its body; its footer."""
+    shut = f'<a class="ib" href="{E(close)}" data-shut aria-label="{{}}">{{}}</a>'
+    b = (
+        f'<a class="ib" href="{E(back)}" aria-label="Back">{svg(BACK, 20)}</a>'
+        if back
+        else shut.format("Back", svg(BACK, 20))
+    )
+    x = shut.format("Close", svg(CLOSE, 20)) if back else ""
     s = f'<span class="sub">{E(sub)}</span>' if sub else ""
     f = f'<div class="cfoot">{foot}</div>' if foot else ""
     return (
-        f'<section class="rcol" aria-label="{E(label or title)}"><div class="chead'
-        f'{" has-back" if back else ""}">{b}<div class="tt"><h2>{E(title)}</h2>{s}</div>'
-        f'<a class="ib" href="{E(close)}" aria-label="Close">{svg(CLOSE, 20)}</a></div>'
+        f'<section class="rcol" aria-label="{E(label or title)}"><div class="chead has-back">'
+        f'{b}<div class="tt"><h2>{E(title)}</h2>{s}</div>{x}</div>'
         f'<div class="cbody">{body}</div>{f}</section>'
     )
 
