@@ -359,3 +359,25 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   and unless they are checked in; the place is free again and a pass that opened it has that day
   back, so a day can be changed for another. (lead, 2026-12-24, part of EV-99.)
   → docs/checkin.md "Giving a free ticket back"
+- **EV-111** [all] The holder of an event ticket can add it to Apple Wallet or Google Wallet.
+  (owner, 2026-12-24: "add the ability to add the ticket for an event to Apple Wallet or Google
+  Wallet, so that it's easy for the user to show their QR code for easy check-in. And sync with the
+  OSV agent to also add the option to add to your wallet on the website of the open source
+  village.") → docs/wallet.md
+- **EV-112** [server] The QR code in the wallet is the one the apps show: every scanner and the
+  check-in work unchanged. (lead, 2026-12-24.)
+- **EV-113** [apps, website] The buttons show only where the ticket's `wallet` has the link: Apple's on
+  an iPhone, Google's on Android, both on a computer. A belfry that can't make them shows
+  nothing. The official badges or plain words, never an imitation. (lead, 2026-12-24.)
+- **EV-114** [server] The card says the community, the event, when (in the event's time zone, a whole
+  day without a time), where, the type of ticket and its holder; its back who hosts it and the
+  event's page. Never a ticket number nor the code in words. (lead, 2026-12-24, approved boards.)
+- **EV-115** [server] A person's card for an event is one card: adding it again replaces it, also
+  after the ticket changed type, and the old one still opens the door. Every day's ticket is a card
+  of its own, stacked with its pass; the pass's back says that its code works on every day they
+  picked (EV-109). (lead, 2026-12-24.)
+- **EV-116** [server] The ticket stays with the belfry and the person as far as each wallet allows:
+  the shared gateway signs Apple's card without seeing it; Google keeps what is on its card, and a
+  page with Google's button says so. The ticket's code is in no log. (lead, 2026-12-24.)
+- **EV-117** [server] The gateway signs wallet tickets only for the belfry of the domain they name,
+  and nothing but tickets. (lead, 2026-12-24.)

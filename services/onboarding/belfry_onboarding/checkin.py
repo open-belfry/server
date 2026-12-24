@@ -40,7 +40,8 @@ Check-in: kind 1985, ``L`` ``belfry/ticket``, ``l`` ``checked-in`` / ``not-check
 
 API (belfry.<domain>/api/v1/…, NIP-98): ``POST /group-roles``, ``POST /events/<d>/attendees``,
 ``POST /events/<d>/checkin``; and new fields in ``GET /events/<link>``'s ``me`` (also sent as
-``viewer``): ``ticket_code``, ``ticket_url``, ``checked_in``, ``roles``, ``may_check_in``.
+``viewer``): ``ticket_code``, ``ticket_url``, ``wallet`` (wallet.py), ``checked_in``, ``roles``,
+``may_check_in``.
 """
 
 from __future__ import annotations
@@ -838,10 +839,19 @@ def holders(ev: events.Event, ppl: events.People, tks: list[events.Ticket]) -> d
     return out
 
 
+def holder_of(svc: Services, ev: events.Event, have: dict[str, str], code: str) -> str | None:
+    """Whose ticket CODE is, among the people who hold one now (``holders``)."""
+    if not CODE_RE.fullmatch(code):
+        return None
+    return next((p for p in have if hmac.compare_digest(ticket_code(svc, ev.d, p), code)), None)
+
+
 def viewer_fields(
     svc: Services, ev: events.Event, viewer: str, ppl: events.People
 ) -> dict[str, Any]:
     """The check-in fields of ``GET /events/<link>``'s viewer block."""
+    from . import wallet
+
     st = group_state(svc, ev.group)
     tks = events.tickets(svc, ev)
     mine = holders(ev, ppl, tks)
@@ -852,6 +862,8 @@ def viewer_fields(
         "ticket_title": title,
         "ticket_code": code,
         "ticket_url": ticket_url(svc, ev, code) if code else None,
+        # the same ticket in the phone's wallet, where that can be made (wallet.py)
+        "wallet": wallet.links(svc, ev, code),
         "checked_in": st.checked.get(viewer) if viewer in mine else None,
         "roles": viewer_roles(svc, st, viewer, ev.creator),
         "may_check_in": may_check_in(svc, st, viewer, ev.creator),
@@ -935,12 +947,9 @@ def checkin(svc: Services, ev: events.Event, caller: str, data: dict[str, Any]) 
     who = None
     if code is not None:
         code = str(code).strip().lower()
-        if CODE_RE.match(code):
-            who = next(
-                (p for p in have if hmac.compare_digest(ticket_code(svc, ev.d, p), code)), None
-            )
-            if who is None:
-                who = _by_pass(svc, tks, have, code)
+        who = holder_of(svc, ev, have, code)
+        if who is None and CODE_RE.fullmatch(code):
+            who = _by_pass(svc, tks, have, code)
     else:
         p = str(pubkey).strip().lower()
         who = p if HEX.match(p) and p in have else None

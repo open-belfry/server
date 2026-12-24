@@ -50,6 +50,16 @@ def _no_dmarc_dns(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_wallet_gateway(monkeypatch):
+    """No test asks the real gateway which wallets it signs tickets for (wallet.py): it offers
+    none unless a test says so, and what was read is not kept from one test to the next."""
+    from belfry_onboarding import wallet
+
+    monkeypatch.setattr(wallet, "_fetch", lambda url: {"apple": None, "google": None})
+    wallet.forget()
+
+
+@pytest.fixture(autouse=True)
 def _no_kept_channel_creations():
     """mailswitch.py keeps when a channel was made: not from one test to the next."""
     from belfry_onboarding import mailswitch

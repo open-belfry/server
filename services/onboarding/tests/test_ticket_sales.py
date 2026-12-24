@@ -872,3 +872,33 @@ def test_a_signed_in_account_need_not_type_its_address(fair, keycast):
         assert o["partner_id"] == bob_id
         r = call(c, PrivateKey(), "/checkout", {"ticket": DAY})
         assert r.status_code == 422 and r.json()["error"] == "invalid_email"
+
+
+def test_an_order_and_its_receipt_carry_the_buyers_ticket_for_the_phone(fair, keycast, monkeypatch):
+    from belfry_onboarding import wallet
+
+    rsvc, w, ada, *_ = fair
+    tk(w, ada, "day", "Day ticket", ["price", "50", "EUR"], ["vat", "21"])
+    sales.save_settings(rsvc, {"tickets": True})
+    rsvc.settings.belfry_nsec = PrivateKey().secret.hex()
+    apple = {"pass_type": "pass.sh.test.ticket", "team": "TEAM123456"}
+    monkeypatch.setattr(wallet, "_fetch", lambda url: {"apple": apple, "google": None})
+    wallet.forget()
+    wallet.offers(rsvc, wait=True)
+    me = PrivateKey()
+    with TestClient(create_app(rsvc)) as c:
+        got = order(c, me).json()
+        path = f"/checkout/{got['order']}"
+        waiting = call(c, me, path, method="GET").json()
+        assert "wallet" not in waiting and "ticket_url" not in waiting  # not admitted yet
+        mailer.SENT.clear()
+        assert pay_card(c, got, 6050, "evt_w").json()["result"] == "paid"
+        done = call(c, me, path, method="GET").json()
+        assert done["ticket_url"].startswith("https://chat.belfry.test/events/")
+        code = done["ticket_url"].rsplit("/", 1)[1]
+        assert done["wallet"]["apple"].endswith(f"/api/v1/events/{D}/t/{code}/ticket.pkpass")
+        assert done["wallet"]["google"] is None
+        # the receipt asks to confirm the address first: the ticket is not in it
+        assert mailer.SENT and all(code not in m.as_string() for m in mailer.SENT)
+        # nobody else reads the order
+        assert call(c, PrivateKey(), path, method="GET").status_code == 404

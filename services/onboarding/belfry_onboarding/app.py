@@ -65,7 +65,6 @@ from . import (
     domains,
     domainsconsole,
     drops,
-    membersite,
     email_code,
     eudi,
     evcodes,
@@ -95,6 +94,7 @@ from . import (
     mailswitch,
     meetingguests,
     membership,
+    membersite,
     mentions,
     moderation,
     mypass,
@@ -133,6 +133,7 @@ from . import (
     villagers,
     volunteer,
     vouches,
+    wallet,
     wallet_tokens,
     webrequests,
     website,
@@ -337,6 +338,7 @@ def create_app(services: Services | None = None) -> FastAPI:
                     cards.migrate_card_guests(svc)
                 except Exception as exc:  # noqa: BLE001 — tried again at the next start
                     logging.getLogger(__name__).warning("cards: members migration: %s", exc)
+                wallet.offers(svc)  # which wallets a ticket can go to (asked aside)
                 try:
                     n = len(events.listing(svc, int(time.time()) - 86400))
                     logging.getLogger(__name__).info("events: %d upcoming read at start", n)
@@ -387,6 +389,7 @@ def create_app(services: Services | None = None) -> FastAPI:
     salesmollie.register(app)  # belfry.<domain>/hooks/mollie, /pay/<order>/card (salesmollie.py)
     salesconsole.register(app)  # belfry.<domain>/sales: the admins' settings (salesconsole.py)
     plugins.register(app)  # belfry.<domain>/plugins: Stripe, Odoo, e-mail (plugins.py)
+    wallet.register(app)  # /api/events/<d>/t/<code>/ticket.pkpass | google (wallet.py)
     checkin.register(app)  # /api/group-roles, /api/events/<d>/attendees|checkin (checkin.py)
     moderation.register(app)  # /api/message-delete: stewards delete in a channel (moderation.py)
     evcodes.register(app)  # /api/events/<link>/codes: an event's discount codes (evcodes.py)

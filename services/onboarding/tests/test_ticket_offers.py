@@ -357,6 +357,8 @@ def test_me_says_where_the_author_goes_on(fair, reqs, keycast):
         got = get(c, "/requests/1", **{"X-Thread-Key": k}).json()
         seen.append(got)
         assert got["me"]["redeemed"] is True and got["me"]["state"] == "accepted"
+        # the ticket they took with it, for their phone (no gateway in these tests: neither)
+        assert got["me"]["wallet"] == {"apple": None, "google": None}
         code = sales.store(rsvc).offer(fid)["code"]
         assert code and code not in json.dumps(seen)
         # a declined one

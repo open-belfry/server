@@ -396,6 +396,16 @@ event's code never matches.
 
 - `ticket_code` (mine, or null), `ticket_url` = `https://chat.<domain>/events/<link>/t/<code>`
   (what the QR holds);
+- `wallet` (2026-12-24, [wallet.md](wallet.md)): the same ticket for the phone's wallet, plain links
+  to open, each `null` when it can't be made (no ticket, event over or cancelled, no gateway):
+
+  ```json
+  "ticket_code": "abcdefgh234567ab",
+  "ticket_url": "https://chat.<domain>/events/garden-day/t/abcdefgh234567ab",
+  "wallet": {
+    "apple": "https://belfry.<domain>/api/v1/events/ab12cd/t/abcdefgh234567ab/ticket.pkpass",
+    "google": "https://belfry.<domain>/api/v1/events/ab12cd/t/abcdefgh234567ab/google"}
+  ```
 - `checked_in`: unix time or null;
 - `roles`: subset of `["host", "cohost", "steward"]` (the community's admins, who administer
   every group, are not listed as co-hosts unless they were invited);

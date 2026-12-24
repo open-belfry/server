@@ -309,6 +309,10 @@ the fields named here); a body that isn't a JSON object is 400 `invalid_json`.
   `pay: invoice` order whose invoice Odoo refused: cancelled, its code's use given back). Odoo
   not answering is no error: the order is kept `pending` and the tick makes the invoice later.
 
+(2026-12-24) Once the order has admitted its buyer to an event, `GET /checkout/<order>` also has
+their own ticket: `"ticket_url"` (its QR's link) and `"wallet": {"apple", "google"}`
+([wallet.md](wallet.md) §1); never for the passes to give away.
+
 `GET /checkout/<order>` — NIP-98 by the key that made it → the same shape with the current
 state (`confirm` →) `pending` → `invoiced` → `paid` → `active`, or `cancelled` / `expired`
 (an ended order that still gets paid comes back to `active`) and, once active,

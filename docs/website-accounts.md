@@ -109,6 +109,8 @@ endpoints below such a key is a browser key like any other, as before.
  "tickets": [{"event_link": "village-2027", "event_title": "The village",
    "start": "2027-01-25", "end": "2027-02-05", "ticket": "<event d>:pass",
    "ticket_title": "Village pass", "ticket_url": "https://chat.<domain>/events/<link>/t/<code>",
+   "wallet": {"apple": "https://belfry.<domain>/api/v1/events/<d>/t/<code>/ticket.pkpass",
+     "google": "https://belfry.<domain>/api/v1/events/<d>/t/<code>/google"},
    "checked_in": null, "test": false, "cancelled": false}],
  "gifts": [{"order": "o_…", "created": "2026-12-20T10:00:00Z", "event_link": "village-2027",
    "event_title": "The village", "test": false,
@@ -168,7 +170,10 @@ shows them for a member (they set them again in the chat or on the website).
 - `email`: their own proven address, in full. This is the only answer that carries one.
 - `tickets`: the events whose group has the account admitted with a ticket now (at most 30,
   by start). `ticket`: the ticket's d. `ticket_url`: the ticket's own link (its QR,
-  docs/checkin.md §2). `checked_in`: unix time or `null`. `test`: a tester's test ticket.
+  docs/checkin.md §2). `wallet`: "Add to Apple Wallet" and "Add to Google Wallet" as plain links
+  (`<a href>`, never `fetch`; private like `ticket_url`), each `null` when there is none: show
+  no button then. Next to Google's, say that Google keeps the ticket on its servers
+  (docs/wallet.md). `checked_in`: unix time or `null`. `test`: a tester's test ticket.
   `start` / `end`: a date (an all-day event) or an ISO time in UTC. Events that can't be read
   are left out.
 - `gifts`: the passes to give away the account paid for (docs/sales.md §16), one entry per paid
@@ -602,6 +607,8 @@ Not for a site session (it is a key nobody knows there): `POST /codes`,
 
 ## 6. Tickets
 
+- (2026-12-24) `me.wallet` / `viewer.wallet` in `GET /events/<link>`, and `ticket_url` with `wallet`
+  in `GET /checkout/<order>` once the buyer is admitted: as in `GET /site/me` (docs/wallet.md §1).
 - `GET /events/<link>` signed by a site session reads as the account (`me` / `viewer`: its
   ticket, `ticket_url`, `checked_in`; a members-only event for a member), and each ticket
   carries `requires` and `eligible` (docs/checkin.md "Tickets that need another ticket").

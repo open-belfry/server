@@ -602,6 +602,7 @@ def tickets(svc: Services, acct: dict[str, Any]) -> list[dict[str, Any]]:
                 "ticket": held,
                 "ticket_title": t.title if t else "Ticket",
                 "ticket_url": more.get("ticket_url"),
+                "wallet": more.get("wallet"),
                 "checked_in": more.get("checked_in"),
                 "test": key in ppl.tests,
                 "cancelled": ev.status == "cancelled",

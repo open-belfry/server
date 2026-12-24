@@ -4448,7 +4448,11 @@ def register(app: FastAPI) -> None:
             raise ApiError(404, "not_found", "No such order.")
         if o["state"] in OPEN:
             o = await run_in_threadpool(_refresh, s, o)
-        return JSONResponse(answer(s, o, key, site is not None), headers=NO_STORE)
+        from . import wallet
+
+        # the buyer's own ticket once they are admitted: its QR's link, its wallets
+        own = await run_in_threadpool(wallet.of_order, s, o)
+        return JSONResponse({**answer(s, o, key, site is not None), **own}, headers=NO_STORE)
 
     @app.get(API + "/checkout/{oid}/invoice.pdf")
     async def api_checkout_invoice(oid: str, request: Request) -> Any:

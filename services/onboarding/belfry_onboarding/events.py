@@ -2464,7 +2464,7 @@ def _ticket_issued(svc: Services, ev: Event, pubkey: str, mailer: Any) -> None:
     if guest and email:
         from .eventmails import going_mail
 
-        going_mail(svc, ev, email, mailer)
+        going_mail(svc, ev, email, mailer, pubkey=pubkey)
     partner = next((m2o_id(p.get("partner_id")) for p in rows if p.get("partner_id")), None)
     from . import sitenotify
 
@@ -3044,7 +3044,12 @@ def ics(svc: Services, ev: Event) -> str:
 
 def cover_source(svc: Services, ev: Event) -> str | None:
     """Where the belfry fetches the cover: only a blob of the community's own Blossom."""
-    u = urlparse(ev.cover)
+    return blob_source(svc, ev.cover)
+
+
+def blob_source(svc: Services, url: str) -> str | None:
+    """Where the belfry itself reads URL when it is a blob of its own Blossom; else None."""
+    u = urlparse(url)
     public = urlparse(svc.settings.blossom_public_url or f"https://blossom.{domain(svc)}")
     if u.scheme != "https" or u.netloc != public.netloc:
         return None

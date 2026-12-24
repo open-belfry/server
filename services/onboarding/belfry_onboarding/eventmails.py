@@ -141,8 +141,13 @@ def _hello(name: str) -> list[Any]:
     return [f"Hi {name},"] if name else []
 
 
-def going_mail(svc: Services, ev: Event, email: str, mailer: Any, name: str = "") -> bool:
-    """The RSVP mail (board evmail-rsvp): the three links, each where it belongs."""
+def going_mail(
+    svc: Services, ev: Event, email: str, mailer: Any, name: str = "", pubkey: str = ""
+) -> bool:
+    """The RSVP mail (board evmail-rsvp): the three links, each where it belongs; and PUBKEY's
+    ticket for their phone's wallet, where that can be made (wallet.py)."""
+    from . import wallet
+
     lines: list[Any] = [*_hello(name), f"You're going to {ev.title}."]
     when = when_text(ev)
     if when:
@@ -157,7 +162,8 @@ def going_mail(svc: Services, ev: Event, email: str, mailer: Any, name: str = ""
     if ev.website:
         lines.append(["Event website: ", (website_text(ev.website), ev.website)])
     url, label = page_button(svc, ev)
-    after = [f"{url} · Add to calendar (.ics attached)"]
+    after: list[Any] = wallet.mail_line(svc, ev, pubkey) if pubkey else []
+    after.append(f"{url} · Add to calendar (.ics attached)")
     return mailer.send(
         email,
         f"You're going to {ev.title}",
