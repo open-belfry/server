@@ -399,7 +399,8 @@ section and an earlier one differ, this one counts.
    A reader never sends packs or answers.
 7. **Every device checks its own account's lists.** It compares each list with the one before
    and shows the card for every device added, also one added and removed while it was offline
-   ("‹device› was added and removed while you were away"). Two different lists with the same
+   ("‹device› was added and removed while you were away"). (Since 2026-12-25, ENC-111: no card
+   for a device that is gone again.) Two different lists with the same
    `n`, or an envelope for my account holding an entry for a key that was never on my lists, show
    a warning that does not go away by itself ("Your belfry gave out two different lists of your
    devices"). The current list is the highest `n` seen, never an earlier one; a missing older
