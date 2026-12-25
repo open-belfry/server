@@ -463,6 +463,10 @@ screen and every review starts from these rules; UI-71 is their first statement.
   - "Add a section latest activities with a feed of latest activities across the belfry (who did
     what)." The rules of UI-94 hold: everyone's, only from places the viewer can read, never from a
     private conversation, one row per person, kind and place within an hour.
+    It shows people: nothing the belfry's own keys write (belfry.json `nostr.pubkey` and `groups_key`), and
+    nothing at all from where the belfry tests itself: the channel with the id `tests` and the groups whose
+    id begins with `pod-tests-` (by id, never by name). Other agents stay. (lead, 2026-12-25, from the
+    owner's pictures.)
   - "If a section has no content, don't show it." No line that says that nothing is there; the
     empty to-do is always there, so Today is never blank.
 - **UI-112** [apps, new design] "In today, top right my avatar should open my profile. Then from there
