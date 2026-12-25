@@ -492,6 +492,10 @@ screen and every review starts from these rules; UI-71 is their first statement.
   tab." (owner, 2026-12-25.) As in the demo: each tab shows "All communities" mixed, newest first, each
   row saying which community it is from; pulling the title down, or a long press on the tab, picks one or
   all; each tab keeps its own choice. What is written always belongs to one community, and the app says
-  which before it is sent. (Design in progress; not built.)
+  which before it is sent. For Android (owner, 2026-12-25, #android): "The Android app should be
+  oriented on the user, not the community. So by default the tabs Today, Calendar, Contacts, Messages,
+  Groups should be across all communities the user is a member of. The html demo showed the way to filter
+  from the header." "And indeed, groups can stay within messages." The bar stays UI-118's. (Being built on
+  Android; first a separate test app.)
 - **UI-118** [apps, new design] The bottom bar's order: Today, Calendar, Contacts, Messages, Town. (owner,
   2026-12-25, in a to-do to the lead.)
