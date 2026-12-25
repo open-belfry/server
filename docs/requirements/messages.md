@@ -327,3 +327,41 @@ Encryption rules are in encryption.md.
   listens to the comments on the to-dos it has and answers them there. (owner: "Make sure you share when you
   start pause resume on any todo", "make sure you listen and react / response to comments on todos assigned
   to you".)
+- **MSG-115** [apps] Nothing is missed by a break (lead, 2026-12-25; found in the web and Android by reading):
+  - An answer from a relay is complete only by the relay's own end of stored events (EOSE), on a signed-in
+    connection. Time that ran out, a CLOSED, or a library's own timer is "not known", never "nothing".
+  - The catch-up starts at the last read that finished, never at the newest message the app holds: a live
+    message can come before older ones, and a read can break off in the middle. Each stream has its own mark
+    (private messages, private groups, channels, the community relay), moved only by a complete read, paged
+    until an empty page (a relay cuts an answer at its own limit; several events can share a second).
+  - No mark yet: once from the beginning, the newest page first, going on where it broke off, never
+    starting over at each launch.
+  - A message found this way counts as unread only when it is newer than the person's own read mark in
+    that place: then they have not seen it. Older ones never count, and none makes a notification
+    (ONB-83 still holds for what another device shared and for what is older than this device's sign-in).
+  - A question asked again after the sign-in has a new subscription id, so a late end of the first
+    one is never taken for the end of the second.
+  - What was written offline is found too. The catch-up asks by date, so an event that reaches the relay
+    hours after its `created_at` is missed by everybody who had already caught up. An 8571 / 8572 that
+    leaves the outbox more than 5 minutes after its date is made again with the date of now, the same
+    inner message inside (its id and time stay, so nobody sees it twice and it stands where it was
+    written). Any other event that was never handed to a relay is signed when it goes out, dated then;
+    one that was handed over without an answer is sent again as it is, never made anew (it would
+    show twice).
+    Details (belfry-encryption's review, 2026-12-25):
+    - 8571 / 8572 more than 5 minutes late always take this way, also after a hand-over without an
+      answer: apps know a message by its inner id, so it never shows twice.
+    - Before an 8571 that waited goes out, the app catches up on that conversation or group. Is there a
+      newer key, or has the list or the group changed? Then its own key is dropped and the waiting
+      messages are encrypted under the current one. Only a key that is still the newest is dated anew:
+      otherwise it would undo a change that shut a removed device out.
+    - Unread goes by the outer date: a message written at 10, arriving at 14, is unread for somebody who
+      read at 12. It stands where it was written. The mark is always an outer date and is compared with
+      outer dates only, for every message, late or not; reading moves it to the newest outer date
+      read, never backwards. (An app from before this rule can set it from the inner date: a late
+      message may then show as unread once more on a newer app. Harmless.)
+    - Something that replaces an earlier version (a profile, settings, an event, a channel order) and
+      waited: the current version is read first. Changed by somebody or on another device since the
+      offline edit: it is not overwritten; the person is told and can send theirs again.
+    - The sending device was taken off the list meanwhile: its message is refused, and the app says
+      "Not sent", never "sent".
