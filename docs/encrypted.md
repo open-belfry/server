@@ -698,6 +698,14 @@ The web's core.ts (enc-v3) and vectors/encrypted.json are the rule where this te
   again too), not only its first list.
 - A seal signed by a device on no known list of the author, dated at or after the author's newest
   list, waits (the list may be behind); it is refused only after a complete read finds none.
+  "A complete read" is one of the author's lists that BEGAN after this event reached the app, on an
+  authenticated connection, to its EOSE. A read from earlier on the same connection proves nothing:
+  the device may have been added since. The same for the maker of a key envelope, in a people
+  conversation and in a private group: the app itself asks for the lists it needs, at once, and
+  never waits for something else to bring them. Nothing dated by the sender decides this.
+  (2026-12-25: found in released Android versions and in the lead's own reader, which lost messages
+  this way.) An app that dropped messages under the older rule judges those of the last 30 days
+  again, once, after the update.
 - A list with `self` next to other devices, or above the highest valid list, is reported
   (`invalidAbove`); the runtime holds sending for that account.
 - A key rumor is accepted when its maker is on one of the lists the rumor names for its people
