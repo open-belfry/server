@@ -1,0 +1,278 @@
+From ed9902db7cc1141cffa67a3e0c051e930a086629 Mon Sep 17 00:00:00 2001
+From: Belfry <noreply@openbelfry.org>
+Date: Fri, 25 Dec 2026 14:24:15 +0100
+Subject: [PATCH] Belfry: a page is short only when nothing readable is left
+
+Upstream takes the newest N events and drops the unreadable ones afterwards, so a page can
+be empty while older readable events exist, and a paging client stops too early. An answer
+that broke off closes the connection instead of ending with an EOSE.
+---
+ zooid/instance.go      |  14 ++++-
+ zooid/readable.go      |  99 +++++++++++++++++++++++++++++++++
+ zooid/readable_test.go | 123 +++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 233 insertions(+), 3 deletions(-)
+ create mode 100644 zooid/readable.go
+ create mode 100644 zooid/readable_test.go
+
+diff --git a/zooid/instance.go b/zooid/instance.go
+index d750fce..50f26bb 100644
+--- a/zooid/instance.go
++++ b/zooid/instance.go
+@@ -402,9 +402,17 @@ func (instance *Instance) QueryStored(ctx context.Context, filter nostr.Filter)
+ 		} else {
+ 			pubkey, _ := khatru.GetAuthed(ctx)
+ 
+-			for event := range instance.Events.QueryRequestEvents(filter, 1000) {
+-				if !instance.CanReceive(pubkey, event) {
+-					continue
++			readable := func(event nostr.Event) bool { return instance.CanReceive(pubkey, event) }
++
++			for event, err := range instance.Events.QueryReadableEvents(ctx, filter, 1000, readable) {
++				if err != nil {
++					// Belfry: an answer that broke off must not end with an EOSE, which says "that
++					// was all": the connection is closed, so the reader knows it doesn't know.
++					if ws := khatru.GetConnection(ctx); ws != nil {
++						ws.WriteMessage(websocketClose, nil)
++					}
++
++					return
+ 				}
+ 
+ 				if !yield(instance.StripSignature(pubkey, event)) {
+diff --git a/zooid/readable.go b/zooid/readable.go
+new file mode 100644
+index 0000000..c00aaae
+--- /dev/null
++++ b/zooid/readable.go
+@@ -0,0 +1,99 @@
++package zooid
++
++import (
++	"context"
++	"iter"
++	"log"
++	"time"
++
++	"fiatjaf.com/nostr"
++)
++
++// websocketClose is the opcode of a close frame (RFC 6455 section 5.5.1).
++const websocketClose = 8
++
++// readableChunk is how many stored events are looked at in one query.
++var readableChunk = 1000
++
++// QueryReadableEvents answers a client REQ with the newest maxLimit events (or the filter's own,
++// smaller limit) that the reader may see. Belfry: upstream takes the newest maxLimit events first
++// and drops the unreadable ones afterwards, so a page can come back short or empty while older
++// readable events exist, and a client that pages until an empty page stops too early. Here a page
++// is short only when nothing readable is left before it.
++//
++// The order is QueryRequestEvents': created_at descending, then id. Each chunk goes on at the second
++// the last one ended in; the events of that second that were seen already are skipped, and when a
++// chunk is all of one second it is asked for again, larger. An error is yielded once, last.
++func (events *EventStore) QueryReadableEvents(ctx context.Context, filter nostr.Filter, maxLimit int, readable func(nostr.Event) bool) iter.Seq2[nostr.Event, error] {
++	return func(yield func(nostr.Event, error) bool) {
++		if filter.LimitZero {
++			return
++		}
++
++		want := maxLimit
++		if filter.Limit > 0 && filter.Limit < want {
++			want = filter.Limit
++		}
++
++		chunk := filter
++		chunk.Limit = max(want, 1)
++		seen := map[nostr.ID]struct{}{}
++
++		for given := 0; given < want; {
++			if ctx.Err() != nil {
++				return
++			}
++
++			// Every row is read and the connection released before anything is yielded (see queryEvents).
++			start := time.Now()
++			results, err := events.fetchEvents(GetDb(), chunk, requestOrder)
++			logSlowQuery(events.Tenant, chunk, len(results), time.Since(start))
++			if err != nil {
++				log.Printf("[%s] a REQ could not be answered: %v", events.Tenant, err)
++				yield(nostr.Event{}, err)
++				return
++			}
++
++			fresh := 0
++			for _, event := range results {
++				if _, already := seen[event.ID]; already {
++					continue
++				}
++
++				fresh++
++				if !readable(event) {
++					continue
++				}
++
++				if !yield(event, nil) {
++					return
++				}
++
++				if given++; given == want {
++					return
++				}
++			}
++
++			if len(results) < chunk.Limit {
++				return
++			}
++
++			last := results[len(results)-1].CreatedAt
++			if chunk.Until != last {
++				clear(seen)
++			}
++			for _, event := range results {
++				if event.CreatedAt == last {
++					seen[event.ID] = struct{}{}
++				}
++			}
++
++			chunk.Until = last
++			if fresh == 0 || len(seen) >= chunk.Limit {
++				chunk.Limit = max(chunk.Limit, len(seen)) + readableChunk
++			} else {
++				chunk.Limit = readableChunk
++			}
++		}
++	}
++}
+diff --git a/zooid/readable_test.go b/zooid/readable_test.go
+new file mode 100644
+index 0000000..6505ce1
+--- /dev/null
++++ b/zooid/readable_test.go
+@@ -0,0 +1,123 @@
++package zooid
++
++import (
++	"context"
++	"errors"
++	"testing"
++
++	"fiatjaf.com/nostr"
++)
++
++func readableIDs(t *testing.T, store *EventStore, filter nostr.Filter, limit int, readable func(nostr.Event) bool) []nostr.Event {
++	t.Helper()
++	var got []nostr.Event
++	for event, err := range store.QueryReadableEvents(context.Background(), filter, limit, readable) {
++		if err != nil {
++			t.Fatal(err)
++		}
++		got = append(got, event)
++	}
++	return got
++}
++
++// Belfry: what a reader may not see never uses up the places of what they may.
++func TestReadable_UnreadableEventsNeverHideOlderOnes(t *testing.T) {
++	store := createTestEventStore()
++	defer func(n int) { readableChunk = n }(readableChunk)
++	readableChunk = 10
++	key := nostr.Generate()
++	put := func(kind nostr.Kind, at nostr.Timestamp) nostr.Event {
++		event := nostr.Event{Kind: kind, CreatedAt: at, Content: RandomString(8)}
++		event.Sign(key)
++		if err := store.StoreEvent(event); err != nil {
++			t.Fatal(err)
++		}
++		return event
++	}
++	mine := func(e nostr.Event) bool { return e.Kind == 9 }
++
++	for i := range 5 {
++		put(9, nostr.Timestamp(1000+i)) // old, readable
++	}
++	for i := range 60 {
++		put(8572, nostr.Timestamp(2000+i/7)) // newer, somebody else's, several in one second
++	}
++	for range 25 {
++		put(8572, 3000) // more in one second than a chunk holds
++	}
++	put(9, 3000)
++	put(9, 3001)
++
++	if got := readableIDs(t, store, nostr.Filter{}, 1000, mine); len(got) != 7 {
++		t.Fatalf("got %d readable events, want 7", len(got))
++	}
++	// a small limit is filled with readable ones, newest first
++	got := readableIDs(t, store, nostr.Filter{Limit: 3}, 1000, mine)
++	if len(got) != 3 || got[0].CreatedAt != 3001 || got[1].CreatedAt != 3000 || got[2].CreatedAt != 1004 {
++		t.Fatalf("limit 3 gave %v", got)
++	}
++	// until and since hold in every chunk
++	if got := readableIDs(t, store, nostr.Filter{Until: 2999, Since: 1002}, 1000, mine); len(got) != 3 {
++		t.Fatalf("a window gave %d, want 3", len(got))
++	}
++	// nothing readable: an empty answer, and it ends
++	if got := readableIDs(t, store, nostr.Filter{}, 1000, func(nostr.Event) bool { return false }); len(got) != 0 {
++		t.Fatalf("got %d, want none", len(got))
++	}
++	// the cap, no event twice, and paging as a client does it reaches everything
++	all := func(nostr.Event) bool { return true }
++	if got := readableIDs(t, store, nostr.Filter{}, 40, all); len(got) != 40 {
++		t.Fatalf("the cap gave %d, want 40", len(got))
++	}
++	ids := map[nostr.ID]bool{}
++	for _, event := range readableIDs(t, store, nostr.Filter{}, 1000, all) {
++		if ids[event.ID] {
++			t.Fatal("an event came twice")
++		}
++		ids[event.ID] = true
++	}
++	if len(ids) != 92 {
++		t.Fatalf("got %d of 92 events", len(ids))
++	}
++}
++
++// The same answer as before for whoever may read everything.
++func TestReadable_SameAsBeforeForAManager(t *testing.T) {
++	store := createTestEventStore()
++	defer func(n int) { readableChunk = n }(readableChunk)
++	readableChunk = 4
++	key := nostr.Generate()
++	for i := range 30 {
++		event := nostr.Event{Kind: 9, CreatedAt: nostr.Timestamp(100 + i/6), Content: RandomString(8)}
++		event.Sign(key)
++		if err := store.StoreEvent(event); err != nil {
++			t.Fatal(err)
++		}
++	}
++	for _, limit := range []int{0, 1, 5, 6, 7, 29, 30, 31} {
++		var before []nostr.Event
++		for event := range store.QueryRequestEvents(nostr.Filter{Limit: limit}, 1000) {
++			before = append(before, event)
++		}
++		after := readableIDs(t, store, nostr.Filter{Limit: limit}, 1000, func(nostr.Event) bool { return true })
++		if len(before) != len(after) {
++			t.Fatalf("limit %d: %d before, %d now", limit, len(before), len(after))
++		}
++		for i := range before {
++			if before[i].ID != after[i].ID {
++				t.Fatalf("limit %d: another order at %d", limit, i)
++			}
++		}
++	}
++}
++
++func TestReadable_ACancelledReaderStops(t *testing.T) {
++	store := createTestEventStore()
++	ctx, cancel := context.WithCancel(context.Background())
++	cancel()
++	for _, err := range store.QueryReadableEvents(ctx, nostr.Filter{}, 1000, func(nostr.Event) bool { return true }) {
++		if err != nil && !errors.Is(err, context.Canceled) {
++			t.Fatal(err)
++		}
++	}
++}
+-- 
+2.53.0
+
