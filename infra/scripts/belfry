@@ -1466,7 +1466,7 @@ app_route() {
     "	@fresh path /$name/ /$name/index.html /$name/sw.js" \
     "	header @fresh Cache-Control \"no-cache\"" \
     "	root * /srv/apps" \
-    "	try_files {path} /$name/index.html" \
+    "	try_files {path} {path}/ /$name/index.html" \
     "	file_server" \
     "}"
 }
