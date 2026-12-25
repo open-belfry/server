@@ -295,6 +295,7 @@ approved." (owner, 2026-12-23.) Contract: docs/member-keys.md. Not built.
   - A sign-in on the website is never offered earlier messages and never gets a key pack: it only
     reads application threads. It asks nothing; the list of devices shows it, with Remove
     (`POST /api/me/sessions/revoke` with its `client_pubkey`).
+  - A key that both lists name counts as a website sign-in: no Share, no key pack.
   - A key that neither list names is asked for again; until it is known: "A device this app can't name",
     Remove, no Share.
   - Answered on one device, the card goes on all of them; each belfry is answered apart, so the card
