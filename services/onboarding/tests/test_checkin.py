@@ -293,6 +293,37 @@ def test_attendees_and_check_in(rsvc, cw, monkeypatch):
         assert call(c, ada, "POST", f"/{D}/attendees", {}).json()["checked_in"] == 1
 
 
+def test_the_addresses_of_the_attendees_are_for_its_hosts(rsvc, cw):
+    ada = member(rsvc, "ada@belfry.test", "Ada")
+    bea = member(rsvc, "bea@belfry.test", "Bea")
+    cy = member(rsvc, "cy@belfry.test", "Cy")
+    stew = member(rsvc, "st@belfry.test", "St")
+    make_event(cw, ada)
+    ticket(cw, ada, "std", "Standard")
+    hold(cw, bea)
+    unknown = PrivateKey()
+    hold(cw, unknown)
+    hold(cw, cy)
+    label = [["L", "belfry/group-role"], ["l", "steward", "belfry/group-role"]]
+    cw.put(cw.gkey, 1985, [*label, ["p", pk(stew)], ["h", GROUP]])
+    with TestClient(create_app(rsvc)) as c:
+        assert roles_post(c, ada, {"channel": GROUP, "pubkey": pk(cy), "role": "admin"}).is_success
+        path = f"/{D}/attendees"
+        got = call(c, stew, "POST", path, {})  # at the door: the list, not the addresses
+        assert got.status_code == 200 and "email" not in got.text
+        r = call(c, stew, "POST", path, {"emails": True})
+        assert r.status_code == 403 and r.json()["error"] == "not_host"
+        assert "belfry.test" not in r.text
+        assert call(c, bea, "POST", path, {"emails": True}).status_code == 403
+        assert "email" not in call(c, ada, "POST", path, {}).text  # only when asked for
+        assert "email" not in call(c, ada, "POST", path, {"emails": "yes"}).text
+        for who in (ada, cy):  # the creator, a co-host
+            r = call(c, who, "POST", path, {"emails": True})
+            assert r.headers["cache-control"] == "no-store"
+            mails = {p["pubkey"]: p["email"] for p in r.json()["people"]}
+            assert mails[pk(bea)] == "bea@belfry.test" and mails[pk(unknown)] == ""
+
+
 def test_removed_by_a_co_host_through_the_belfry(rsvc, cw):
     ada = member(rsvc, "ada@belfry.test", "Ada")
     bea = member(rsvc, "bea@belfry.test", "Bea")
