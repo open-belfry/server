@@ -327,3 +327,11 @@ Encryption rules are in encryption.md.
   listens to the comments on the to-dos it has and answers them there. (owner: "Make sure you share when you
   start pause resume on any todo", "make sure you listen and react / response to comments on todos assigned
   to you".)
+- **MSG-115** [apps] Nothing is missed by a break (lead, 2026-12-25; found in the web and Android by reading):
+  - An answer from a relay is complete only by the relay's own end of stored events (EOSE), on a signed-in
+    connection. Time that ran out, a CLOSED, or a library's own timer is "not known", never "nothing".
+  - The catch-up starts at the last read that finished, never at the newest message the app holds: a live
+    message can come before older ones, and a read can break off in the middle. Each stream has its own mark
+    (private messages, private groups, channels, the community relay), moved only by a complete read, paged
+    until an empty page (a relay cuts an answer at its own limit; several events can share a second).
+  - No mark yet: once from the beginning. What that brings back is not counted as new (ONB-83).
