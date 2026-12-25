@@ -356,7 +356,10 @@ Encryption rules are in encryption.md.
       messages are encrypted under the current one. Only a key that is still the newest is dated anew:
       otherwise it would undo a change that shut a removed device out.
     - Unread goes by the outer date: a message written at 10, arriving at 14, is unread for somebody who
-      read at 12. It stands where it was written, and reading it moves the mark to its outer date.
+      read at 12. It stands where it was written. The mark is always an outer date and is compared with
+      outer dates only, for every message, late or not; reading moves it to the newest outer date
+      read, never backwards. (An app from before this rule can set it from the inner date: a late
+      message may then show as unread once more on a newer app. Harmless.)
     - Something that replaces an earlier version (a profile, settings, an event, a channel order) and
       waited: the current version is read first. Changed by somebody or on another device since the
       offline edit: it is not overwritten; the person is told and can send theirs again.
