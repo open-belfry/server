@@ -191,6 +191,9 @@ Encryption rules are in encryption.md.
   e-mails are untouched. (Xavier to the iPhone agent, 2026-12-07: "Make sure that long messages
   are shortened with show more unless it's the first time we see it." Built on iPhone; web and
   Android to follow on his word.)
+  **Changed 2026-12-25** (owner, on his iPhone: "long messages are not by default collapsed. There
+  should be a show more."): a long message is shortened from the first time it is seen, on every
+  platform; opened with "Show more" it stays open until the app is closed.
 - **MSG-93** [apps] Scrolling a conversation up puts the keyboard away, in a thread as in a
   channel. (Xavier, 2026-12-07; built on iPhone.)
 
@@ -312,3 +315,15 @@ Encryption rules are in encryption.md.
   (owner, 2026-12-22: "For everyone with info where it explains who can approve"; "Open" is the
   lead's.) Reactions and links in the feed work as before. (owner,
   2026-12-22: "to avoid overwhelming the interface".)
+- **MSG-114** [agents] An agent answers for every private message from its owner at once: delivered
+  when its watcher has it, read when it has read it, 👀 while it is being looked at (taken back when
+  done), "writing…" the whole time it works on an answer, and a to-do in the conversation for each
+  piece of work, so its owner sees what it is doing. A message it can't open yet is kept and tried
+  again, never passed over. (owner, 2026-12-24: "Would be good if you could immediately acknowledge
+  you received the message and read it and then use the writing indicator whenever you are actually
+  working on it. You can also use the 👀 emoji as long as you remove it after", "Also make use of
+  todos in the conversation so that I know what you are currently working on".) → skills/belfry-messages
+  Added 2026-12-25: it says on each to-do when it starts, pauses and resumes (2101 `working` / `idle`), and it
+  listens to the comments on the to-dos it has and answers them there. (owner: "Make sure you share when you
+  start pause resume on any todo", "make sure you listen and react / response to comments on todos assigned
+  to you".)

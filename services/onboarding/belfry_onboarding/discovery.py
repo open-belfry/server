@@ -21,6 +21,7 @@ import hashlib
 import json
 import logging
 import re
+import time
 from typing import Any
 
 import httpx
@@ -560,6 +561,41 @@ def _revoked_and_by(
     return (client if re.fullmatch(r"[0-9a-f]{64}", client) else None), (name or None)
 
 
+def _website_rows(svc: Any, partner: int) -> list[dict[str, Any]]:
+    """The member's sign-ins on the community's website (sitesessions.py), for their owner only:
+    their keys can stand on the published device list (docs/event-applications.md §10), where
+    an app can't tell what they are. Beside ``sessions``, never in it: they have no connection
+    in the signer, and the phone apps decode that list strictly."""
+    site_list = getattr(svc.odoo, "site_list", None)
+    if not callable(site_list):
+        return []
+    from . import sitesessions
+
+    domain = getattr(svc.settings, "nip05_domain", "") or ""
+    live = time.time() - sitesessions.IDLE_DAYS * 86400
+    return [
+        {
+            "client_pubkey": r["key"],
+            "website": domain,
+            "device": r.get("label") or "",
+            "created_at": int(r["created"]),
+            "last_activity": int(r.get("used") or r["created"]),
+        }
+        for r in site_list(partner)
+        if (r.get("used") or 0) >= live
+    ]
+
+
+def _website_ended(svc: Any, partner: int, key: str) -> bool:
+    """End one website sign-in of this member; False when KEY is none of theirs."""
+    site_get = getattr(svc.odoo, "site_get", None)
+    found = site_get(key) if callable(site_get) else None
+    if not found or found["partner_id"] != partner:
+        return False
+    svc.odoo.site_drop(key=key)
+    return True
+
+
 def _session_row(r: dict[str, Any], keep: tuple[str, ...]) -> dict[str, Any]:
     row = {k: r.get(k) for k in keep}
     row["application_name"], row["device"] = device.split(r.get("application_name"))
@@ -749,7 +785,10 @@ def register(app: FastAPI) -> None:
         )
         shown = await run_in_threadpool(_session_rows, services, rows, keep)
         return JSONResponse(
-            {"sessions": shown},
+            {
+                "sessions": shown,
+                "website": await run_in_threadpool(_website_rows, services, partner),
+            },
             headers={"Cache-Control": "no-store"},
         )
 
@@ -764,6 +803,18 @@ def register(app: FastAPI) -> None:
             data = {}
         data = data if isinstance(data, dict) else {}
         bunker = str(data.get("bunker_pubkey", ""))
+        site = data.get("client_pubkey")
+        if not bunker and isinstance(site, str) and re.fullmatch(r"[0-9a-f]{64}", site):
+            # a sign-in on the website: no connection in the signer, only its key
+            if not await run_in_threadpool(_website_ended, services, partner, site):
+                raise ApiError(404, "unknown", "You have no such sign-in on the website.")
+            from . import devices
+
+            try:
+                await run_in_threadpool(devices.ended, services, token, site, None, account)
+            except Exception as exc:  # noqa: BLE001 — the sign-out itself is done
+                log.warning("sessions: the removed website sign-in not recorded: %r", exc)
+            return JSONResponse({"state": "revoked"})
         if not re.fullmatch(r"[0-9a-f]{64}", bunker):
             raise ApiError(422, "invalid", "bunker_pubkey: 64 hex characters")
         # docs/encrypted.md §16.6: the caller's own device (its session's client key), so the

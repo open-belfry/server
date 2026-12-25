@@ -456,3 +456,38 @@ screen and every review starts from these rules; UI-71 is their first statement.
   UI-107). (owner, 2026-12-23.)
 - **UI-110** [apps] The list of groups looks like the list of conversations in Messages: the same rows (face
   or shape, name, last message in one line, time at the right, unread). (owner, 2026-12-23.)
+- **UI-111** [apps, new design] Today, from the owner's use of it on an iPhone (2026-12-24 / 25):
+  - "Have always a first empty todo with placeholder so that I can immediate start typing a todo
+    where it will be." The first row of Your to-dos is always an empty one, in place, looking like
+    the other rows (ring, words, where it goes); no + and no separate form.
+  - "Add a section latest activities with a feed of latest activities across the belfry (who did
+    what)." The rules of UI-94 hold: everyone's, only from places the viewer can read, never from a
+    private conversation, one row per person, kind and place within an hour.
+  - "If a section has no content, don't show it." No line that says that nothing is there; the
+    empty to-do is always there, so Today is never blank.
+- **UI-112** [apps, new design] "In today, top right my avatar should open my profile. Then from there
+  a settings icon to go to my account settings." My accounts and other belfries are reached from the
+  settings. (owner, 2026-12-24)
+- **UI-113** [apps, new design] The search of Contacts and of Messages is hidden and comes when the
+  list is pulled down at its top. Messages has no "New message" button at the bottom: the + in its
+  bar does that. (owner, 2026-12-24: "Contacts should hide by default the search", "Pulling the list
+  of threads should also reveal the search … Remove the button at the bottom".)
+- **UI-114** [apps, new design] "Move the list of events sent to the belfry to the settings screen as
+  it is an advanced move." (owner, 2026-12-24.) Replaces the place UI-75 and UI-83 gave it (hidden at
+  the top of Messages); what it shows stays. Something refused still has to be seen: the red ! moves
+  from the Messages tab to my picture on Today and to that row in the settings; what only waits is
+  not counted on a tab any more (lead).
+- **UI-115** [web] Opened from the home screen of a phone, the app fills the screen as in the browser:
+  the bottom bar and the text field stand at the bottom edge with only the room the phone itself
+  asks for, once, and the text field stands right on the keyboard. (owner, 2026-12-25: "Notice the
+  empty space at the bottom when using the webapp as an installed app on homescreen.")
+- **UI-116** [apps, new design] The top right of a channel or conversation has no search and no bell: both
+  are in the menu that comes down from the top bar (CH-133). (owner, 2026-12-25, for the iPhone.)
+- **UI-117** [phones first] Several communities in one app, "following the demo of web app … I should be able
+  to see all communities at once. And then switch between them if I want to focus just on one, based on each
+  tab." (owner, 2026-12-25.) As in the demo: each tab shows "All communities" mixed, newest first, each
+  row saying which community it is from; pulling the title down, or a long press on the tab, picks one or
+  all; each tab keeps its own choice. What is written always belongs to one community, and the app says
+  which before it is sent. (Design in progress; not built.)
+- **UI-118** [apps, new design] The bottom bar's order: Today, Calendar, Contacts, Messages, Town. (owner,
+  2026-12-25, in a to-do to the lead.)

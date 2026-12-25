@@ -202,6 +202,8 @@ only with a key already held (docs/typing.md §7, 2026-12-08). Before that date:
 4. Every other device of the account that sees a new device on the list shows one card:
    "‹its own name for the device› was added · ‹time›", Share earlier messages (the button) and
    Remove this device. There is no "Not now": the card stays until one device answers.
+   A key that is one of the member's own `website` sign-ins (GET /api/me/sessions) gets no card and
+   never a key pack (ENC-112).
 5. **Share**: that device collects every conversation key it can open (its own store, plus the
    envelopes on the relays) and every version-1 letterbox secret it holds, and sends them in
    **key packs**, kind 8573: one-time author, `["p", account]`, `["d", <new device pubkey>]`,
@@ -698,6 +700,24 @@ The web's core.ts (enc-v3) and vectors/encrypted.json are the rule where this te
   again too), not only its first list.
 - A seal signed by a device on no known list of the author, dated at or after the author's newest
   list, waits (the list may be behind); it is refused only after a complete read finds none.
+  "A complete read" is one of the author's lists that BEGAN after this event reached the app, on an
+  authenticated connection, to its EOSE. A read from earlier on the same connection proves nothing:
+  the device may have been added since. The same for the maker of a key envelope, in a people
+  conversation and in a private group: the app itself asks for the lists it needs, at once, and
+  never waits for something else to bring them. Nothing dated by the sender decides this.
+  Which refusals wait for that read: every one a newer list could turn around, and only those. (a)
+  The signing device is on none of the author's lists held. (b) It is on one, but by the lists held
+  it was not in force at the date given: taken off, or not yet on (it may have been listed again
+  since). What no list can change is refused at once, without a read: a bad signature, a copy that
+  doesn't open with the right key, other people or another group than the key's, a list of another
+  account.
+  Refused means never shown, counted or announced; an app may delete it or keep it unshown. While
+  the lists held have a gap, nothing is refused. Waiting never asks without end: one read answers
+  for everything waiting, asking again is limited per author, and an account is followed only while
+  something waits for it, so a stranger's junk can't use up the places.
+  (2026-12-25: found in released Android versions and in the lead's own reader, which lost messages
+  this way.) An app that dropped messages under the older rule judges those of the last 30 days
+  again, once, after the update.
 - A list with `self` next to other devices, or above the highest valid list, is reported
   (`invalidAbove`); the runtime holds sending for that account.
 - A key rumor is accepted when its maker is on one of the lists the rumor names for its people
