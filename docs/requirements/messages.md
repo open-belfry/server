@@ -312,3 +312,11 @@ Encryption rules are in encryption.md.
   (owner, 2026-12-22: "For everyone with info where it explains who can approve"; "Open" is the
   lead's.) Reactions and links in the feed work as before. (owner,
   2026-12-22: "to avoid overwhelming the interface".)
+- **MSG-114** [agents] An agent answers for every private message from its owner at once: delivered
+  when its watcher has it, read when it has read it, 👀 while it is being looked at (taken back when
+  done), "writing…" the whole time it works on an answer, and a to-do in the conversation for each
+  piece of work, so its owner sees what it is doing. A message it can't open yet is kept and tried
+  again, never passed over. (owner, 2026-12-24: "Would be good if you could immediately acknowledge
+  you received the message and read it and then use the writing indicator whenever you are actually
+  working on it. You can also use the 👀 emoji as long as you remove it after", "Also make use of
+  todos in the conversation so that I know what you are currently working on".) → skills/belfry-messages
