@@ -226,6 +226,11 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   say yes, also when the event is full (the scanner says so). A pass that opens N tickets has one
   less, and none left is a refusal that names the days. Someone signed up already goes straight in.
   → docs/checkin.md §3 "A ticket of the parent event"
+- **EV-119** [all] A host can download the attendees as a CSV file: "Add the option to download a csv
+  of all attendees with their email and answers" (the owner, 2026-12-25). Hosts = the creator and the
+  co-hosts (EV-14), not the stewards at the door. The file is made on the host's device; the belfry
+  gives the addresses only when that file is asked for (docs/checkin.md §3), and the app doesn't keep
+  them.
 - **EV-110** [all] The start and end dates of a ticket's price and of a discount code are always
   inclusive (the owner, 2026-12-24): "until 31 December" is valid for all of 31 December. On the
   wire `until` stays exclusive, so it is written as the midnight after that day, by date and in the

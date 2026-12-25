@@ -421,6 +421,11 @@ take it as a universal / app link (`/events/*` is already in apple-app-site-asso
   "rsvp", "checked_in", "role"}], "going": n, "checked_in": n}`: the ticket holders, sorted by
   name; `role` is `host` / `cohost` / `steward` / `member`; `rsvp` is their own RSVP, `accepted`
   when they gave none.
+  `{"emails": true}` (EV-119): each person also has `email`, the address the belfry writes to about
+  this event (the one typed when applying, which may be unproven, else the account's), `""` when
+  there is none. Only for the creator and the co-hosts, else 403 `not_host` (the stewards at the door
+  get the plain list). Ask for it only when a host downloads the file, and never keep it on the
+  device: the plain list is the one to store.
 - `POST /events/<d>/checkin {"code"}` or `{"pubkey"}`, optional `"undo": true` →
   `{"person": {…}, "already": bool}`. `already` = it was in that state (then `checked_in` is the
   time of the first check-in). Errors: 404 `no_ticket` (also for another event's code or a code

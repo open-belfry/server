@@ -903,14 +903,31 @@ def _check_allowed(svc: Services, ev: events.Event, caller: str) -> GroupState:
     return st
 
 
-def attendees(svc: Services, ev: events.Event, caller: str) -> dict[str, Any]:
+def attendees(
+    svc: Services, ev: events.Event, caller: str, data: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """The ticket holders. With ``"emails": true`` each also carries the address the belfry
+    writes to about this event (EV-119): for the file its hosts download (the creator and the
+    co-hosts), not for the stewards at the door. The plain list never
+    has it: apps keep that one on the device."""
+    from .holder_invites import ApiError
+
     st = _check_allowed(svc, ev, caller)
+    emails = (data or {}).get("emails") is True
+    if emails and not {"host", "cohost"} & set(viewer_roles(svc, st, caller, ev.creator)):
+        raise ApiError(403, "not_host", "Only the event's hosts get the e-mail addresses.")
     ppl = events.people(svc, ev)
     tks = events.tickets(svc, ev)
     have = holders(ev, ppl, tks)
     by_d = {t.d: t for t in tks}
     names = events.names(svc, sorted(have))
     people = [_person(svc, ev, st, ppl, by_d, p, d, names.get(p, "")) for p, d in have.items()]
+    if emails:
+        for x in people:
+            x["email"] = events._email_of(svc, x["pubkey"], ev.group)
+        logging.getLogger(__name__).info(
+            "event %s: %s took the addresses of %d attendees", ev.d, caller[:12], len(people)
+        )
     people.sort(key=lambda x: ((x["name"] or "~").casefold(), x["pubkey"]))
     return {
         "people": people,
@@ -1093,9 +1110,9 @@ def register(app: FastAPI) -> None:
 
     @app.post(events.API + "/{d}/attendees")
     async def event_attendees(request: Request, d: str) -> JSONResponse:
-        s, caller, _data = await signed(request, f"{events.API}/{d}/attendees")
+        s, caller, data = await signed(request, f"{events.API}/{d}/attendees")
         ev = await event_of(s, d)
-        out = await run_in_threadpool(attendees, s, ev, caller)
+        out = await run_in_threadpool(attendees, s, ev, caller, data)
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
     @app.post(events.API + "/{d}/checkin")
