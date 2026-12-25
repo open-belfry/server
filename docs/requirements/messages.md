@@ -334,4 +334,10 @@ Encryption rules are in encryption.md.
     message can come before older ones, and a read can break off in the middle. Each stream has its own mark
     (private messages, private groups, channels, the community relay), moved only by a complete read, paged
     until an empty page (a relay cuts an answer at its own limit; several events can share a second).
-  - No mark yet: once from the beginning. What that brings back is not counted as new (ONB-83).
+  - No mark yet: once from the beginning, the newest page first, going on where it broke off, never
+    starting over at each launch.
+  - A message found this way counts as unread only when it is newer than the person's own read mark in
+    that place: then they have not seen it. Older ones never count, and none makes a notification
+    (ONB-83 still holds for what another device shared and for what is older than this device's sign-in).
+  - A question asked again after the sign-in has a new subscription id, so a late end of the first
+    one is never taken for the end of the second.
