@@ -1,6 +1,6 @@
 /* panes: the few rules the engine needs. Colours: --pane-bg, --pane-line, --pane-shade from the page. */
 .panes { position: relative; isolation: isolate; overflow: hidden; touch-action: pan-y; }
-.pane { --short: 0px; position: absolute; top: 0; bottom: 0; left: 0; display: flex; flex-direction: column; min-width: 0; background: var(--pane-bg); will-change: transform; outline: none;
+.pane { position: absolute; top: 0; bottom: 0; left: 0; display: flex; flex-direction: column; min-width: 0; background: var(--pane-bg); will-change: transform; outline: none;
   box-shadow: 1px 0 0 var(--pane-line), 10px 0 30px -6px var(--pane-shade); touch-action: pan-y; }
 /* what is hidden under the pane on its left: a door that swings a little past its stop shows itself, never a gap */
 .pane::before { content: ''; position: absolute; top: 0; bottom: 0; right: 100%; width: 90px; background: var(--pane-bg); pointer-events: none; }
