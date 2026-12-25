@@ -283,6 +283,10 @@ Encryption rules are in encryption.md.
   `GET` / `POST /api/v1/agents-run/<pubkey>` (`docs/belfry-agents.md` §13, §14). (Owner,
   2026-12-17: "An agent is like any other user. So yes. But use the agent name. And when
   opening the agent profile show its model and prompt with ability to edit if steward".)
+  The single lock holds for every conversation AND private group with such an agent among its
+  people: its device is on its list, so the belfry can open what is encrypted for it, whether or
+  not the agent answers there. An app that can't tell never promises end to end. (Lead,
+  2026-12-25, after the iPhone and Android apps were found showing the double lock there.)
 - **MSG-111** [all] A line holding only `---` in a message is where it folds (owner,
   2026-12-20): when it comes before the place the app would fold anyway (MSG-92), what follows
   it shows only after "Show more"; the `---` line itself is not shown while folded. The
