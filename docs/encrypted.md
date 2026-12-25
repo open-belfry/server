@@ -703,6 +703,12 @@ The web's core.ts (enc-v3) and vectors/encrypted.json are the rule where this te
   the device may have been added since. The same for the maker of a key envelope, in a people
   conversation and in a private group: the app itself asks for the lists it needs, at once, and
   never waits for something else to bring them. Nothing dated by the sender decides this.
+  Which refusals wait for that read: every one a newer list could turn around, and only those. (a)
+  The signing device is on none of the author's lists held. (b) It is on one, but by the lists held
+  it was not in force at the date given: taken off, or not yet on (it may have been listed again
+  since). What no list can change is refused at once, without a read: a bad signature, a copy that
+  doesn't open with the right key, other people or another group than the key's, a list of another
+  account.
   Refused means never shown, counted or announced; an app may delete it or keep it unshown. While
   the lists held have a gap, nothing is refused. Waiting never asks without end: one read answers
   for everything waiting, asking again is limited per author, and an account is followed only while
