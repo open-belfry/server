@@ -341,3 +341,11 @@ Encryption rules are in encryption.md.
     (ONB-83 still holds for what another device shared and for what is older than this device's sign-in).
   - A question asked again after the sign-in has a new subscription id, so a late end of the first
     one is never taken for the end of the second.
+  - What was written offline is found too. The catch-up asks by date, so an event that reaches the relay
+    hours after its `created_at` is missed by everybody who had already caught up. An 8571 / 8572 that
+    leaves the outbox more than 5 minutes after its date is made again with the date of now, the same
+    inner message inside (its id and time stay, so nobody sees it twice and it stands where it was
+    written). Any other event that was never handed to a relay is signed when it goes out, dated then;
+    one that was handed over without an answer is sent again as it is, never made anew (it would
+    show twice).
+
