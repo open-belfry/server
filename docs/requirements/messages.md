@@ -285,7 +285,10 @@ Encryption rules are in encryption.md.
   opening the agent profile show its model and prompt with ability to edit if steward".)
   The single lock holds for every conversation AND private group with such an agent among its
   people: its device is on its list, so the belfry can open what is encrypted for it, whether or
-  not the agent answers there. An app that can't tell never promises end to end. (Lead,
+  not the agent answers there. While a
+  device hasn't read yet which agents the belfry runs, a conversation with any agent shows NO
+  lock and says that it isn't known yet: neither promise, nothing false. Between people nothing
+  changes. With several such agents, the sheet names them all. (Lead,
   2026-12-25, after the iPhone and Android apps were found showing the double lock there.)
 - **MSG-111** [all] A line holding only `---` in a message is where it folds (owner,
   2026-12-20): when it comes before the place the app would fold anyway (MSG-92), what follows
