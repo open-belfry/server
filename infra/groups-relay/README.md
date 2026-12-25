@@ -48,3 +48,12 @@ calls, paid membership, invite claims.
 `git format-patch <commit>..HEAD -o patches/`. Its tests need Postgres:
 `TEST_DATABASE_URL=postgres://… go test ./zooid/` (the patch adds
 `TestGroupStore_CheckWrite_MemberCreate`).
+
+### 0005: a page is short only when nothing readable is left (2026-12-25)
+
+Upstream answers a REQ with the newest N events and then drops those the reader may not see. A page
+could come back empty although older readable events exist, so an app that pages until an empty page
+stopped too early (a guest, or a member beside busy private groups). With this patch the relay looks
+further back until the page is full of readable events or the store has no more. When the database
+fails in the middle, the connection is closed: an EOSE would have said "that was all".
+Tests: `zooid/readable_test.go` in the patch.
