@@ -285,3 +285,21 @@ approved." (owner, 2026-12-23.) Contract: docs/member-keys.md. Not built.
   about their own browser that signed in and out. The card for a device that is still there stays
   ("asks for your earlier messages"), and so does the warning about two different lists. This changes
   ENC-34's "also one added and removed while offline" and docs/encrypted.md §17.7.
+- **ENC-112** [all] The card about a new device says what it is, and offers only what makes sense. (owner,
+  2026-12-25, on his iPhone: "it feels like I've already shared the history on that new device … I need
+  to know what device it is. And from which location, if possible.") What had happened: the "new device"
+  was his own sign-in on the community's website, which the app could not tell.
+  - The card names the device and its app or place: "Chrome on Mac", "Safari on iPhone, on
+    opensourcevillage.org". The names come from the member's own `GET /api/me/sessions`
+    (`sessions` and, for the website, `website`), never from the published list.
+  - A sign-in on the website is never offered earlier messages and never gets a key pack: it only
+    reads application threads. It asks nothing; the list of devices shows it, with Remove
+    (`POST /api/me/sessions/revoke` with its `client_pubkey`).
+  - A key that neither list names is asked for again; until it is known: "A device this app can't name",
+    Remove, no Share.
+  - Answered on one device, the card goes on all of them; each belfry is answered apart, so the card
+    names the community where the app shows several.
+- **ENC-113** [server, apps] Where a device signed in (city and country, roughly) is shown to its owner
+  only. The address (IP) it was read from is not kept, the lookup is made on the belfry itself, never by
+  an outside service, and other people never see it. (owner, 2026-12-25: "from which location, if
+  possible"; how: lead. Not built.)

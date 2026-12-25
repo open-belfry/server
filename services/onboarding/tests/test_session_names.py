@@ -435,3 +435,40 @@ def test_a_device_name_changes_nothing_in_the_published_list(names, odoo, keycas
             if t[0] == "device":
                 assert len(t) == 2 and len(t[1]) == 64
         assert "Pixel" not in repr(e) and "Galaxy" not in repr(e) and "Android" not in repr(e)
+
+
+# ── sign-ins on the community's website ─────────────────────────────────────────────────────
+def test_my_website_sign_ins_are_listed_apart_and_can_be_ended(names, odoo, keycast, tmp_path):
+    """A website sign-in's key can stand on the device list: its owner is told what it is."""
+    import time
+
+    from belfry_onboarding.sitesessions import IDLE_DAYS
+
+    from .test_holder_invites import get
+
+    reg = Register(tmp_path / "site.sqlite", names.settings)
+    for method in ("site_put", "site_get", "site_list", "site_drop", "site_touch"):
+        setattr(odoo, method, getattr(reg, method))
+    acct, partner, token = member(names, odoo, keycast)
+    now = int(time.time())
+    here, old, other = pub(PrivateKey()), pub(PrivateKey()), pub(PrivateKey())
+    reg.site_put(here, partner, "Safari on Mac", now, 10)
+    reg.site_put(old, partner, "Chrome on Mac", now - (IDLE_DAYS + 1) * 86400, 10)
+    reg.site_put(other, partner + 1000, "Edge on Windows", now, 10)
+    with TestClient(create_app(names)) as c:
+        session(names, token, "Chat · Safari on iPhone")
+        out = get(c, acct, "/api/me/sessions").json()
+        assert [w["client_pubkey"] for w in out["website"]] == [here]
+        w = out["website"][0]
+        assert w["device"] == "Safari on Mac" and w["website"] == names.settings.nip05_domain
+        assert w["created_at"] == now and w["last_activity"] == now
+        assert all(s.get("client_pubkey") != here for s in out["sessions"])
+        # somebody else's is not mine to end
+        r = post(c, acct, "/api/me/sessions/revoke", {"client_pubkey": other})
+        assert r.status_code == 404 and reg.site_get(other)
+        r = post(c, acct, "/api/me/sessions/revoke", {"client_pubkey": here})
+        assert r.status_code == 200 and reg.site_get(here) is None
+        assert get(c, acct, "/api/me/sessions").json()["website"] == []
+        # neither key: as before
+        assert post(c, acct, "/api/me/sessions/revoke", {}).status_code == 422
+    reg._db.close()

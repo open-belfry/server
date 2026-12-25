@@ -191,6 +191,9 @@ Encryption rules are in encryption.md.
   e-mails are untouched. (Xavier to the iPhone agent, 2026-12-07: "Make sure that long messages
   are shortened with show more unless it's the first time we see it." Built on iPhone; web and
   Android to follow on his word.)
+  **Changed 2026-12-25** (owner, on his iPhone: "long messages are not by default collapsed. There
+  should be a show more."): a long message is shortened from the first time it is seen, on every
+  platform; opened with "Show more" it stays open until the app is closed.
 - **MSG-93** [apps] Scrolling a conversation up puts the keyboard away, in a thread as in a
   channel. (Xavier, 2026-12-07; built on iPhone.)
 

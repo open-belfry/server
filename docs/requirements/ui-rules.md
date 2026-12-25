@@ -481,3 +481,11 @@ screen and every review starts from these rules; UI-71 is their first statement.
   the bottom bar and the text field stand at the bottom edge with only the room the phone itself
   asks for, once, and the text field stands right on the keyboard. (owner, 2026-12-25: "Notice the
   empty space at the bottom when using the webapp as an installed app on homescreen.")
+- **UI-116** [apps, new design] The top right of a channel or conversation has no search and no bell: both
+  are in the menu that comes down from the top bar (CH-133). (owner, 2026-12-25, for the iPhone.)
+- **UI-117** [phones first] Several communities in one app, "following the demo of web app … I should be able
+  to see all communities at once. And then switch between them if I want to focus just on one, based on each
+  tab." (owner, 2026-12-25.) As in the demo: each tab shows "All communities" mixed, newest first, each
+  row saying which community it is from; pulling the title down, or a long press on the tab, picks one or
+  all; each tab keeps its own choice. What is written always belongs to one community, and the app says
+  which before it is sent. (Design in progress; not built.)

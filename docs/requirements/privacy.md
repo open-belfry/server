@@ -147,3 +147,9 @@ Prefix `PRIV`. Rules about what never shows, never leaves, never gets fetched. B
   otherwise, in every place that says who sees something: the menu, Settings, New group (a line
   under the choice), a to-do's place, an e-mail's draft, a link. No lock for closed. (Lead,
   2026-12-25, after wrong promises were found on the web and the iPhone.)
+- **PRIV-56** [phones] Nobody can see that the same phone is used in two communities. "What's important is, on the
+  phone, to generate a private key for each community, so that somebody cannot link the same device to
+  multiple communities." (owner, 2026-12-25.) A key per community, each made at random on its own: not
+  derived from a master key (open: the owner asked which; the lead's advice is independent keys). The
+  push address is the other link: today a phone gives the same one to every belfry (docs/push.md), so the
+  gateway should give each belfry its own stand-in for it. Not built.

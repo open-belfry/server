@@ -202,6 +202,8 @@ only with a key already held (docs/typing.md §7, 2026-12-08). Before that date:
 4. Every other device of the account that sees a new device on the list shows one card:
    "‹its own name for the device› was added · ‹time›", Share earlier messages (the button) and
    Remove this device. There is no "Not now": the card stays until one device answers.
+   A key that is one of the member's own `website` sign-ins (GET /api/me/sessions) gets no card and
+   never a key pack (ENC-112).
 5. **Share**: that device collects every conversation key it can open (its own store, plus the
    envelopes on the relays) and every version-1 letterbox secret it holds, and sends them in
    **key packs**, kind 8573: one-time author, `["p", account]`, `["d", <new device pubkey>]`,
