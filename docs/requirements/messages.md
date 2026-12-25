@@ -348,4 +348,17 @@ Encryption rules are in encryption.md.
     written). Any other event that was never handed to a relay is signed when it goes out, dated then;
     one that was handed over without an answer is sent again as it is, never made anew (it would
     show twice).
-
+    Details (belfry-encryption's review, 2026-12-25):
+    - 8571 / 8572 more than 5 minutes late always take this way, also after a hand-over without an
+      answer: apps know a message by its inner id, so it never shows twice.
+    - Before an 8571 that waited goes out, the app catches up on that conversation or group. Is there a
+      newer key, or has the list or the group changed? Then its own key is dropped and the waiting
+      messages are encrypted under the current one. Only a key that is still the newest is dated anew:
+      otherwise it would undo a change that shut a removed device out.
+    - Unread goes by the outer date: a message written at 10, arriving at 14, is unread for somebody who
+      read at 12. It stands where it was written, and reading it moves the mark to its outer date.
+    - Something that replaces an earlier version (a profile, settings, an event, a channel order) and
+      waited: the current version is read first. Changed by somebody or on another device since the
+      offline edit: it is not overwritten; the person is told and can send theirs again.
+    - The sending device was taken off the list meanwhile: its message is refused, and the app says
+      "Not sent", never "sent".
