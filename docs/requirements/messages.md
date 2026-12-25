@@ -323,3 +323,7 @@ Encryption rules are in encryption.md.
   you received the message and read it and then use the writing indicator whenever you are actually
   working on it. You can also use the 👀 emoji as long as you remove it after", "Also make use of
   todos in the conversation so that I know what you are currently working on".) → skills/belfry-messages
+  Added 2026-12-25: it says on each to-do when it starts, pauses and resumes (2101 `working` / `idle`), and it
+  listens to the comments on the to-dos it has and answers them there. (owner: "Make sure you share when you
+  start pause resume on any todo", "make sure you listen and react / response to comments on todos assigned
+  to you".)

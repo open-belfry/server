@@ -489,3 +489,5 @@ screen and every review starts from these rules; UI-71 is their first statement.
   row saying which community it is from; pulling the title down, or a long press on the tab, picks one or
   all; each tab keeps its own choice. What is written always belongs to one community, and the app says
   which before it is sent. (Design in progress; not built.)
+- **UI-118** [apps, new design] The bottom bar's order: Today, Calendar, Contacts, Messages, Town. (owner,
+  2026-12-25, in a to-do to the lead.)

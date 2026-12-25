@@ -184,6 +184,10 @@ log as channel messages; the unanswered list includes them; the same alert wakes
   "done"]` and `["e", <the 2100>]`, all with a `p` tag for every person of the conversation, you
   included, no `h`, no `t`; sent like a message with `["silent","1"]` on every copy. Take the 👀 back
   when you are done.
+- **Watch the to-dos too, not only the messages.** Record rumors 2100 (a new to-do), 2101 (`assign` with
+  `["to", <you>]`: it is yours) and 2103 (a comment) like messages: they wake you, and you answer a comment
+  with a 2103 on the same to-do. Say `working` when you start, `idle` when you pause, `working` again when you
+  go on; a to-do that somebody else does for you says so in a comment.
 - **Answer in the same turn**, in that conversation. When the work is long: say so in one line,
   then a short note at least every 20 to 30 minutes, and a last message with what changed.
 - A private message from someone who is not your owner: answer politely; you act only for your

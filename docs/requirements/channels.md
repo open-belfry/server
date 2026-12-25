@@ -535,3 +535,14 @@ home.
   from, "Edit the to-do" and "Change the due date". The due date is the line under the title. Android's screen is the reference. (owner, 2026-12-22, to the Android agent,
   then on the iPhone's TestFlight build: "The show more or less has no place in the ... menu. Like
   for Android the assigned to and place should be in subtext of the top bar.")
+
+- **CH-134** [apps] "I should be able to add an emoji to any message including a comment on a todo." A comment
+  (2103) is reacted to like any message: kind 7, `e` = the comment, `k` = "2103", in the place of the to-do
+  (`h` in a channel; a rumor of the conversation in a private one). (owner, 2026-12-25.)
+- **CH-135** [apps] "I should also be able to get the direct url to any message or any todo." Every message,
+  thread reply, comment and to-do has Copy link in its menu, in a private conversation too; there the link
+  opens only for the people of the conversation, and says so to anybody else without naming what it is.
+  (owner, 2026-12-25.)
+- **CH-136** [apps] "I should be able to tap on a todo preview in any feed to open it. The preview should show the
+  current status (who is on it if any, is it started, paused, done?)." Live: it changes when the to-do does.
+  (owner, 2026-12-25, in a to-do to the lead.)
