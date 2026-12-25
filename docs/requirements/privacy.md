@@ -139,3 +139,11 @@ Prefix `PRIV`. Rules about what never shows, never leaves, never gets fetched. B
   explains that anyone on the web can read it and asks not to post private information (address,
   phone number, e-mail). In a channel that is published on the website, and when answering any
   message of it (thread, reply, comment). (owner, 2026-12-22.)
+
+- **PRIV-55** [all] Who can read a group: only `private` limits reading. The groups relay serves an
+  open or a closed group, and an open or a closed event's chat, to every member of the belfry
+  (zooid `CanRead`); `closed` limits who joins and who writes. So an app says "Only the people in
+  it can read it" only for a private group, and "Every member of <community> can read it"
+  otherwise, in every place that says who sees something: the menu, Settings, New group (a line
+  under the choice), a to-do's place, an e-mail's draft, a link. No lock for closed. (Lead,
+  2026-12-25, after wrong promises were found on the web and the iPhone.)
