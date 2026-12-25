@@ -703,6 +703,10 @@ The web's core.ts (enc-v3) and vectors/encrypted.json are the rule where this te
   the device may have been added since. The same for the maker of a key envelope, in a people
   conversation and in a private group: the app itself asks for the lists it needs, at once, and
   never waits for something else to bring them. Nothing dated by the sender decides this.
+  Refused means never shown, counted or announced; an app may delete it or keep it unshown. While
+  the lists held have a gap, nothing is refused. Waiting never asks without end: one read answers
+  for everything waiting, asking again is limited per author, and an account is followed only while
+  something waits for it, so a stranger's junk can't use up the places.
   (2026-12-25: found in released Android versions and in the lead's own reader, which lost messages
   this way.) An app that dropped messages under the older rule judges those of the last 30 days
   again, once, after the update.
