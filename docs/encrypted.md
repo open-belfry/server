@@ -378,6 +378,10 @@ Where this section and an earlier one differ, this one counts.
    thrown away and never listed again; what waited is sealed anew, or dropped with a word about it. "Closed" means hidden by the app: on a computer's disk it is not
    encrypted. (Asked of the owner on 2026-12-26:
    when `why` is `you` and the chain can't prove it, clear the device if it holds no conversation keys.)
+   **By which key the lists are judged** (all apps, 2026-12-26): only by a belfry key this device already
+   held when it saw itself listed, never by one that came with, or after, the answer. If the key in
+   belfry.json has changed since, the device closes and clears nothing: whoever could swap that key
+   could else sign both lists and wipe every device.
    **A closed device keeps asking**, with its old device key, used for this one question only: at each
    start and return to the front. So a removal by the person that is proved only later (the next list
    was still on its way, or the belfry had closed the device first) still clears it: a stolen computer
