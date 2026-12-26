@@ -635,6 +635,11 @@ receive key envelopes there. Until that changes:
 Possible follow-up: the relay lets a guest's key read and write only kinds 8570–8575 (we run our
 own relay build now, §18.1).
 
+**A guest's word must be fresh** (2026-12-26, all apps): before anything private goes out the old,
+unencrypted way because the person is taken for a guest, their role was asked of the belfry
+(`/whois`) within the last minute. No answer: the message waits, as for an unknown format. Found in a
+trial: a tab in the background still took a new member for a guest and sent four notes unencrypted.
+
 ## 26. After the full review of the web build (2026-11-23)
 
 - In a private group, an opened rumor of a kind on §16.9's clear list (metadata, membership,
