@@ -50,6 +50,10 @@ Nothing in this chapter is built unless a line says so; the contract will be `do
   done. "I'd keep the todos on the right but here in the timeline I'd just have a line item not
   a full [row] (but could be expanded). So that we have more a timeline view. Only the comments
   are expanded by default." (owner, 2026-12-07, on the canvas)
+  Built 2026-12-21: the thread page is a timeline (webthreads.py): comments stay open; a
+  close or reopen and a to-do made, done, reopened, edited or deleted are one folded line each
+  that opens; the thread's to-dos (made from it or from one of its comments) are listed beside
+  it, Open then Done. A tag change joins the timeline when CHG-5 has its wire.
 - **CHG-7** [server] [apps] Tags are chosen with one tags picker, the same wherever tags are set
   (new issue, editing tags, the guest form): the most recently used tags one tap away, typing
   autocompletes existing tags, and a new tag can be created. Hashtags written in the text are
@@ -60,6 +64,9 @@ Nothing in this chapter is built unless a line says so; the contract will be `do
   then reopened) is hidden from the timeline by default, with one faint line to show it.
   "Make sure that changes undone within a minute are hidden by default to reduce noise."
   (owner, 2026-12-07, on the canvas) The events stay; only the display hides them.
+  Built 2026-12-21 on the web thread page (webthreads.py): a close or reopen, or a to-do done
+  or reopened, that the same person undid within a minute is one faint line, not two. A tag
+  added then removed joins it when CHG-5 has its wire.
 - **CHG-9** [server] [apps] The header of an issue or a proposal shows who took part in the
   conversation so far and how many comments there are; a tap jumps there. The proposal and
   every comment can be collapsed and expanded, and the choice is remembered for that version:

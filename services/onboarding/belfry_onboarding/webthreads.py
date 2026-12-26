@@ -721,6 +721,24 @@ STYLE = """<style>
 .wt-ico{width:16px;height:16px;margin-top:3px}.wt-ico.open{color:#16a34a}.wt-ico.closed{color:#7c3aed}
 .wt-n{font-size:13px;color:var(--muted,#71717a);white-space:nowrap;display:inline-flex;gap:4px;align-items:flex-start;padding-top:3px}
 .wt-empty{padding:28px 16px;text-align:center;color:var(--muted,#71717a)}
+.wt-thread{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;margin-top:8px}
+@media (min-width:760px){.wt-thread.has-side{grid-template-columns:minmax(0,1fr) 240px}}
+.wt-ev{border-top:1px solid var(--border,#e4e4e7);padding:9px 0;font-size:14px}
+.wt-ev summary{cursor:pointer;color:var(--muted,#71717a);overflow-wrap:anywhere}
+.wt-ev summary b{color:inherit}.wt-ev summary::marker{color:var(--muted,#71717a)}
+.wt-ev .wt-when{white-space:nowrap}
+.wt-ev[open] summary{color:inherit}
+.wt-faint{border-top:1px solid var(--border,#e4e4e7);padding:9px 0;font-size:13px;color:var(--muted,#a1a1aa);overflow-wrap:anywhere}
+.wt-faint b{font-weight:600}
+.wt-in{border:1px solid var(--border,#e4e4e7);border-radius:8px;padding:8px 10px;margin:8px 0 2px;background:var(--surface,#fafafa);overflow-wrap:anywhere}
+.wt-side{border:1px solid var(--border,#e4e4e7);border-radius:10px;padding:12px 14px;align-self:start}
+.wt-side h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;margin:0 0 6px;color:var(--muted,#71717a)}
+.wt-side h3{font-size:13px;margin:12px 0 4px}
+.wt-side h3:first-of-type{margin-top:0}
+.wt-side ul{list-style:none;margin:0;padding:0}
+.wt-side li{padding:7px 0;border-top:1px solid var(--border,#e4e4e7);font-size:14px;overflow-wrap:anywhere}
+.wt-side li:first-child{border-top:0}
+.wt-tick{color:#16a34a}.wt-tick.on{color:#7c3aed}
 @media (prefers-color-scheme:dark){.wt-role.member{background:#14532d;border-color:#166534;color:#dcfce7}.wt-role.admin{background:#fafafa;color:#09090b;border-color:#fafafa}.wt-role.external{background:#78350f;border-color:#92400e;color:#fef3c7}}
 </style>"""
 
@@ -819,6 +837,171 @@ def _labels(svc: Services, channel: str) -> dict[str, list[tuple[int, str, str]]
 def _states(svc: Services, channel: str) -> dict[str, str]:
     """Each thread's state, open or closed: the latest label on it."""
     return {card: labs[-1][1] for card, labs in _labels(svc, channel).items()}
+
+
+# ── the timeline of one thread: comments open, everything else one line ─────────────────────
+TODO = 2100  # a to-do made from a message, `q` = that message (N-21, docs/one-shape.md)
+TODO_ACTION = 2101  # done / undone / edit / delete on a to-do (`e` = it)
+
+
+def _todo_admins(svc: Services, channel: str) -> set[str]:
+    """Who may act on a channel's to-dos besides their author: who runs the channel, the
+    belfry's admins and the belfry's own key."""
+    from . import apps, mail
+
+    admins: set[str] = set()
+    try:
+        admins |= set(mail.group_admins(svc, channel))
+    except Exception:  # noqa: BLE001 — without the list, only the author and belfry admins
+        log.warning("webthreads: channel admins not read for %s", channel)
+    try:
+        admins |= set(apps.admin_pubkeys(svc))
+    except Exception:  # noqa: BLE001
+        pass
+    gk = _groups_pubkey(svc)
+    if gk:
+        admins.add(gk)
+    return admins
+
+
+def _todo_action_ok(a: dict, by_id: dict[str, str], admins: set[str]) -> bool:
+    """Whether a kind 2101 action A counts here: by the to-do's author or a channel admin."""
+    author = by_id.get(_tag(a, "e"))
+    return bool(author) and (a.get("pubkey") == author or a.get("pubkey") in admins)
+
+
+def _thread_todos(svc: Services, channel: str, ids: set[str]) -> tuple[list[dict], list[dict]]:
+    """(the to-dos made from the messages IDS in CHANNEL, the actions on them by their author
+    or a channel admin), oldest order untouched. A to-do from another channel (its ``h``) is
+    never shown here, even when it quotes one of our messages."""
+    got = _relay(svc)
+    if got is None or not ids:
+        return [], []
+    relay, sign = got
+    try:
+        made = relay.query(
+            [{"kinds": [TODO], "#q": sorted(ids), "#h": [channel], "limit": 500}], sign
+        ) or []
+        made = [e for e in made if _tag(e, "h") == channel and _tag(e, "q") in ids]
+        acts = (
+            relay.query(
+                [
+                    {
+                        "kinds": [TODO_ACTION],
+                        "#e": [e["id"] for e in made],
+                        "#h": [channel],
+                        "limit": 1000,
+                    }
+                ],
+                sign,
+            )
+            if made
+            else []
+        ) or []
+    except Exception as exc:  # noqa: BLE001
+        from . import retries
+
+        retries.soft(exc)
+        return [], []
+    by_id = {e["id"]: e["pubkey"] for e in made}
+    admins = _todo_admins(svc, channel)
+    acts = [
+        a for a in acts if _tag(a, "h") == channel and _todo_action_ok(a, by_id, admins)
+    ]
+    return made, acts
+
+
+def _todo_states(
+    made: list[dict], acts: list[dict], site: dict[str, Any] | None = None
+) -> dict[str, dict[str, Any]]:
+    """Per to-do id: its title and state (open / done / deleted), the latest action winning.
+    Titles and bodies go through publictext.hide for the public page (PRIV-53)."""
+    own = (site or {}).get("domains") or []
+
+    def pub(e: dict[str, Any]) -> dict[str, Any]:
+        return hidden(e, {"domains": own})
+
+    out: dict[str, dict[str, Any]] = {}
+    for e in made:
+        p = pub(e)
+        out[e["id"]] = {
+            "title": _title(p),
+            "state": "open",
+            "by": e["pubkey"],
+            "text": _body(p),
+        }
+    for a in sorted(acts, key=lambda e: (e["created_at"], e["id"])):
+        todo = out.get(_tag(a, "e"))
+        if todo is None:
+            continue
+        action = _tag(a, "action")
+        if action == "delete":
+            todo["state"] = "deleted"
+        elif action == "done":
+            todo["state"] = "done"
+        elif action == "undone":
+            todo["state"] = "open"
+        elif action == "edit" and (a.get("content") or "").strip():
+            todo["title"] = _title(pub(a))
+    return out
+
+
+def _event_line(who: str, role: str, what: str, at: int, more: str = "") -> str:
+    """One folded line of a thread's timeline; MORE opens under it."""
+    return (
+        f'<details class="wt-ev"><summary><b>{E(who)}</b>{_role(role)} {what}'
+        f' · <span class="wt-when">{_when(at)}</span></summary>'
+        f'{more or ""}</details>'
+    )
+
+
+_UNDOES = {("closed", "open"), ("open", "closed"), ("done", "undone"), ("undone", "done")}
+
+
+def _fold_undone(lines: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """CHG-8: a change its author undid within a minute is one faint line, not two.
+
+    LINES are in time order, each with at, rank, html and, for a change, who, subject,
+    action, name, role (and a to-do's title). The events stay; only the display folds them.
+    """
+    out: list[dict[str, Any]] = []
+    last: dict[tuple[str, str], tuple[int, dict[str, Any]]] = {}
+    for line in lines:
+        key = (line.get("who", ""), line.get("subject", ""))
+        before = last.get(key) if all(key) else None
+        if (
+            before is not None
+            and (before[1]["action"], line["action"]) in _UNDOES
+            and 0 <= line["at"] - before[1]["at"] <= 60
+        ):
+            out[before[0]] = {**out[before[0]], "hidden": True}
+            out.append({"at": line["at"], "rank": before[1]["rank"], "html": _faint(before[1], line)})
+            del last[key]
+            continue
+        out.append(line)
+        if all(key):
+            last[key] = (len(out) - 1, line)
+    return [x for x in out if not x.get("hidden")]
+
+
+def _faint(first: dict[str, Any], second: dict[str, Any]) -> str:
+    """The one faint line CHG-8 leaves for a change undone within a minute."""
+    pair = (first["action"], second["action"])
+    tail = ""
+    if pair == ("closed", "open"):
+        what = "closed and reopened this thread"
+    elif pair == ("open", "closed"):
+        what = "reopened and closed this thread"
+    elif pair == ("done", "undone"):
+        what = "marked a to-do done and reopened it"
+        tail = f": “{E(first['title'])}”"
+    else:
+        what = "reopened a to-do and marked it done"
+        tail = f": “{E(first['title'])}”"
+    return (
+        f'<p class="wt-faint"><b>{E(first["name"])}</b>{_role(first["role"])} {what}'
+        f' within a minute{tail} · {_when(second["at"])}</p>'
+    )
 
 
 def _chat_link(svc: Services, channel: str) -> str:
@@ -966,7 +1149,9 @@ def thread_page(
         ),
         key=lambda e: e["created_at"],
     )
-    names, roles = _who(svc, [root, *comments])
+    made, acts = _thread_todos(svc, site["channel"], {root_id, *(c["id"] for c in comments)})
+    todos = _todo_states(made, acts, site)
+    names, roles = _who(svc, [root, *comments, *made, *acts])
 
     def card(e: dict[str, Any]) -> str:
         who, role = _author(svc, e, names, roles)
@@ -976,19 +1161,107 @@ def thread_page(
             f'<div class="b">{followers.text_html(_body(e))}</div></div>'
         )
 
+    def name_of(key: str) -> tuple[str, str]:
+        return names.get(key) or "Someone", roles.get(key, "")
+
+    # everything that is not a comment: one folded line each (CHG-6)
+    lines: list[dict[str, Any]] = []
+
+    def line(at: int, rank: int, html: str, **more: Any) -> None:
+        lines.append({"at": at, "rank": rank, "html": html, **more})
+
+    for at, label, who in _labels(svc, site["channel"]).get(root_id, []):
+        if not (mine or public_at(site, at)):
+            continue
+        name, role = name_of(who)
+        what = "closed this thread" if label == "closed" else "reopened this thread"
+        more = f'<p class="wt-note">The “{E(label)}” label, {_ago(at)}.</p>'
+        html = _event_line(name, role, what, at, more)
+        line(at, 0, html, who=who, subject=root_id, action=label, name=name, role=role)
+    for e in made:
+        if not (mine or public_at(site, e["created_at"])):
+            continue
+        todo = todos[e["id"]]
+        more = (
+            f'<div class="wt-in">{followers.text_html(todo["text"])}</div>'
+            if todo["text"].strip()
+            else ""
+        )
+        line(
+            e["created_at"],
+            1,
+            _event_line(
+                *name_of(e["pubkey"]),
+                f"made a to-do: “{E(todo['title'])}”",
+                e["created_at"],
+                more,
+            ),
+        )
+    for a in acts:
+        todo = todos.get(_tag(a, "e"))
+        if todo is None or not (mine or public_at(site, a["created_at"])):
+            continue
+        action = _tag(a, "action")
+        name, role = name_of(a["pubkey"])
+        what = {
+            "done": "marked it done",
+            "undone": "reopened it",
+            "delete": "deleted it",
+            "edit": "edited it",
+        }.get(action, "changed it")
+        shown_text = hidden(a, site).get("content") or ""
+        more = (
+            f'<div class="wt-in">{followers.text_html(shown_text)}</div>'
+            if shown_text.strip()
+            else ""
+        )
+        said = f"{what}: “{E(todo['title'])}”"
+        html = _event_line(name, role, said, a["created_at"], more)
+        line(
+            a["created_at"], 2, html, who=a["pubkey"], subject=_tag(a, "e"),
+            action=action, name=name, role=role, title=todo["title"],
+        )
+
+    folded = _fold_undone(sorted(lines, key=lambda x: (x["at"], x["rank"])))
+    timeline = [(c["created_at"], 3, card(c)) for c in comments] + [
+        (x["at"], x["rank"], x["html"]) for x in folded
+    ]
+    timeline.sort(key=lambda x: (x[0], x[1]))
+    side = ""
+    shown = [(i, t) for i, t in todos.items() if t["state"] != "deleted"]
+    if shown:
+        rows = ""
+        for state, head in (("open", "Open"), ("done", "Done")):
+            group = sorted(
+                (t for _i, t in shown if t["state"] == state), key=lambda t: t["title"].lower()
+            )
+            if not group:
+                continue
+            rows += f'<h3>{head} <span class="wt-n">{len(group)}</span></h3><ul>'
+            for t in group:
+                who = name_of(t["by"])[0]
+                rows += (
+                    f'<li><span class="wt-tick {"on" if state == "done" else ""}">'
+                    f'{"✓" if state == "done" else "○"}</span> '
+                    f'<b>{E(t["title"])}</b><div class="wt-meta">by {E(who)}</div></li>'
+                )
+            rows += "</ul>"
+        side = f'<aside class="wt-side"><h2>To-dos</h2>{rows}</aside>'
+
     body = (
         f'<p class="wt-note"><a href="/{E(slug)}">← {E(site["name"])}</a></p><h1>{E(_title(root))}</h1>'
         + (f'<p class="notice" role="status">{E(note)}</p>' if note else "")
         + _offer_details(root)
         + card(root)
-        + "".join(card(c) for c in comments)
     )
+    main = "".join(html for _at, _rank, html in timeline)
     if mine:
-        body += f"""<form class="wt-form" method="post" action="/{E(slug)}/{E(root_id)}?k={E(k)}">
+        main += f"""<form class="wt-form" method="post" action="/{E(slug)}/{E(root_id)}?k={E(k)}">
 <label for="x">Add a comment</label><textarea id="x" name="text" rows="4" maxlength="8000" required></textarea>
 <button class="btn" type="submit">Comment</button></form>"""
     else:
-        body += '<p class="wt-note">Members answer in the chat. Opened this thread? Comment through the link we mailed you.</p>'
+        main += '<p class="wt-note">Members answer in the chat. Opened this thread? Comment through the link we mailed you.</p>'
+    body += f'<div class="wt-thread{" has-side" if side else ""}"><div class="wt-main">{main}</div>{side}</div>'
     return _page(_title(root), body)
 
 

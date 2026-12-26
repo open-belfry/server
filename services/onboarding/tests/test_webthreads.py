@@ -15,6 +15,7 @@ from belfry_onboarding import (
     community,
     core,
     domains,
+    events,
     followers,
     guests,
     mail,
@@ -78,6 +79,7 @@ def world(services, tmp_path, settings, monkeypatch):
     # these tests cover the card path (no account could be made); test_an_account_* the other
     monkeypatch.setattr(webthreads, "web_identity", lambda *a: None)
     webthreads._cache.update(at=0.0, sites={})
+    events.forget_reads()
     relay.events += [
         {
             "id": "m1",
@@ -106,6 +108,7 @@ def world(services, tmp_path, settings, monkeypatch):
     ]
     yield services, relay
     webthreads._cache.update(at=0.0, sites={})
+    events.forget_reads()
 
 
 def setting(relay, by, on=True, slug="ideas", lst="public", at=10, vis=None):
@@ -283,6 +286,335 @@ def reply(relay, root, at, text, by=MEMBER):
             "tags": [["h", "props"], ["E", root, "", GK], ["K", "9"], ["e", root], ["k", "9"]],
         }
     )
+
+
+def test_a_thread_is_a_timeline_with_its_todos_beside_it(world):
+    """CHG-6: only comments are open; a to-do made or done and a close are one line each; the
+    thread's to-dos are listed beside it, open or done."""
+    svc, relay = world
+    setting(relay, MEMBER)
+    relay.events += [
+        {
+            "id": "1" * 64,
+            "kind": 9,
+            "pubkey": MEMBER,
+            "created_at": 100,
+            "content": "Fix things",
+            "tags": [["h", "props"], ["subject", "Fix things"]],
+        },
+        {
+            "id": "2" * 64,
+            "kind": 1111,
+            "pubkey": MEMBER,
+            "created_at": 200,
+            "content": "I can help",
+            "tags": [
+                ["h", "props"],
+                ["E", "1" * 64, "", GK],
+                ["K", "9"],
+                ["e", "1" * 64],
+                ["k", "9"],
+            ],
+        },
+        {
+            "id": "3" * 64,
+            "kind": 1985,
+            "pubkey": MEMBER,
+            "created_at": 300,
+            "content": "",
+            "tags": [
+                ["h", "props"],
+                ["L", "belfry/inbox"],
+                ["l", "closed", "belfry/inbox"],
+                ["e", "1" * 64],
+            ],
+        },
+        {
+            "id": "4" * 64,
+            "kind": 2100,
+            "pubkey": MEMBER,
+            "created_at": 400,
+            "content": "Repaint the door",
+            "tags": [["h", "props"], ["q", "1" * 64]],
+        },
+        {
+            "id": "5" * 64,
+            "kind": 2100,
+            "pubkey": MEMBER,
+            "created_at": 410,
+            "content": "Order paint",
+            "tags": [["h", "props"], ["q", "2" * 64]],  # made from a comment: still this thread's
+        },
+        {
+            "id": "6" * 64,
+            "kind": 2100,
+            "pubkey": MEMBER,
+            "created_at": 420,
+            "content": "Another thread's to-do",
+            "tags": [["h", "props"], ["q", "elsewhere"]],
+        },
+        {
+            "id": "7" * 64,
+            "kind": 2101,
+            "pubkey": MEMBER,
+            "created_at": 500,
+            "content": "",
+            "tags": [["h", "props"], ["e", "4" * 64], ["action", "done"]],
+        },
+    ]
+    with TestClient(create_app(svc), base_url="https://belfry.test") as c:
+        page = c.get("/ideas/" + "1" * 64).text
+        assert "I can help" in page and 'class="wt-c"' in page  # a comment stays open
+        # everything else is one folded line
+        assert page.count('<details class="wt-ev">') == 4  # closed, 2 to-dos made, one done
+        for said in ("closed this thread", "made a to-do", "marked it done"):
+            assert said in page
+        assert 'class="wt-side"' in page and "To-dos" in page
+        assert "Repaint the door" in page and "Order paint" in page
+        assert "Another thread's to-do" not in page
+        side = page.split('<aside class="wt-side">', 1)[1]
+        done = side.split(">Done", 1)[1]
+        assert "Repaint the door" in done  # the done one under Done
+        opened = side.split(">Open", 1)[1].split(">Done", 1)[0]
+        assert "Order paint" in opened and "Repaint the door" not in opened
+        # reopened, then the to-do deleted: the lines follow, the side drops it
+        relay.events += [
+            {
+                "id": "8" * 64,
+                "kind": 1985,
+                "pubkey": MEMBER,
+                "created_at": 600,
+                "content": "",
+                "tags": [
+                    ["h", "props"],
+                    ["L", "belfry/inbox"],
+                    ["l", "open", "belfry/inbox"],
+                    ["e", "1" * 64],
+                ],
+            },
+            {
+                "id": "9" * 64,
+                "kind": 2101,
+                "pubkey": MEMBER,
+                "created_at": 700,
+                "content": "",
+                "tags": [["h", "props"], ["e", "4" * 64], ["action", "delete"]],
+            },
+        ]
+        page = c.get("/ideas/" + "1" * 64).text
+        assert "reopened this thread" in page and "deleted it" in page
+        side = page.split('<aside class="wt-side">', 1)[1]
+        assert "Repaint the door" not in side and "Order paint" in side
+
+
+def test_a_change_undone_within_a_minute_is_one_faint_line(world):
+    """CHG-8: a close then reopen, or a to-do done then reopened, within a minute is hidden
+    as one faint line; a change undone after a minute stays two lines."""
+    svc, relay = world
+    setting(relay, MEMBER)
+
+    def ev(i, kind, at, content="", tags=()):
+        return {
+            "id": str(i) * 64,
+            "kind": kind,
+            "pubkey": MEMBER,
+            "created_at": at,
+            "content": content,
+            "tags": [["h", "props"], *tags],
+        }
+
+    root = "1" * 64
+    todo = "5" * 64
+    relay.events += [
+        ev(1, 9, 100, "Fix things", [["subject", "Fix things"]]),
+        ev(2, 1985, 300, tags=[["L", "belfry/inbox"], ["l", "closed", "belfry/inbox"], ["e", root]]),
+        ev(3, 1985, 330, tags=[["L", "belfry/inbox"], ["l", "open", "belfry/inbox"], ["e", root]]),
+        ev(4, 1985, 500, tags=[["L", "belfry/inbox"], ["l", "closed", "belfry/inbox"], ["e", root]]),
+        ev(5, 2100, 600, "Repaint the door", [["q", root]]),
+        ev(6, 2101, 700, tags=[["e", todo], ["action", "done"]]),
+        ev(7, 2101, 720, tags=[["e", todo], ["action", "undone"]]),
+        ev(8, 2101, 900, tags=[["e", todo], ["action", "done"]]),
+        ev(9, 2101, 1000, tags=[["e", todo], ["action", "undone"]]),
+    ]
+    with TestClient(create_app(svc), base_url="https://belfry.test") as c:
+        page = c.get("/ideas/" + root).text
+        # each pair undone within a minute is one faint line, its two events hidden
+        assert page.count('class="wt-faint"') == 2
+        assert "closed and reopened this thread within a minute" in page
+        assert "marked a to-do done and reopened it within a minute" in page
+        # the close, the to-do made, and the done/undone a hundred seconds apart stay
+        assert page.count('<details class="wt-ev">') == 4
+
+
+def test_a_todo_from_another_channel_is_not_on_the_public_thread_page(world):
+    """A to-do made in another channel (a members-only one, a closed group) that quotes this
+    public message never shows here: the query is limited to our channel and its h is checked."""
+    svc, relay = world
+    setting(relay, MEMBER)
+    root = "1" * 64
+    relay.events += [
+        {
+            "id": root,
+            "kind": 9,
+            "pubkey": MEMBER,
+            "created_at": 100,
+            "content": "Fix things",
+            "tags": [["h", "props"], ["subject", "Fix things"]],
+        },
+        {
+            "id": "4" * 64,
+            "kind": 2100,
+            "pubkey": MEMBER,
+            "created_at": 400,
+            "content": "Members only to-do",
+            "tags": [["h", "members"], ["q", root]],
+        },
+        {
+            # its first h is another channel, even though a relay indexing any h would match
+            "id": "5" * 64,
+            "kind": 2100,
+            "pubkey": MEMBER,
+            "created_at": 410,
+            "content": "Sneaky other channel to-do",
+            "tags": [["h", "members"], ["h", "props"], ["q", root]],
+        },
+    ]
+    with TestClient(create_app(svc), base_url="https://belfry.test") as c:
+        page = c.get("/ideas/" + root).text
+        assert "Members only to-do" not in page
+        assert "Sneaky other channel to-do" not in page
+        assert "made a to-do" not in page
+
+
+def test_todo_texts_are_hidden_on_the_public_page(world):
+    """To-do titles, bodies and an edit's text go through publictext.hide (PRIV-53), the way
+    the thread's messages do."""
+    svc, relay = world
+    setting(relay, MEMBER)
+    root, todo = "1" * 64, "4" * 64
+    relay.events += [
+        {
+            "id": root,
+            "kind": 9,
+            "pubkey": MEMBER,
+            "created_at": 100,
+            "content": "Fix things",
+            "tags": [["h", "props"], ["subject", "Fix things"]],
+        },
+        {
+            "id": todo,
+            "kind": 2100,
+            "pubkey": MEMBER,
+            "created_at": 400,
+            "content": "Email alice@example.org or call 0470 12 34 56",
+            "tags": [["h", "props"], ["q", root]],
+        },
+        {
+            "id": "5" * 64,
+            "kind": 2101,
+            "pubkey": MEMBER,
+            "created_at": 500,
+            "content": "Edited: secret@example.org",
+            "tags": [["h", "props"], ["e", todo], ["action", "edit"]],
+        },
+    ]
+    with TestClient(create_app(svc), base_url="https://belfry.test") as c:
+        page = c.get("/ideas/" + root).text
+        assert "alice@example.org" not in page
+        assert "0470 12 34 56" not in page
+        assert "secret@example.org" not in page
+        assert "[e-mail hidden]" in page
+        assert "[phone number hidden]" in page
+
+
+def test_only_a_todo_author_or_channel_admin_changes_it(world):
+    """A stranger's 2101 edit, done, undone or delete changes nothing; the to-do's author's and
+    a channel admin's (here the channel's 39001 member) are accepted."""
+    svc, relay = world
+    setting(relay, MEMBER)
+    root = "1" * 64
+    stranger = "c" * 64
+    t1, t2, t3, t4 = "4" * 64, "5" * 64, "6" * 64, "7" * 64
+
+    def todo(i, content, at):
+        return {
+            "id": i,
+            "kind": 2100,
+            "pubkey": EVE,
+            "created_at": at,
+            "content": content,
+            "tags": [["h", "props"], ["q", root]],
+        }
+
+    n = 0
+
+    def act(target, by, at, action, content=""):
+        nonlocal n
+        n += 1
+        return {
+            "id": f"{n:064x}",
+            "kind": 2101,
+            "pubkey": by,
+            "created_at": at,
+            "content": content,
+            "tags": [["h", "props"], ["e", target], ["action", action]],
+        }
+
+    relay.events += [
+        {
+            "id": root,
+            "kind": 9,
+            "pubkey": MEMBER,
+            "created_at": 100,
+            "content": "Fix things",
+            "tags": [["h", "props"], ["subject", "Fix things"]],
+        },
+        todo(t1, "Keep me", 400),
+        todo(t2, "Author todo", 410),
+        todo(t3, "Admin todo", 420),
+        todo(t4, "Admin deletes this", 430),
+        # a stranger tries every action on t1: none counts
+        act(t1, stranger, 500, "edit", "Hijacked title"),
+        act(t1, stranger, 510, "done"),
+        act(t1, stranger, 520, "undone"),
+        act(t1, stranger, 530, "delete"),
+        # the author edits, completes, reopens and deletes t2
+        act(t2, EVE, 600, "edit", "Author new title"),
+        act(t2, EVE, 700, "done"),
+        act(t2, EVE, 900, "undone"),
+        act(t2, EVE, 1000, "delete"),
+        # a channel admin (39001) edits and completes t3, and deletes t4
+        act(t3, MEMBER, 800, "edit", "Admin new title"),
+        act(t3, MEMBER, 1000, "done"),
+        act(t4, MEMBER, 1050, "delete"),
+    ]
+    with TestClient(create_app(svc), base_url="https://belfry.test") as c:
+        page = c.get("/ideas/" + root).text
+        # the stranger's actions leave t1 as it was and show no line
+        assert "Hijacked title" not in page
+        assert "Keep me" in page
+        for line in (
+            "edited it: “Hijacked title”",
+            "marked it done: “Keep me”",
+            "reopened it: “Keep me”",
+            "deleted it: “Keep me”",
+        ):
+            assert line not in page
+        # the author's changes are accepted
+        assert "edited it: “Author new title”" in page
+        assert "marked it done: “Author new title”" in page
+        assert "reopened it: “Author new title”" in page
+        assert "deleted it: “Author new title”" in page
+        # the channel admin's changes are accepted
+        assert "edited it: “Admin new title”" in page
+        assert "marked it done: “Admin new title”" in page
+        assert "deleted it: “Admin deletes this”" in page
+        side = page.split('<aside class="wt-side">', 1)[1]
+        opened = side.split(">Done", 1)[0]
+        done = side.split(">Done", 1)[1]
+        assert "Keep me" in opened  # untouched by the stranger's done / delete
+        assert "Admin new title" in done
+        assert "Author new title" not in side and "Admin deletes this" not in side
 
 
 def test_replies_are_gathered_hourly_one_mail_per_address(world):
