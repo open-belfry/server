@@ -1,0 +1,54 @@
+# The server's tests on every pull request and on main.
+#
+# A pull request's code is a stranger's: it runs here, on GitHub, never on a belfry or a
+# maintainer's machine. So this workflow reads only (contents: read), holds no secret, and is a
+# plain `pull_request` workflow (never `pull_request_target`). Each test file runs in its own
+# process, as the maintainers run them, in both signer modes (docs/own-signer.md).
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  onboarding:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        signer: [keycast, belfry]
+    defaults:
+      run:
+        working-directory: services/onboarding
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install (as the service's Dockerfile does, from pyproject.toml)
+        run: pip install --no-cache-dir ".[dev]"
+      - name: Tests, one file per process
+        env:
+          BELFRY_TEST_SIGNER: ${{ matrix.signer }}
+        run: |
+          failed=""
+          for f in tests/test_*.py; do
+            if ! python -m pytest -q -p no:cacheprovider "$f" > out.txt 2>&1; then
+              failed="$failed $f"
+              echo "::group::FAILED $f"; tail -60 out.txt; echo "::endgroup::"
+            else
+              echo "$f: $(tail -1 out.txt)"
+            fi
+          done
+          if [ -n "$failed" ]; then echo "Failed:$failed"; exit 1; fi
