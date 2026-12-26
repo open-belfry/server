@@ -652,8 +652,11 @@ belfry-encryption). Kinds 14, 15 and 1301 that arrive the old way are always sho
 check that the seal's signer is the message's author. The writer's device list and role are not
 looked at: guests have device lists too.
 - The conversation has a key and the message is dated after the first one: "Not encrypted" on it.
-- This device can't tell yet whether the conversation has a key (a new device, keys not read in
-  time): the same mark. A missing mark only ever means "known to have no key".
+- This device can't tell whether the conversation has a key: the same mark. A missing mark only ever
+  means "known to have no key". Can't tell: not all of this device's envelopes and encrypted messages
+  are read yet (every unencrypted message is marked), or some valid ones can't be opened here (marked
+  from the oldest of their dates on). Valid: for my account, signed by a device on a valid list, so
+  a stranger's backdated junk marks nothing.
 - The conversation is known to have no key: no mark on the messages; the conversation itself says
   that it isn't end-to-end encrypted.
 - Reactions, take-backs and receipts the old way, dated after the first key, stay ignored (§17.2).
