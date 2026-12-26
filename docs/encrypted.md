@@ -392,8 +392,9 @@ Where this section and an earlier one differ, this one counts.
    age since it was written: messages of every sort under a day old go, sealed anew ("N messages you
    wrote before are being sent now"); older ones stay as not sent, with Try again. Reactions (7),
    deletions (5), edits of one's own message (1010) and things made (2100, 2103, 1068, 9007) go
-   whatever their age; with a waiting 9007 its own first 9002 and 9000s go too, else the group would
-   arrive without a name or people. Anything that sets a state (2101, 31925, votes, 30078, 9002, membership) and
+   whatever their age; with a waiting 9007 ALL its own waiting 9002s and 9000s / 9001s go too, in
+   order: nobody else can have changed a group that doesn't exist yet, and with only the first it could
+   arrive open although its maker had closed it. Anything that sets a state (2101, 31925, votes, 30078, 9002, membership) and
    every other kind older than a day is dropped with a log record: sent with today's date it would
    beat what others did meanwhile.
 7. **Writing.** Device keys and one-time keys write 8571–8575 and the device-signed 30078 on an
