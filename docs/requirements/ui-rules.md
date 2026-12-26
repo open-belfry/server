@@ -499,7 +499,10 @@ screen and every review starts from these rules; UI-71 is their first statement.
   Android; first a separate test app.) The header, on the boards: "Down caret should be next to All
   communities, not next to eg. Messages. And when one is selected, keep Messages on top. Just change the
   value of 'All communities'." So the tab's name is always the title, and the line under it says "All
-  communities ⌄" or the chosen community's name with the same caret. (owner, 2026-12-26, review page.)
+  communities ⌄" or the chosen community's name with the same caret. (owner, 2026-12-26, review page.) A tab's number is always
+  the sum of all communities, also when one is chosen. A community without a logo of its own
+  (`branding.logo` in belfry.json) shows its name's first letter on its accent, or on a colour picked from
+  its domain. (lead, 2026-12-26.)
 - **UI-118** [apps, new design] The bottom bar's order: Today, Calendar, Contacts, Messages, Town. (owner,
   2026-12-25, in a to-do to the lead.)
 - **UI-119** [all] Rows line up the same way everywhere: "Make sure the disc of todos is always top aligned
