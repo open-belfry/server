@@ -379,6 +379,13 @@ Where this section and an earlier one differ, this one counts.
    encrypted. (Asked of the owner on 2026-12-26:
    when `why` is `you` and the chain can't prove it, clear the device if it holds no conversation keys.)
    503 = the signer can't say just now: ask again, change nothing.
+   **What waited when it closed**, after the same account signs in again (2026-12-26, all apps), by the
+   age since it was written: messages of every sort under a day old go, sealed anew ("N messages you
+   wrote before are being sent now"); older ones stay as not sent, with Try again. Reactions (7),
+   deletions (5), edits of one's own message (1010) and things made (2100, 2103, 1068, 9007) go
+   whatever their age. Anything that sets a state (2101, 31925, votes, 30078, 9002, membership) and
+   every other kind older than a day is dropped with a log record: sent with today's date it would
+   beat what others did meanwhile.
 7. **Writing.** Device keys and one-time keys write 8571–8575 and the device-signed 30078 on an
    authenticated connection, as one-time 1059s do today.
 8. **Events, check-in, tickets in a private group** exist only inside the group, encrypted: no
