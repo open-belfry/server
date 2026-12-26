@@ -352,7 +352,15 @@ Where this section and an earlier one differ, this one counts.
 6. **A removed device learns it** from `GET /api/v1/sessions/removed`, NIP-98 signed by the
    **device** key itself: `{removed: false}` or `{removed: true, at, by_name?}` (`by_name` = the
    removing device's name when the belfry knows it; `POST /me/sessions/revoke` takes an optional
-   `by` = the caller's device pubkey). Kept 30 days.
+   `by` = the caller's device pubkey). Kept 10 years (30 days until 2026-12-26: a computer that
+   lay closed for months never learnt it).
+   `list` (since 2026-12-26) = the account's newest device list (kind 8570) exactly as the belfry
+   signed it, when it doesn't name the device; absent while the next list is on its way or the
+   relay doesn't answer (ask again). An ended session can read nothing on the relay any more, so
+   this is how a device that was closed when it was removed gets the proof. **A device clears
+   itself** only when `removed` is true AND it has a list, held or in this answer, that is signed
+   by the belfry key it already knows, is for its own account, doesn't name it, and has a higher
+   `n` than a held list that does. The answer without such a list never clears anything.
 7. **Writing.** Device keys and one-time keys write 8571–8575 and the device-signed 30078 on an
    authenticated connection, as one-time 1059s do today.
 8. **Events, check-in, tickets in a private group** exist only inside the group, encrypted: no

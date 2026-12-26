@@ -65,7 +65,9 @@ PACE_SECONDS = 2.0  # between two lists published (the relay: 60 events a minute
 CHECK_SECONDS = 600  # the check of every account
 FIRST_CHECK_SECONDS = 60  # after a start
 UNBOUND_RECHECKS = (20, 90, 300)  # a session claimed by its first connect: looked at again
-REMOVED_DAYS = 30  # how long GET /api/sessions/removed remembers a removal (§16.6)
+# how long GET /api/sessions/removed remembers a removal (§16.6): a computer that lay closed for
+# months must still learn it (2026-12-26; was 30 days)
+REMOVED_DAYS = 3650
 REMOVED_PATH = "/api/sessions/removed"
 
 # tests set this: a bind or a revoke refreshes the list at once, in the caller's thread
@@ -165,6 +167,12 @@ class Store:
                 "INSERT OR REPLACE INTO owners (device, account, at) VALUES (?, ?, ?)",
                 [(d, account, now) for d in devices],
             )
+
+    def live(self, devices: Iterable[str]) -> None:
+        """Sessions the signer lists now: an older removal of the same key counts no more
+        (a session bound at its first connect, not when it was made)."""
+        with self._lock:
+            self._db.executemany("DELETE FROM removed WHERE device = ?", [(d,) for d in devices])
 
     def mark_removed(self, device: str, account: str, at: int, by_name: str | None = None) -> None:
         """A device's session ended. A second record of the same removal keeps the first time
@@ -354,6 +362,7 @@ def entries_for(svc: Any, account: str) -> list[tuple[str, ...]]:
     if runner and runner not in keys:
         keys.insert(0, runner)  # never the one left out by the 20
     store(svc).seen(keys, account)
+    store(svc).live(keys)
     return [*[(k,) for k in sorted(keys[:MAX_DEVICES])], *readers]
 
 
@@ -867,6 +876,21 @@ async def running(app: FastAPI):
 READS = None  # the limiter, made at register (events.Limiter)
 
 
+def _dropping_list(svc: Any, account: str, device: str) -> dict[str, Any] | None:
+    """The account's newest list as the belfry signed it, when it does not name DEVICE: what a
+    device whose session ended can no longer read on the relay (§16.6). It proves the removal to
+    a device that holds an older list naming it. None while there is none (the next one is on
+    its way) or the relay doesn't answer: the device asks again."""
+    try:
+        found = current_on_relay(svc, account)
+    except Exception as exc:  # noqa: BLE001
+        log.info("devices: no list for a removed device: %r", exc)
+        return None
+    if found is None or device in found[1]["devices"]:
+        return None
+    return found[0]
+
+
 def removed_answer(svc: Any, device: str) -> tuple[int, dict[str, Any]]:
     """GET /api/sessions/removed for the device key DEVICE (§16.6)."""
     st = store(svc)
@@ -876,8 +900,14 @@ def removed_answer(svc: Any, device: str) -> tuple[int, dict[str, Any]]:
     try:
         rows, _ = sessions_of(svc, account)
     except Unknown:
-        rows = []  # no pass any more, or the signer's word missing: the record decides
-        if st.removal(device) is None:
+        # the signer's word is missing: a device clears itself on this answer, so the record
+        # alone decides only for an account that has no pass any more (nothing of it is live)
+        rows = []
+        try:
+            has_pass = _partner_of(svc, account) is not None
+        except Exception:  # noqa: BLE001 — the register: not known
+            has_pass = True
+        if has_pass or st.removal(device) is None:
             return 503, {"error": "signer", "message": "Try again in a moment."}
     if rows and any(str(s.get("client_pubkey") or "").lower() == device for s in rows):
         return 200, {"removed": False}
@@ -886,6 +916,9 @@ def removed_answer(svc: Any, device: str) -> tuple[int, dict[str, Any]]:
         out: dict[str, Any] = {"removed": True, "at": gone["at"]}
         if gone.get("by_name"):
             out["by_name"] = gone["by_name"]
+        dropped = _dropping_list(svc, account, device)
+        if dropped is not None:
+            out["list"] = dropped
         return 200, out
     return 404, {"error": "unknown", "message": "This key is no session here."}
 
