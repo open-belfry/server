@@ -95,3 +95,9 @@ holds it, and one it can't read is every site down.
 - Finding a community by name needs a public list each community chooses to be on: not in this version
   unless the owner asks (address or invitation link only).
 - On for our six belfries: the owner's word.
+
+## Turning it off never destroys anything (2026-12-26)
+
+The sessions made in the app end with `why: "app_off"` (docs/encrypted.md §16.6): the app closes that
+community, keeps what it holds, and opens it again when the same account signs in after the community
+accepts the app again. Only the person's own Remove clears it, and says first what is lost.

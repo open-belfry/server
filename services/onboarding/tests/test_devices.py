@@ -347,6 +347,7 @@ def test_a_device_asks_whether_it_was_removed(m, odoo, keycast, web):
     assert r.status_code == 200
     body = r.json()
     assert body["removed"] is True and body["by_name"] == "Chat · Firefox on Linux"
+    assert body["why"] == "you"
     assert abs(body["at"] - time.time()) < 10
     assert pub(phone) not in chain_of(m, pub(acct))[-1]
     # the belfry's signed list without it, for a device that can read the relay no more
@@ -389,6 +390,37 @@ def test_the_removed_answer_never_carries_a_list_that_still_names_the_device(
     time.sleep(1.1)
     body = removed(web, phone).json()
     assert body["removed"] is True and "list" not in body
+
+
+def test_only_the_accounts_own_request_says_you(m, odoo, keycast):
+    acct, _, token = member(m, odoo, keycast)
+    phone, made = device(m, token)
+    tablet, made2 = device(m, token)
+    m.keycast.revoke_session(token, made["bunker_pubkey"])  # the belfry itself
+    assert devices.removed_answer(m, pub(phone))[1]["why"] == "belfry"
+    with devices.because(devices.APP_OFF):
+        m.keycast.revoke_session(token, made2["bunker_pubkey"])
+    assert devices.removed_answer(m, pub(tablet))[1]["why"] == "app_off"
+    # what a later look adds never takes the reason away
+    devices.store(m).mark_removed(pub(tablet), pub(acct), int(time.time()))
+    assert devices.removed_answer(m, pub(tablet))[1]["why"] == "app_off"
+
+
+def test_a_table_from_before_the_reason_was_kept(tmp_path):
+    import sqlite3
+
+    p = str(tmp_path / "devices.sqlite")
+    db = sqlite3.connect(p)
+    db.execute(
+        "CREATE TABLE removed (device TEXT PRIMARY KEY, account TEXT NOT NULL,"
+        " at INTEGER NOT NULL, by_name TEXT)"
+    )
+    db.execute("INSERT INTO removed VALUES ('d', 'a', 5, NULL)")
+    db.commit()
+    db.close()
+    st = devices.Store(p)
+    assert st.removal("d") == {"account": "a", "at": 5, "by_name": None, "why": ""}
+    assert devices.Store(p).removal("d")["why"] == ""
 
 
 def test_by_must_be_a_key(m, odoo, keycast, web):
