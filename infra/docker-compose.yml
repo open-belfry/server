@@ -786,6 +786,9 @@ services:
       # the console's Website page with the website's versions, going back to one and publishing
       # (docs/website-versions.md): 1 = on; empty or 0 = the page as it was
       WEBSITE_VERSIONS: ${WEBSITE_VERSIONS:-}
+      # docs/multi-app.md: the address admins can accept for the web app of all of a person's
+      # communities (console, Apps; off until they do). The proxy reads the same one.
+      MULTI_APP_ORIGIN: ${MULTI_APP_ORIGIN:-https://app.openbelfry.org}
       HOMEPAGE_RELAYS: ${HOMEPAGE_RELAYS:-}
       # /.well-known/belfry.json (discovery.py): the addresses an app needs to connect
       COMMUNITY_NAME: ${COMMUNITY_NAME:-Open Source Village}

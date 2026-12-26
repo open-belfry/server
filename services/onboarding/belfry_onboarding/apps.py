@@ -350,10 +350,12 @@ def chat_names(svc: Services) -> set[str]:
     """The names the belfry gives the signer sessions of its own chat clients (the web chat and
     the phone apps): what tells them from any other app's in the signer's list (docs/sealed.md
     §6, discovery.chat_session)."""
+    from . import multiapp
     from .appshome import app_url
 
     chat = app_url(svc.settings, "chat")
-    names = {"Chat", GUEST_CHAT, *NATIVE_APPS.values(), *NATIVE_CLIENTS.values()}
+    # (also while the app for all communities is off: its sessions are ended, not forgotten)
+    names = {"Chat", GUEST_CHAT, multiapp.NAME, *NATIVE_APPS.values(), *NATIVE_CLIENTS.values()}
     # sessions made before the chat had its own title were named by its address
     # (chat.<domain>, earlier apps.<domain>/chat): only the chat itself lives there
     domain = getattr(svc.settings, "nip05_domain", "") or ""
@@ -400,8 +402,12 @@ def session_name(
     named by the client of one of the belfry's own chat sessions (a phone app that joined as a
     guest: "Chat (guest)") goes to the register instead, keyed by the session's client key
     (sessionnames.keep): never into a name that is not a phone app's own."""
-    from . import device
+    from . import device, multiapp
 
+    # the page of the app for all communities made it (docs/multi-app.md §3): its owner tells it
+    # from the community's own chat, whichever of the chat's names the endpoint gives
+    if multiapp.here() and label in chat_names(svc):
+        label = multiapp.NAME
     heard = device.current()
     agent = heard[0] if agent is None else agent
     hint = heard[1] if hint is None else device.clean(hint)
@@ -628,11 +634,69 @@ def parts_html(svc: Services, who: dict[str, Any]) -> str:
             f'<input type="hidden" name="on" value="{"0" if added else "1"}">'
             f'<button type="submit" class="{"" if added else "btn"}">{E(label)}</button></form></div>'
         )
+    rows += _multi_html(svc, who)
     return (
         "<h2>For this belfry</h2>"
         '<p class="muted">Parts you add to this console when your community needs them. Removing '
         "one takes it out of the menu; nothing is deleted.</p>" + rows
     )
+
+
+MULTI = "multi_app"  # the form's part for the app for all communities (multiapp.py)
+
+
+def _multi_html(svc: Services, who: dict[str, Any]) -> str:
+    """The app for all of a person's communities: accepted by this belfry, or not."""
+    import html
+
+    from . import multiapp
+
+    E = html.escape
+    where = multiapp.origin(svc.settings)
+    if not where:
+        return ""
+    on = multiapp.enabled(svc)
+    host = E(multiapp.host(svc.settings))
+    state = f'<a href="{E(where)}/">Open</a> · members can use it' if on else "Not added"
+    ends = (
+        '<div class="meta">Removing it signs everyone out there. Their other sign-ins stay.</div>'
+        if on
+        else ""
+    )
+    return (
+        f'<div class="tile" style="margin:0 0 10px"><strong>{E(multiapp.TITLE)}</strong>'
+        f'<div class="meta">{host}</div>'
+        f'<div class="meta">{E(_multi_about(svc))}</div><div class="meta">{state}</div>{ends}'
+        '<form method="post" action="/apps/part" class="row" style="gap:8px;margin:8px 0 0">'
+        f'<input type="hidden" name="csrf" value="{E(who["csrf"])}">'
+        f'<input type="hidden" name="part" value="{MULTI}">'
+        f'<input type="hidden" name="on" value="{"0" if on else "1"}">'
+        f'<button type="submit" class="{"" if on else "btn"}">'
+        f"{'Remove' if on else 'Add'} {E(multiapp.TITLE)}</button></form></div>"
+    )
+
+
+def _multi_about(svc: Services) -> str:
+    from . import multiapp
+
+    host = multiapp.host(svc.settings)
+    return (
+        "Members can use this community together with their others, on a page run by "
+        f"{host.split('.', 1)[-1]}. That page then holds their sign-ins."
+    )
+
+
+def _multi_turned(on: bool, n: int | None) -> str:
+    from . import multiapp
+
+    if on:
+        return f"{multiapp.TITLE}: added. Members can sign in there."
+    if n is None:
+        return f"{multiapp.TITLE}: removed. The sessions made there are being ended."
+    if n == 0:
+        return f"{multiapp.TITLE}: removed. Nobody was signed in there."
+    what = "1 session made there is" if n == 1 else f"{n} sessions made there are"
+    return f"{multiapp.TITLE}: removed. {what} being ended."
 
 
 def register(app: Any) -> None:
@@ -798,7 +862,7 @@ def register(app: Any) -> None:
     async def part(
         request: Request, csrf: str = Form(""), part: str = Form(""), on: str = Form("")
     ):
-        from . import features
+        from . import features, multiapp
 
         services = svc(request)
         who = await viewer(request)
@@ -807,11 +871,18 @@ def register(app: Any) -> None:
         if (
             who is None
             or not who["admin"]
-            or f is None
+            or (f is None and part != MULTI)
             or not secrets.compare_digest(csrf or "", who["csrf"] or "x")
             or (origin and origin != mypass._origin(console.console_url(services.settings)))
         ):
             return flash.redirect(services, "/apps", err="Only admins add or remove these.")
+        if part == MULTI:
+            try:
+                n = await run_in_threadpool(multiapp.turn, services, on == "1")
+            except ValueError:
+                return flash.redirect(services, "/apps", err="That app can't be added here.")
+            log.info("apps: the app for all communities: %s by an admin", on == "1")
+            return flash.redirect(services, "/apps", msg=_multi_turned(on == "1", n))
         await run_in_threadpool(features.set_enabled, services, part, on == "1")
         done = "added: it is in the menu" if on == "1" else "removed from the menu"
         return flash.redirect(services, "/apps", msg=f"{f['title']} {done}.")

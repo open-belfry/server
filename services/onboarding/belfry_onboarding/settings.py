@@ -7,12 +7,17 @@ Secrets come as files: under Compose every secret is /run/secrets/<name in lower
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import os
 import re
 from typing import Literal
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+log = logging.getLogger(__name__)
+
+MULTI_APP_ORIGIN = "https://app.openbelfry.org"  # docs/multi-app.md
 
 SECRETS_DIR = os.environ.get("SECRETS_DIR", "/run/secrets")
 
@@ -329,6 +334,26 @@ class Settings(BaseSettings):
     # Origins (comma separated, or *) whose pages may call the JSON APIs (/api/*) from the
     # browser. The APIs take no cookies, only NIP-98 headers. Empty: same origin only.
     api_cors_origins: str = Field(default="", alias="API_CORS_ORIGINS")
+    # docs/multi-app.md: the one address an admin can accept for the web app of all of a person's
+    # communities (multiapp.py; the switch is the register's). Not a list and no wildcard.
+    multi_app_origin: str = Field(default=MULTI_APP_ORIGIN, alias="MULTI_APP_ORIGIN")
+
+    @field_validator("multi_app_origin", mode="before")
+    @classmethod
+    def _one_https_host(cls, v: object) -> str:
+        """Text from the environment: empty is the default. https and a host name only, as a
+        browser sends it; anything else is "" (nothing can be accepted), never a service that
+        does not start."""
+        text = str(v or "").strip()
+        if not text:
+            return MULTI_APP_ORIGIN
+        label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+        address = rf"https://(?:{label}\.)+[a-z][a-z0-9-]*[a-z0-9]"
+        if len(text) <= 200 and re.fullmatch(address, text):
+            return text
+        log.warning("MULTI_APP_ORIGIN is not https://<host>: the app can't be accepted here")
+        return ""
+
     # status_list.uri in the credential, as the verifier reaches it (Compose: service name).
     status_list_url: str = Field(default="", alias="STATUS_LIST_URL")
     # How long verifiers may cache the status list (ttl claim and Cache-Control max-age), in

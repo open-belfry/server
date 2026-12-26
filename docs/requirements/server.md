@@ -627,3 +627,18 @@ Prefix `SRV`. The belfry server (`open-belfry/server`, branch `main`; until 2026
   OpenDocument), and zip / gzip / 7z archives, up to 25 MB; programs are not taken. When a file is
   refused, the app says why (its type, or its size), never "no connection": ask first with the
   file server's preflight (BUD-06, `HEAD /upload`). (lead, 2026-12-21, from a member's report.)
+
+- **SRV-144** [server, web] One web app holds all of a person's communities ("a new app on
+  app.openbelfry.org that is basically the multi belfry version of chat.openbelfry.org", owner,
+  2026-12-26). A belfry takes part only when one of its admins turns it on, on the console's Apps page: off
+  by default, one exact address, and the page says in a sentence that openbelfry.org's page then holds the
+  members' sign-ins. `belfry.json` `multi_app` says it is on. → docs/multi-app.md §2
+- **SRV-145** [server] While it is off, a call from that app runs nothing and is told so
+  (`403 app_off`), whatever other setting would let its address in. While it is on it may do what the
+  community's own chat may, never more: no cookies, no console, no passkeys; and the website and its
+  previews gain nothing by it. (lead, 2026-12-26) → docs/multi-app.md §3
+- **SRV-146** [server] A sign-in made in that app is named "All communities · <browser> on <system>", so
+  its owner can tell it from the community's own chat; no other app can take the name. Turning the app off
+  signs everyone out there, and touches no other sign-in. (lead, 2026-12-26) → docs/multi-app.md §2, §3
+- **SRV-147** [server] The app is served by one belfry (`MULTI_APP_HOST=1`), on a host of its own; the
+  others neither install it nor ask for a certificate for it. (lead, 2026-12-26) → docs/multi-app.md §4
