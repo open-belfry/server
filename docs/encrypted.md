@@ -378,6 +378,11 @@ Where this section and an earlier one differ, this one counts.
    thrown away and never listed again; what waited is sealed anew, or dropped with a word about it. "Closed" means hidden by the app: on a computer's disk it is not
    encrypted. (Asked of the owner on 2026-12-26:
    when `why` is `you` and the chain can't prove it, clear the device if it holds no conversation keys.)
+   **A closed device keeps asking**, with its old device key, used for this one question only: at each
+   start and return to the front. So a removal by the person that is proved only later (the next list
+   was still on its way, or the belfry had closed the device first) still clears it: a stolen computer
+   must not stay "closed" because it asked a minute too early. The old key goes when the device is
+   cleared, or before a new session is stored.
    503 = the signer can't say just now: ask again, change nothing.
    **What waited when it closed**, after the same account signs in again (2026-12-26, all apps), by the
    age since it was written: messages of every sort under a day old go, sealed anew ("N messages you
