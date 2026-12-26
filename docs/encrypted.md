@@ -642,6 +642,11 @@ a guest. A key the answer leaves out is not a guest. No answer: the message wait
 format; a receipt or a typing sign is not sent. Found in a
 trial: a tab in the background still took a new member for a guest and sent four notes unencrypted.
 
+If some unencrypted copies had already left when the answer turns to "member", the message is made
+again encrypted under the SAME id. For everybody it stays one message: shown once, notified once,
+and marked "Not encrypted" for good, whichever copy came first. An e-mail the belfry already has is
+never made again; outside keys are not asked about.
+
 ## 26. After the full review of the web build (2026-11-23)
 
 - In a private group, an opened rumor of a kind on §16.9's clear list (metadata, membership,
