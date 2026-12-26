@@ -637,7 +637,9 @@ own relay build now, §18.1).
 
 **A guest's word must be fresh** (2026-12-26, all apps): before anything private goes out the old,
 unencrypted way because the person is taken for a guest, their role was asked of the belfry
-(`/whois`) within the last minute. No answer: the message waits, as for an unknown format. Found in a
+(`/whois`) within the last minute; the same for every other person in the conversation who is taken for
+a guest. A key the answer leaves out is not a guest. No answer: the message waits, as for an unknown
+format; a receipt or a typing sign is not sent. Found in a
 trial: a tab in the background still took a new member for a guest and sent four notes unencrypted.
 
 ## 26. After the full review of the web build (2026-11-23)
