@@ -647,6 +647,18 @@ again encrypted under the SAME id. For everybody it stays one message: shown onc
 and marked "Not encrypted" for good, whichever copy came first. An e-mail the belfry already has is
 never made again; outside keys are not asked about.
 
+**Reading: an unencrypted private message is never dropped** (2026-12-26, all apps; agreed with
+belfry-encryption). Kinds 14, 15 and 1301 that arrive the old way are always shown, after the usual
+check that the seal's signer is the message's author. The writer's device list and role are not
+looked at: guests have device lists too.
+- The conversation has a key and the message is dated after the first one: "Not encrypted" on it.
+- This device can't tell yet whether the conversation has a key (a new device, keys not read in
+  time): the same mark. A missing mark only ever means "known to have no key".
+- The conversation is known to have no key: no mark on the messages; the conversation itself says
+  that it isn't end-to-end encrypted.
+- Reactions, take-backs and receipts the old way, dated after the first key, stay ignored (§17.2).
+- A message dated back to before the first key reads as old history: the limit of §17 item 6.
+
 ## 26. After the full review of the web build (2026-11-23)
 
 - In a private group, an opened rumor of a kind on §16.9's clear list (metadata, membership,
