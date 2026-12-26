@@ -74,10 +74,17 @@ Caddyfile's snippet `multi_app`. Elsewhere there is no file, so no site: no cert
 `https://app.<domain>` does not answer at all (no 404: there is no certificate to say it with). It is never
 at `<domain>/multi/`, never on an Apps page, and `belfry app install multi` is refused.
 
+The page is a shell, `index.html`, with each community's chat in a frame of the same origin, `frame.html`.
+
 As the chat: a build's files under `/assets/` may be cached for good, one that is gone is a 404 and never the
-page; everything else is asked for again; any other address is the page. Its CSP: scripts from itself only,
-connections to any https / wss (any belfry), pictures and media from https, never framed. Nothing a community
-sends is run or styled as code: name, colours and logo are data.
+page; everything else, `index.html` and `frame.html` included, is asked for again every time (`no-cache`); a
+path that is no file is `index.html`, never `frame.html`. The CSP, one header per answer: scripts from itself
+only, connections to any https / wss (any belfry), pictures and media from https, frames of itself only
+(`frame-src 'self'`). It can be framed by itself only: `frame.html` says `frame-ancestors 'self'`, everything
+else `'none'`. Nothing a community sends is run or styled as code: name, colours and logo are data.
+
+The frames share the origin, so the browser keeps nothing apart between two communities' frames (storage,
+databases, each other's page): that is the app's own work.
 
 `MULTI_APP_ORIGIN` goes to the onboarding service and the proxy, `MULTI_APP_HOST` is read by the `belfry`
 command only. `belfry apply` puts a wrong `MULTI_APP_ORIGIN` back to the default: the proxy's configuration

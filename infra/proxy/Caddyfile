@@ -843,7 +843,25 @@ import /srv/apps/_domains/*.caddy
 	import security
 	# in a handle: its matchers must not meet those of the error pages (snippet errors)
 	handle {
-		import csp "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' https: data: blob:; media-src 'self' https: blob:; connect-src 'self' https: wss:; worker-src 'self'; manifest-src 'self'; form-action 'self'"
+		# The page is a shell (index.html) that shows each community's chat in a frame of its own
+		# origin (frame.html): that one file may be framed, by this origin only; everything else
+		# by nobody. Written out here, not `import csp` (which always says 'none'): two matchers
+		# that exclude each other, so every answer has exactly one policy. The file must be there:
+		# without it the shell stands in for that path, and it is never framed.
+		@frame {
+			path /frame.html
+			file {
+				root /srv/apps/multi
+			}
+		}
+		@unframed not {
+			path /frame.html
+			file {
+				root /srv/apps/multi
+			}
+		}
+		header @frame Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' https: data: blob:; media-src 'self' https: blob:; connect-src 'self' https: wss:; worker-src 'self'; manifest-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'"
+		header @unframed Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' https: data: blob:; media-src 'self' https: blob:; connect-src 'self' https: wss:; worker-src 'self'; manifest-src 'self'; frame-src 'self'; form-action 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'"
 		root * /srv/apps/multi
 		# as the chat's: a build's files never change, one that is gone is a 404 and never the page
 		@asset {
@@ -857,7 +875,7 @@ import /srv/apps/_domains/*.caddy
 				try_files {path} /index.html
 			}
 		}
-		# the page, under any of its addresses, and its worker are asked for again every time
+		# index.html (under any of its addresses), frame.html and the worker are asked for again every time
 		@fresh {
 			not path /assets/*
 		}
