@@ -357,10 +357,18 @@ Where this section and an earlier one differ, this one counts.
    `list` (since 2026-12-26) = the account's newest device list (kind 8570) exactly as the belfry
    signed it, when it doesn't name the device; absent while the next list is on its way or the
    relay doesn't answer (ask again). An ended session can read nothing on the relay any more, so
-   this is how a device that was closed when it was removed gets the proof. **A device clears
-   itself** only when `removed` is true AND it has a list, held or in this answer, that is signed
-   by the belfry key it already knows, is for its own account, doesn't name it, and has a higher
-   `n` than a held list that does. The answer without such a list never clears anything.
+   this is how a device that was closed when it was removed gets the proof.
+   **A device clears itself** only when `removed` is true AND the lists it holds and the one in the
+   answer, judged together as ONE chain (all signed by the belfry key it already knows, all for its
+   own account), show it was dropped: a held list names it, and the newest of them all (its `n` at
+   least the highest held, and higher than every list that names the device) doesn't. A fork at any
+   `n`, or a newer list that doesn't parse: nothing is cleared. The answer without such a proof
+   never clears anything.
+   **A device that never held a list naming it** and is told `removed: true`: it closes. It shows that
+   it was signed out, offers Log in, connects and sends nothing, and opens what it keeps only when the
+   same account signs in there again. "Closed" means hidden by the app: on a computer's disk it is not
+   encrypted. (Asked of the owner on 2026-12-26: clear it when the device holds no conversation keys.)
+   503 = the signer can't say just now: ask again, change nothing.
 7. **Writing.** Device keys and one-time keys write 8571–8575 and the device-signed 30078 on an
    authenticated connection, as one-time 1059s do today.
 8. **Events, check-in, tickets in a private group** exist only inside the group, encrypted: no
