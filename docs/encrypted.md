@@ -647,6 +647,11 @@ again encrypted under the SAME id. For everybody it stays one message: shown onc
 and marked "Not encrypted" for good, whichever copy came first. An e-mail the belfry already has is
 never made again; outside keys are not asked about.
 
+Allowed for a sender instead (Android, from v0.29.7): a message of which any unencrypted copy has
+already left, the sender's own copy included, finishes the old way, is marked "Not encrypted" for
+good, and is not made again. If nothing has left, it is made encrypted under the same id. Every
+reader still handles both forms.
+
 **Reading: an unencrypted private message is never dropped** (2026-12-26, all apps; agreed with
 belfry-encryption). Kinds 14, 15 and 1301 that arrive the old way are always shown, after the usual
 check that the seal's signer is the message's author. The writer's device list and role are not
