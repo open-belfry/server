@@ -350,7 +350,7 @@ Where this section and an earlier one differ, this one counts.
 5. **Device = session.** A device's public key is the session's `client_pubkey` in
    `/api/me/sessions`.
 6. **A removed device learns it** from `GET /api/v1/sessions/removed`, NIP-98 signed by the
-   **device** key itself: `{removed: false}` or `{removed: true, at, by_name?}` (`by_name` = the
+   **device** key itself: `{removed: false}` or `{removed: true, at, why, by_name?, list?}` (`by_name` = the
    removing device's name when the belfry knows it; `POST /me/sessions/revoke` takes an optional
    `by` = the caller's device pubkey). Kept 10 years (30 days until 2026-12-26: a computer that
    lay closed for months never learnt it).
@@ -359,7 +359,8 @@ Where this section and an earlier one differ, this one counts.
    relay doesn't answer (ask again). An ended session can read nothing on the relay any more, so
    this is how a device that was closed when it was removed gets the proof.
    `why` (since 2026-12-26) says who ended the session: `you` = the account's own signed request
-   (`POST /me/sessions/revoke`); `app_off` = a steward turned the app for all communities off
+   (`POST /me/sessions/revoke`), or its own
+   console; `app_off` = a steward turned the app for all communities off
    (docs/multi-app.md); `belfry` = anything else, and what isn't known. It stays as long as the
    record, also after the app is on again.
    **A device clears itself** only when `removed` is true, `why` is `you`, AND the lists it holds and the one in the
@@ -375,7 +376,8 @@ Where this section and an earlier one differ, this one counts.
    the app; it offers Log in, connects and sends nothing, and opens what it keeps only when the same
    account signs in there again. That is a new session with a NEW device key: the old device key is
    thrown away and never listed again; what waited is sealed anew, or dropped with a word about it. "Closed" means hidden by the app: on a computer's disk it is not
-   encrypted. (Asked of the owner on 2026-12-26: clear it when the device holds no conversation keys.)
+   encrypted. (Asked of the owner on 2026-12-26:
+   when `why` is `you` and the chain can't prove it, clear the device if it holds no conversation keys.)
    503 = the signer can't say just now: ask again, change nothing.
 7. **Writing.** Device keys and one-time keys write 8571–8575 and the device-signed 30078 on an
    authenticated connection, as one-time 1059s do today.
