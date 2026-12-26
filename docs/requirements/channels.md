@@ -555,3 +555,12 @@ home.
 - **CH-136** [apps] "I should be able to tap on a todo preview in any feed to open it. The preview should show the
   current status (who is on it if any, is it started, paused, done?)." Live: it changes when the to-do does.
   (owner, 2026-12-25, in a to-do to the lead.)
+- **CH-137** [Android first] A group's + offers a meeting, an event and a to-do, next to pictures, files and
+  recordings, and neither an announcement nor a proposal: "I should be able to add a meeting or event or
+  todo in a group. Don't show announcement and proposal." Channels keep both. In a private group events and
+  meetings can't be made yet (docs/encrypted.md): shown greyed with the reason. (owner, 2026-12-26, on
+  Android's test app 4.)
+- **CH-138** [Android first] Tapping a group opens its chat at once, with no page in between. The number of
+  people in a header counts people only, from the relay's member list: agents are counted apart ("1 person ·
+  6 agents"), and someone who wrote but isn't a member isn't counted. (owner, 2026-12-26: "Number of people
+  in top header is wrong.")
