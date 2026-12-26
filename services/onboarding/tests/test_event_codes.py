@@ -729,3 +729,42 @@ def test_a_testers_order_never_counts(fair, keycast):
         assert r.status_code == 201, r.text
         got = call(c, ada, f"/events/{D}/codes/{code}", method="GET").json()
         assert got["used"]["orders"] == 1 and len(got["uses"]) == 1
+
+
+def test_a_holder_checks_a_code_for_others_only(fair, keycast):
+    """EV-120: who has a ticket buys only links, and sees the reduction before the order."""
+    rsvc, w, ada, *_ = fair
+    tickets(w, ada)
+    sales.save_settings(rsvc, {"tickets": True})
+    me, _ = person(rsvc, "gus@example.org", "Gus")
+    with TestClient(create_app(rsvc)) as c:
+        assert mk(c, ada, code="FRIENDS", kind="percent", value=10).status_code == 201
+        assert pay_card(c, order(c, me, ticket=FULL).json(), 36300, "evt_o1").status_code == 200
+        r = check(c, me, "FRIENDS", count=2)
+        assert r.status_code == 409 and r.json()["error"] == "already"
+        got = check(c, me, "FRIENDS", count=2, own=False).json()
+        assert got["tickets"] == 2 and got["value"] == 10
+        assert check(c, me, "NOPE", own=False).json()["error"] == "unknown_code"
+        assert check(c, me, "FRIENDS", own="no").status_code == 422
+
+
+def test_the_same_passes_can_be_bought_again(fair, keycast):
+    rsvc, w, ada, *_ = fair
+    tickets(w, ada)
+    sales.save_settings(rsvc, {"tickets": True})
+    me = PrivateKey()
+    body = {"name": "Gus", "email": "gus@example.org", "pay": "card"}
+    body["items"] = [{"ticket": FULL, "count": 1}]
+    with TestClient(create_app(rsvc)) as c:
+        first = call(c, me, "/checkout", {**body, "client_id": "wish-0001"}).json()
+        # unpaid: another try is the same order
+        again = call(c, me, "/checkout", {**body, "client_id": "wish-0002"}).json()
+        assert again["order"] == first["order"]
+        assert pay_card(c, first, 36300, "evt_o2").json()["result"] == "paid"
+        # the same call repeated is the first answer; a new wish is a new order
+        same = call(c, me, "/checkout", {**body, "client_id": "wish-0001"}).json()
+        assert same["order"] == first["order"]
+        new = call(c, me, "/checkout", {**body, "client_id": "wish-0003"})
+        assert new.status_code == 201 and new.json()["order"] != first["order"]
+        # without a client_id: the paid order, as before
+        assert call(c, me, "/checkout", body).status_code == 200

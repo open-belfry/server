@@ -1305,6 +1305,9 @@ come.
   taken, nobody admitted when it is paid, no account made for a browser key. The key that
   signed owns the order and its codes, as with a ticket. The order is stored with
   `own: false`; the answer has `"own": false` and no `ticket`.
+- Bought again: with a `client_id`, the same passes ordered after an order of them was paid are a
+  new order (only a repeat of the same `client_id` is the first answer). Without one, the order
+  of the last 24 hours is answered, as before.
 - It is not the buyer's ticket either: it never makes a later order of theirs `already`, never
   counts them among the event's people.
 - `code` / `offer` with `items`: 422 `items_with_code`, as always. A `product` with `items`:
@@ -1566,7 +1569,9 @@ still gets their own order back); a checkout with an older code keeps the older 
 
 `ticket` is the ticket's full d tag (`<event d>:<ticket id>`), as in `POST /checkout` (the
 short ids in these examples stand for it). `count` (1–51, default 1) = how many tickets the order
-will have; `tickets` = how many of them the code covers. `tickets_left` only when the code has `max_tickets`; the value left is never
+will have; `tickets` = how many of them the code covers. `"own": false` = only passes to give
+away (§16): the buyer's own refusals (`already`, `members_only`, `requires`) don't count; an
+older mailed code is 422 `items_with_code`. `tickets_left` only when the code has `max_tickets`; the value left is never
 shown. `{"product", "code"}` works as before for belfry products.
 
 **Old mailed codes** (an approved offer's code, a grant, §12 / §13) keep working in the same
