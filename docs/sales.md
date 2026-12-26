@@ -1275,6 +1275,16 @@ EV-71.
 - `POST /checkout` takes `client_id` (docs/retries.md): a repeat gets the first answer (an
   answer that carries a session runs again and finds its own order).
 
+### The links in the event's answer (2026-12-26, EV-120)
+
+`GET /events/<link>`, signed, gives the viewer `me.gifts`: the entries of `/site/me`'s `gifts`
+(docs/website-accounts.md) for this event, on the viewer's account or signed by their key. Absent
+when there are none. A link is worth a ticket: an app never logs it nor shows it to anyone else.
+
+A total before paying: a line is `count` × the ticket's price for one, VAT added and rounded **per
+ticket** for a person. An app may show that sum, and makes the order only when the person presses
+Pay; when the answer's `total.gross` differs, it shows that one and asks again.
+
 ### Passes to give away only (2026-12-13)
 
 `items` **without** `ticket` buys only passes for other people: for a buyer who has their

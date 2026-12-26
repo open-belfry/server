@@ -659,3 +659,28 @@ def test_a_test_orders_links_are_on_the_testers_account_only(site, keycast):
         [mine] = call(c, tess, "/site/me", method="GET").json()["gifts"]
         assert mine["test"] is True and mine["order"] == got["order"]
         assert call(c, kim, "/site/me", method="GET").json()["gifts"] == []
+
+
+def test_the_event_answer_carries_the_buyers_links(fair, keycast):
+    """EV-120: the chat finds the links again on any device of the buyer's account."""
+    rsvc, w, ada, *_ = fair
+    setup(rsvc, w, ada)
+    ben, _ = person(rsvc, "ben@example.org", "Ben")
+    eve, _ = person(rsvc, "eve@example.org", "Eve")
+
+    def me(c, key):
+        return call(c, key, f"/events/{D}", method="GET").json()["me"]
+
+    with TestClient(create_app(rsvc)) as c:
+        got = buy_with_gifts(
+            c, ben, items=[{"ticket": FULL, "count": 2}], email="ben@example.org"
+        ).json()
+        assert "gifts" not in me(c, ben)  # nothing before the money
+        assert pay_card(c, got, 108900, "evt_e1").json()["result"] == "paid"
+        [mine] = me(c, ben)["gifts"]
+        assert mine["order"] == got["order"] and len(mine["invites"]) == 2
+        asked = call(c, ben, f"/checkout/{got['order']}", method="GET").json()["invites"]
+        assert [i["url"] for i in mine["invites"]] == [i["url"] for i in asked]
+        # nobody else's, a host's included, and nothing without a viewer
+        assert "gifts" not in me(c, eve) and "gifts" not in me(c, ada)
+        assert mine["invites"][0]["code"] not in c.get(f"/api/v1/events/{D}").text

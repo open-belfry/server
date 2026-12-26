@@ -405,5 +405,6 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
 - **EV-120** [web first] The chat's order screen lets a person buy tickets for others too: "Yes, just add
   quantity." (owner, 2026-12-26, review page.) One quantity, − 1 +, beside the ticket: the first is the
   buyer's own, each further one becomes a link to give away, shown after paying (EV-71). Someone who has
-  this ticket already buys only links. A discount code never goes with a quantity above one, and the screen
-  says so before paying.
+  this ticket already buys only links. The event's own discount codes go with it
+  (docs/sales.md §18.6); the discount of someone's own approved request doesn't, and the screen says so
+  before paying.
