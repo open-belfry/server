@@ -2257,12 +2257,14 @@ def checkout(
     ip: str = "",
     thread_key: str = "",
     site: dict[str, Any] | None = None,
+    keyed: bool = False,
 ) -> tuple[dict[str, Any], int]:
     """POST /checkout. Returns (the order's answer, HTTP status). Refused checkouts count per
     IP on their own (FAILS_PER_IP_HOUR), apart from the orders made. THREAD_KEY: the request's
     ``X-Thread-Key`` (proves the author of the offer the body names). SITE: the account of the
     website session that signed (KEY is then that account's own key): the order goes on it,
-    for its proven address, with no confirmation by mail and never a ``bunker_url``."""
+    for its proven address, with no confirmation by mail and never a ``bunker_url``. KEYED: the call
+    had a ``client_id``, so a repeat of it was answered before coming here."""
     from .holder_invites import ApiError
 
     st = store(svc)
@@ -2272,7 +2274,7 @@ def checkout(
     try:
         if site is not None:
             data = site_form(site, data)
-        out, status = _checkout(svc, key, data, ip, thread_key)
+        out, status = _checkout(svc, key, data, ip, thread_key, keyed)
         if site is not None:
             out.pop("bunker_url", None)
         return out, status
@@ -2332,7 +2334,12 @@ def _offer_code(svc: Services, key: str, fid: Any, thread_key: str, pid: str = "
 
 
 def _checkout(
-    svc: Services, key: str, data: dict[str, Any], ip: str = "", thread_key: str = ""
+    svc: Services,
+    key: str,
+    data: dict[str, Any],
+    ip: str = "",
+    thread_key: str = "",
+    keyed: bool = False,
 ) -> tuple[dict[str, Any], int]:
     from .holder_invites import ApiError
 
@@ -2446,6 +2453,9 @@ def _checkout(
             and (o["state"] != "active" or o["created"] >= recent)
             and (o.get("items") or []) == items_key
             and gifts_only(o) == gift_only
+            # the same passes to give away bought again on purpose: a new order. A repeat of
+            # one call never gets here (its client_id is answered first: retries.py)
+            and not (gift_only and keyed and o["state"] in ("paid", "active"))
             and bool(o.get("upgrade")) == upgrade
             # with an event's code, a retry is one with the same code (docs/sales.md §18.6)
             and (not (event_code or o.get("event_code")) or (o.get("code") or "") == code)
@@ -4544,6 +4554,7 @@ def register(app: FastAPI) -> None:
         s, key, data, site = await _buyer(request)
         # client_id (docs/retries.md): a repeat is answered with the first answer; one that
         # carried a session runs again and finds its own order (a used invitation included)
+        keyed = "client_id" in data
         await retries.begin(request, key, data)
         out, status = await run_in_threadpool(
             checkout,
@@ -4553,6 +4564,7 @@ def register(app: FastAPI) -> None:
             client_ip(request),
             request.headers.get("x-thread-key") or "",
             site,
+            keyed,
         )
         return JSONResponse(out, status_code=status, headers=NO_STORE)
 

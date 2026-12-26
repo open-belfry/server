@@ -496,6 +496,13 @@ screen and every review starts from these rules; UI-71 is their first statement.
   oriented on the user, not the community. So by default the tabs Today, Calendar, Contacts, Messages,
   Groups should be across all communities the user is a member of. The html demo showed the way to filter
   from the header." "And indeed, groups can stay within messages." The bar stays UI-118's. (Being built on
-  Android; first a separate test app.)
+  Android; first a separate test app.) The header, on the boards: "Down caret should be next to All
+  communities, not next to eg. Messages. And when one is selected, keep Messages on top. Just change the
+  value of 'All communities'." So the tab's name is always the title, and the line under it says "All
+  communities ⌄" or the chosen community's name with the same caret. (owner, 2026-12-26, review page.)
 - **UI-118** [apps, new design] The bottom bar's order: Today, Calendar, Contacts, Messages, Town. (owner,
   2026-12-25, in a to-do to the lead.)
+- **UI-119** [all] Rows line up the same way everywhere: "Make sure the disc of todos is always top aligned
+  and the number indicator of new items always right aligned in rows." A to-do's circle stands on the first
+  line of its text, however many lines follow; the count of new items stands at the row's right edge.
+  (owner, 2026-12-26, review page.)

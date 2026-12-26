@@ -1275,6 +1275,16 @@ EV-71.
 - `POST /checkout` takes `client_id` (docs/retries.md): a repeat gets the first answer (an
   answer that carries a session runs again and finds its own order).
 
+### The links in the event's answer (2026-12-26, EV-120)
+
+`GET /events/<link>`, signed, gives the viewer `me.gifts`: the entries of `/site/me`'s `gifts`
+(docs/website-accounts.md) for this event, on the viewer's account or signed by their key. Absent
+when there are none. A link is worth a ticket: an app never logs it nor shows it to anyone else.
+
+A total before paying: a line is `count` × the ticket's price for one, VAT added and rounded **per
+ticket** for a person. An app may show that sum, and makes the order only when the person presses
+Pay; when the answer's `total.gross` differs, it shows that one and asks again.
+
 ### Passes to give away only (2026-12-13)
 
 `items` **without** `ticket` buys only passes for other people: for a buyer who has their
@@ -1295,6 +1305,9 @@ come.
   taken, nobody admitted when it is paid, no account made for a browser key. The key that
   signed owns the order and its codes, as with a ticket. The order is stored with
   `own: false`; the answer has `"own": false` and no `ticket`.
+- Bought again: with a `client_id`, the same passes ordered after an order of them was paid are a
+  new order (only a repeat of the same `client_id` is the first answer). Without one, the order
+  of the last 24 hours is answered, as before.
 - It is not the buyer's ticket either: it never makes a later order of theirs `already`, never
   counts them among the event's people.
 - `code` / `offer` with `items`: 422 `items_with_code`, as always. A `product` with `items`:
@@ -1556,7 +1569,9 @@ still gets their own order back); a checkout with an older code keeps the older 
 
 `ticket` is the ticket's full d tag (`<event d>:<ticket id>`), as in `POST /checkout` (the
 short ids in these examples stand for it). `count` (1–51, default 1) = how many tickets the order
-will have; `tickets` = how many of them the code covers. `tickets_left` only when the code has `max_tickets`; the value left is never
+will have; `tickets` = how many of them the code covers. `"own": false` = only passes to give
+away (§16): the buyer's own refusals (`already`, `members_only`, `requires`) don't count; an
+older mailed code is 422 `items_with_code`. `tickets_left` only when the code has `max_tickets`; the value left is never
 shown. `{"product", "code"}` works as before for belfry products.
 
 **Old mailed codes** (an approved offer's code, a grant, §12 / §13) keep working in the same

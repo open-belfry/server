@@ -1363,6 +1363,13 @@ def public_json(
 
         # invitations to co-host (cohost.py): the viewer's own, and everyone's for hosts
         me.update(cohost_fields(svc, ev, viewer))
+        # the links to give away they paid for, on every device of theirs (docs/sales.md §16)
+        from . import gifts, sales
+
+        if sales.own(svc):
+            given = gifts.of_event(svc, ev.d, viewer)
+            if given:
+                me["gifts"] = given
     # what the checkout sells of it: places left, can_pay, checkout_url (docs/sales.md §10)
     sold = sale_fields(svc, ev, tks, ppl, viewer)
     # the viewer's own approved requests (docs/stays.md §2): what a grant takes off a ticket

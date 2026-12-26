@@ -307,13 +307,28 @@ def invites_answer(svc: Services, o: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def of_account(svc: Services, partner: int) -> list[dict[str, Any]]:
+def of_event(svc: Services, evd: str, key: str) -> list[dict[str, Any]]:
+    """``me.gifts`` of ``GET /events/<link>``: what ``of_account`` says of the account KEY, for
+    the event EVD only, and what KEY itself ordered. Nothing is asked of the register for an
+    event nobody bought passes to give away for."""
+    paid = sales.store(svc).orders(("paid", "active"))
+    if not any(o.get("extras") and o.get("event") == evd for o in paid):
+        return []
+    acct = sales.account_of(svc, key)
+    return of_account(svc, acct["partner"] if acct else 0, key, evd)
+
+
+def of_account(
+    svc: Services, partner: int, key: str = "", evd: str | None = None
+) -> list[dict[str, Any]]:
     """``gifts`` of ``GET /site/me``: the paid orders on the account PARTNER that have passes to
     give away, newest first, each with its links (``invites_answer``) and names. An order that
-    is on no account (bought with a browser key, passes to give away only) is in nobody's."""
+    is on no account (bought with a browser key, passes to give away only) is in nobody's.
+    With KEY, also the orders that key signed; with EVD, one event's only."""
     out = []
     for o in sales.store(svc).orders(("paid", "active")):
-        if not o.get("extras") or o.get("partner_id") != partner:
+        mine = (partner and o.get("partner_id") == partner) or (key and o.get("key") == key)
+        if not o.get("extras") or not mine or (evd is not None and o.get("event") != evd):
             continue
         names = [r["name"] for r in sales.store(svc).invites_of(o["id"])]
         invites = [

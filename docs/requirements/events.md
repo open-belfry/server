@@ -402,3 +402,9 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   an upgrade are flagged for the admins. (owner, 2026-12-24: "Yes go ahead. Also offer the option
   to upgrade and pay only the difference (from a day pass to a 3 day pass or to a 2 week pass, or
   from a 3-day pass to a 2-week pass).") → docs/sales.md §22
+- **EV-120** [web first] The chat's order screen lets a person buy tickets for others too: "Yes, just add
+  quantity." (owner, 2026-12-26, review page.) One quantity, − 1 +, beside the ticket: the first is the
+  buyer's own, each further one becomes a link to give away, shown after paying (EV-71). Someone who has
+  this ticket already buys only links. The event's own discount codes go with it
+  (docs/sales.md §18.6); the discount of someone's own approved request doesn't, and the screen says so
+  before paying.
