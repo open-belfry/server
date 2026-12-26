@@ -2017,7 +2017,8 @@ URL_PATH = re.compile(r"^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$")
 
 def _own_url(svc: Services, url: Any) -> str | None:
     """RETURN_URL rebuilt from its parts when it is https on the belfry's own domain (the apex
-    or a subdomain), with no user info, port, query or fragment; else None."""
+    or a subdomain) or on the app for all communities while it is accepted (multiapp.py), with
+    no user info, port, query or fragment; else None."""
     from urllib.parse import quote
 
     if not isinstance(url, str) or len(url) > 500:
@@ -2036,11 +2037,14 @@ def _own_url(svc: Services, url: Any) -> str | None:
     if u.params or not re.fullmatch(r"[a-z0-9.-]+", host):
         return None
     from . import domains as _names
+    from . import multiapp
 
     # the belfry's domain or an older name of it (docs/domains.md: an address kept from before
-    # a move still leads here)
+    # a move still leads here); or the app for all communities, that host alone, while the
+    # admins accept it (docs/multi-app.md)
     mine = [domain, *_names.also(svc.settings)]
-    if not any(host == d or host.endswith("." + d) for d in mine) or ".." in host:
+    own = any(host == d or host.endswith("." + d) for d in mine)
+    if not (own or (host == multiapp.host(svc.settings) and multiapp.enabled(svc))) or ".." in host:
         return None
     path = quote(u.path or "/", safe="/-._~!$&'()*+,;=:@%")
     if not URL_PATH.match(path) or path.startswith("//"):

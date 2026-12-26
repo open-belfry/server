@@ -97,6 +97,7 @@ from . import (
     membersite,
     mentions,
     moderation,
+    multiapp,
     mypass,
     notes,
     outside,
@@ -359,6 +360,7 @@ def create_app(services: Services | None = None) -> FastAPI:
             agentrunner.running(app),  # the agents the belfry runs answer (agentrunner.py)
             remoteapps.running(app),  # the remote signer of members' other Nostr apps
             outside.running(app),  # NIP-17 / NIP-04 with people outside (outside.py)
+            multiapp.running(app),  # sessions of the app for all communities end (multiapp.py)
             devices.running(app),  # device lists, kind 8570 (docs/encrypted.md §3)
             dbcheck.running(app),  # the SQLite files checked every hour (dbcheck.py)
             seedcheck.running(app),  # can the signer make new accounts (seedcheck.py)
