@@ -43,6 +43,9 @@ services:
       OSV_APPS: ${OSV_APPS:-1}
       # …or only these of them (added on apps.<domain>; snippet osv-app)
       EXTRA_APPS: ${EXTRA_APPS:-}
+      # the app for all of a person's communities (docs/multi-app.md): the proxy's own error
+      # answers can be read by it. Never empty (an empty one would match a missing Origin)
+      MULTI_APP_ORIGIN: ${MULTI_APP_ORIGIN:-https://app.openbelfry.org}
       # 1: push.<domain> answers (the push gateway, compose profile push-gateway; snippet push)
       PUSH_GATEWAY: ${PUSH_GATEWAY:-0}
     volumes:

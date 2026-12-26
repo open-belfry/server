@@ -813,7 +813,9 @@ cmd_apply() {
     docker pull -q "$relay_image" >/dev/null \
       || die "The community relay's image $relay_image (RELAY_IMAGE in $ENV_FILE) could not be downloaded. The services keep running as they are. Check the network and the name, then run belfry apply again."
   fi
+  multi_app_origin  # a wrong address would keep the proxy from loading at all
   shipped_apps
+  multi_app_site
   also_env  # the signer's list of the belfry's own hosts, before it starts
   write_domains || say "  warning: the domain redirects could not be written"  # before the proxy starts or reloads
   # the signer's token and master key, on a belfry installed before they existed
@@ -1431,7 +1433,7 @@ APPS_DIR="$INFRA/data/apps"
 # (the pages served there, and its shortcuts to the other apps)
 APP_RESERVED=" api admin auth login logout register dashboard settings keys oauth static assets health well-known _routes 
  me git drop follow help proposals changelog monitor invite theme brand skills status apply feedback rules privacy terms refunds 
- connect door claim pass groups calendar programme vote people market photos wallet apps shop events "
+ connect door claim pass groups calendar programme vote people market photos wallet apps shop events multi "
 reload_proxy() {
   compose exec -T proxy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 \
     || compose restart proxy >/dev/null
@@ -1522,11 +1524,53 @@ app_put() {  # NAME SRC: copy SRC into place and write its route (no proxy reloa
   chmod 644 "$APPS_DIR/_routes/$name.caddy"
   rm -f "$APPS_DIR/_removed/$name"
 }
+# The app for all of a person's communities (docs/multi-app.md): shipped like the chat, but it is
+# no app of this community. Only the belfry with MULTI_APP_HOST=1 has it, at app.<domain>: a copy
+# as built (no community's name or stylesheet), no address under <domain>, not on the Apps page.
+MULTI_APP=multi
+multi_app_host() { [[ "$(env_get MULTI_APP_HOST)" == 1 && -n "$(env_get BELFRY_DOMAIN)" ]]; }
+multi_app_origin() {
+  local o; o=$(env_get MULTI_APP_ORIGIN)
+  [[ -n "$o" ]] || return 0
+  [[ "$o" =~ ^https://([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$ ]] && return 0
+  say "  warning: MULTI_APP_ORIGIN in infra/.env is not https://<host>: using the default"
+  env_set MULTI_APP_ORIGIN ""
+}
+multi_app_files() {  # SRC: the shipped build
+  local src=$1 dir="$APPS_DIR/$MULTI_APP" have
+  multi_app_host || return 0
+  if [[ -d "$dir" ]]; then
+    have=$(cat "$dir/.build" 2>/dev/null || true)
+    [[ -n "$have" && "$have" == "$(cat "$src/.build" 2>/dev/null)" ]] && return 0
+  fi
+  say "Installing the app for all communities at https://app.$(env_get BELFRY_DOMAIN)/"
+  rm -rf "${APPS_DIR:?}/.$MULTI_APP.new" "${APPS_DIR:?}/.$MULTI_APP.old"
+  cp -R "$src/." "$APPS_DIR/.$MULTI_APP.new/"
+  chmod -R u=rwX,go=rX "$APPS_DIR/.$MULTI_APP.new"
+  if [[ -d "$dir" ]]; then mv "$dir" "$APPS_DIR/.$MULTI_APP.old"; fi
+  mv "$APPS_DIR/.$MULTI_APP.new" "$dir"
+}
+multi_app_site() {  # the proxy's site for it, or none: no site, no certificate
+  local dir="$APPS_DIR/_multi"
+  if multi_app_host && [[ -f "$APPS_DIR/$MULTI_APP/index.html" ]]; then
+    mkdir -p "$dir"; chmod 755 "$dir" 2>/dev/null || true
+    printf '%s\n' \
+      "# app.<domain>: written by 'belfry apply' (MULTI_APP_HOST=1); do not edit." \
+      "app.{\$BELFRY_DOMAIN} {" \
+      "	import multi_app" \
+      "}" > "$dir/app.caddy.new"
+    chmod 644 "$dir/app.caddy.new"
+    mv "$dir/app.caddy.new" "$dir/app.caddy"
+  else
+    rm -f "$dir/app.caddy"
+  fi
+}
 shipped_apps() {
   local src name have
   for src in "$SHIPPED_APPS"/*/; do
     [[ -f "$src/index.html" ]] || continue
     name=$(basename "$src")
+    if [[ "$name" == "$MULTI_APP" ]]; then multi_app_files "$src"; continue; fi
     [[ -e "$APPS_DIR/_removed/$name" ]] && continue
     if [[ -d "$APPS_DIR/$name" ]]; then
       have=$(cat "$APPS_DIR/$name/.build" 2>/dev/null || true)

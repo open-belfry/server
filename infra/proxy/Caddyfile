@@ -77,12 +77,14 @@
 # Browsers (Accept: text/html) get errors/error.html with the status code; API clients, wallets
 # and relays get the message as plain text, as before. Proxy-generated /api/* errors (429, 502,
 # 503, 504) keep CORS headers for this belfry's own origins so browsers read the real status
-# instead of reporting a misleading connection failure.
+# instead of reporting a misleading connection failure. The app for all of a person's communities
+# (MULTI_APP_ORIGIN, docs/multi-app.md) too: these answers say nothing but the status, so they
+# don't ask whether this belfry accepts it (the service does, for everything it answers).
 (errors) {
 	handle_errors {
 		@api_cors {
 			path /api/*
-			expression `{http.request.header.Origin} == "https://{$BELFRY_DOMAIN}" || {http.request.header.Origin} == "https://chat.{$BELFRY_DOMAIN}" || {http.request.header.Origin} == "https://preview.{$BELFRY_DOMAIN}" || {http.request.header.Origin}.endsWith(".preview.{$BELFRY_DOMAIN}")`
+			expression `{http.request.header.Origin} == "https://{$BELFRY_DOMAIN}" || {http.request.header.Origin} == "https://chat.{$BELFRY_DOMAIN}" || {http.request.header.Origin} == "https://preview.{$BELFRY_DOMAIN}" || {http.request.header.Origin}.endsWith(".preview.{$BELFRY_DOMAIN}") || {http.request.header.Origin} == "{$MULTI_APP_ORIGIN:https://app.openbelfry.org}"`
 		}
 		header @api_cors {
 			Access-Control-Allow-Origin "{http.request.header.Origin}"
@@ -831,3 +833,37 @@ members.{$BELFRY_DOMAIN} {
 # domain, written by `belfry apply` from REDIRECT_DOMAINS (infra/data/apps/_domains/). No file
 # there (no other domain, or a belfry installed before this): the import matches nothing.
 import /srv/apps/_domains/*.caddy
+
+# The app for all of a person's communities (docs/multi-app.md): app.<domain>, only on the belfry
+# that serves it (MULTI_APP_HOST=1 in infra/.env). `belfry apply` writes the site block, which
+# imports this snippet, into infra/data/apps/_multi/app.caddy; elsewhere there is no such file, so
+# no site and no certificate is ever asked for. The page is static (infra/shipped-apps/multi) and
+# talks to any belfry, so its connections are open to https and wss; scripts are its own only.
+(multi_app) {
+	import security
+	# in a handle: its matchers must not meet those of the error pages (snippet errors)
+	handle {
+		import csp "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' https: data: blob:; media-src 'self' https: blob:; connect-src 'self' https: wss:; worker-src 'self'; manifest-src 'self'; form-action 'self'"
+		root * /srv/apps/multi
+		# as the chat's: a build's files never change, one that is gone is a 404 and never the page
+		@asset {
+			path /assets/*
+			file
+		}
+		header @asset Cache-Control "public, max-age=31536000, immutable"
+		@page {
+			not path /assets/*
+			file {
+				try_files {path} /index.html
+			}
+		}
+		# the page, under any of its addresses, and its worker are asked for again every time
+		@fresh {
+			not path /assets/*
+		}
+		header @fresh Cache-Control "no-cache"
+		rewrite @page {file_match.relative}
+		file_server
+	}
+}
+import /srv/apps/_multi/*.caddy
