@@ -655,8 +655,10 @@ looked at: guests have device lists too.
 - This device can't tell whether the conversation has a key: the same mark. A missing mark only ever
   means "known to have no key". Can't tell: not all of this device's envelopes and encrypted messages
   are read yet (every unencrypted message is marked), or some valid ones can't be opened here (marked
-  from the oldest of their dates on). Valid: for my account, signed by a device on a valid list, so
-  a stranger's backdated junk marks nothing.
+  from the oldest of their dates on). Valid: for my account (its `p` tag)
+  and dated before this device was first on my list. (Not "signed by a listed device": people items
+  are signed by a one-time key, §4.) These kinds can't be backdated (§17.11), and a real key made
+  later carries an entry for this device, so a later one it can't open marks nothing.
 - The conversation is known to have no key: no mark on the messages; the conversation itself says
   that it isn't end-to-end encrypted.
 - Reactions, take-backs and receipts the old way, dated after the first key, stay ignored (§17.2).
