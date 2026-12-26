@@ -509,3 +509,8 @@ screen and every review starts from these rules; UI-71 is their first statement.
   and the number indicator of new items always right aligned in rows." A to-do's circle stands on the first
   line of its text, however many lines follow; the count of new items stands at the row's right edge.
   (owner, 2026-12-26, review page.)
+- **UI-120** [all] An address with a key or an event id in it (`…/p/npub1…`) is shown with that part cut
+  ("…/p/…"), in messages, previews and lists; opening and copying keep the whole address. Follows from
+  "never show an npub" (UI-30…35). A bare key in a message: the person's name when this belfry knows them,
+  else "…"; a bare 64-hex word (a checksum) and anything in code stay as written; an nsec is "…" everywhere.
+  What is sent, saved or copied never changes. Android writes the shared cases. (lead, 2026-12-26.)
