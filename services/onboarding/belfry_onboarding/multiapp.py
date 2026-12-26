@@ -194,7 +194,7 @@ def sessions(svc: Any) -> tuple[list[tuple[int, str, dict[str, Any]]], bool]:
 def end_sessions(svc: Any, tell: Any = None) -> bool:
     """End every session of the app, unless it was turned on again meanwhile. TELL(count, sure)
     is called before the first ends. True when none is left as far as can be told."""
-    from . import appsignin
+    from . import appsignin, devices
 
     with _ending:
         found, sure = sessions(svc)
@@ -208,7 +208,8 @@ def end_sessions(svc: Any, tell: Any = None) -> bool:
             try:
                 appsignin.session_revoked(svc, partner, bunker)
                 # devices.install wraps this: the device list and the kept name follow
-                svc.keycast.revoke_session(token, bunker)
+                with devices.because(devices.APP_OFF):  # their devices close, never clear (§16.6)
+                    svc.keycast.revoke_session(token, bunker)
                 ended += 1
             except Exception as exc:  # noqa: BLE001 — the round tries again
                 log.warning("multi-app: a session of partner %s not ended: %r", partner, exc)

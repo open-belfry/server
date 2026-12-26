@@ -543,10 +543,11 @@ def revoke_device(svc: Services, partner: int, bunker: str) -> None:
     found = community.member_token(svc, partner)
     if found is None:
         raise ValueError("Your key is your own: sign devices out in your signer.")
-    from . import appsignin
+    from . import appsignin, devices
 
     appsignin.session_revoked(svc, partner, bunker)
-    svc.keycast.revoke_session(found[1], bunker)
+    with devices.because(devices.YOU):
+        svc.keycast.revoke_session(found[1], bunker)
 
 
 def invite_link(svc: Services, partner: int, kind: str, days: int) -> str:

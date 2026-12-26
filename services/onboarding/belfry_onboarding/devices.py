@@ -41,6 +41,7 @@ chained by a counter and the id of the list before:
 
 from __future__ import annotations
 
+import contextvars
 import heapq
 import json
 import logging
@@ -48,8 +49,8 @@ import re
 import sqlite3
 import threading
 import time
-from collections.abc import Iterable
-from contextlib import asynccontextmanager
+from collections.abc import Iterable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -65,8 +66,28 @@ PACE_SECONDS = 2.0  # between two lists published (the relay: 60 events a minute
 CHECK_SECONDS = 600  # the check of every account
 FIRST_CHECK_SECONDS = 60  # after a start
 UNBOUND_RECHECKS = (20, 90, 300)  # a session claimed by its first connect: looked at again
-REMOVED_DAYS = 30  # how long GET /api/sessions/removed remembers a removal (§16.6)
+# how long GET /api/sessions/removed remembers a removal (§16.6): a computer that lay closed for
+# months must still learn it (2026-12-26; was 30 days)
+REMOVED_DAYS = 3650
 REMOVED_PATH = "/api/sessions/removed"
+# why a session ended, as the answer says it (§16.6). Only the first may make a device clear
+# itself: a steward's switch or the belfry must never destroy what a person keeps
+YOU = "you"  # the account's own signed request, or its own console
+APP_OFF = "app_off"  # the app for all communities was turned off here (multiapp.py)
+BELFRY = "belfry"  # anything else, and what isn't known
+_why: contextvars.ContextVar[str] = contextvars.ContextVar("why_ended", default="")
+
+
+@contextmanager
+def because(why: str) -> Iterator[None]:
+    """The sessions ended inside are ended for this reason."""
+    token = _why.set(why)
+    try:
+        yield
+    finally:
+        _why.reset(token)
+
+
 
 # tests set this: a bind or a revoke refreshes the list at once, in the caller's thread
 INLINE = False
@@ -118,10 +139,13 @@ class Store:
                 );
                 CREATE TABLE IF NOT EXISTS removed (
                     device TEXT PRIMARY KEY, account TEXT NOT NULL, at INTEGER NOT NULL,
-                    by_name TEXT
+                    by_name TEXT, why TEXT
                 );
                 """
             )
+            cols = {r[1] for r in self._db.execute("PRAGMA table_info(removed)")}
+            if "why" not in cols:  # a table from before 2026-12-26
+                self._db.execute("ALTER TABLE removed ADD COLUMN why TEXT")
 
     def latest(self, account: str) -> dict[str, Any] | None:
         with self._lock:
@@ -166,27 +190,40 @@ class Store:
                 [(d, account, now) for d in devices],
             )
 
-    def mark_removed(self, device: str, account: str, at: int, by_name: str | None = None) -> None:
-        """A device's session ended. A second record of the same removal keeps the first time
-        and adds the name of the device that did it when the first did not know it."""
+    def live(self, devices: Iterable[str]) -> None:
+        """Sessions the signer lists now: an older removal of the same key counts no more
+        (a session bound at its first connect, not when it was made)."""
+        with self._lock:
+            self._db.executemany("DELETE FROM removed WHERE device = ?", [(d,) for d in devices])
+
+    def mark_removed(
+        self, device: str, account: str, at: int, by_name: str | None = None, why: str = ""
+    ) -> None:
+        """A device's session ended, WHY: :data:`YOU`, :data:`APP_OFF` or "" (the belfry, or not
+        known). A second record of the same removal keeps the first time and adds what the
+        first did not know."""
         with self._lock:
             had = self._db.execute(
-                "SELECT at, by_name FROM removed WHERE device = ?", (device,)
+                "SELECT at, by_name, why FROM removed WHERE device = ?", (device,)
             ).fetchone()
             if had is not None and abs(at - int(had[0])) < 3600:
                 at = int(had[0])
                 by_name = by_name or had[1]
+                why = why or had[2] or ""
             self._db.execute(
-                "INSERT OR REPLACE INTO removed (device, account, at, by_name) VALUES (?, ?, ?, ?)",
-                (device, account, at, by_name),
+                "INSERT OR REPLACE INTO removed (device, account, at, by_name, why)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (device, account, at, by_name, why),
             )
 
     def removal(self, device: str) -> dict[str, Any] | None:
         with self._lock:
             row = self._db.execute(
-                "SELECT account, at, by_name FROM removed WHERE device = ?", (device,)
+                "SELECT account, at, by_name, why FROM removed WHERE device = ?", (device,)
             ).fetchone()
-        return {"account": row[0], "at": int(row[1]), "by_name": row[2]} if row else None
+        if row is None:
+            return None
+        return {"account": row[0], "at": int(row[1]), "by_name": row[2], "why": row[3] or ""}
 
     def unremove(self, device: str) -> None:
         with self._lock:
@@ -354,6 +391,7 @@ def entries_for(svc: Any, account: str) -> list[tuple[str, ...]]:
     if runner and runner not in keys:
         keys.insert(0, runner)  # never the one left out by the 20
     store(svc).seen(keys, account)
+    store(svc).live(keys)
     return [*[(k,) for k in sorted(keys[:MAX_DEVICES])], *readers]
 
 
@@ -825,6 +863,7 @@ def ended(
     client: str | None,
     by_name: str | None = None,
     account: str | None = None,
+    why: str = "",
 ) -> None:
     """A session was ended: its device recorded as removed (GET /api/sessions/removed), the
     account's list refreshed."""
@@ -835,7 +874,7 @@ def ended(
         from . import sessionnames
 
         sessionnames.forget(svc, client)  # the name it gave its device goes with the session
-        store(svc).mark_removed(client, account, int(time.time()), by_name)
+        store(svc).mark_removed(client, account, int(time.time()), by_name, why or _why.get())
     schedule(svc, account)
 
 
@@ -867,6 +906,21 @@ async def running(app: FastAPI):
 READS = None  # the limiter, made at register (events.Limiter)
 
 
+def _dropping_list(svc: Any, account: str, device: str) -> dict[str, Any] | None:
+    """The account's newest list as the belfry signed it, when it does not name DEVICE: what a
+    device whose session ended can no longer read on the relay (§16.6). It proves the removal to
+    a device that holds an older list naming it. None while there is none (the next one is on
+    its way) or the relay doesn't answer: the device asks again."""
+    try:
+        found = current_on_relay(svc, account)
+    except Exception as exc:  # noqa: BLE001
+        log.info("devices: no list for a removed device: %r", exc)
+        return None
+    if found is None or device in found[1]["devices"]:
+        return None
+    return found[0]
+
+
 def removed_answer(svc: Any, device: str) -> tuple[int, dict[str, Any]]:
     """GET /api/sessions/removed for the device key DEVICE (§16.6)."""
     st = store(svc)
@@ -876,16 +930,27 @@ def removed_answer(svc: Any, device: str) -> tuple[int, dict[str, Any]]:
     try:
         rows, _ = sessions_of(svc, account)
     except Unknown:
-        rows = []  # no pass any more, or the signer's word missing: the record decides
-        if st.removal(device) is None:
+        # the signer's word is missing: a device clears itself on this answer, so the record
+        # alone decides only for an account that has no pass any more (nothing of it is live)
+        rows = []
+        try:
+            has_pass = _partner_of(svc, account) is not None
+        except Exception:  # noqa: BLE001 — the register: not known
+            has_pass = True
+        if has_pass or st.removal(device) is None:
             return 503, {"error": "signer", "message": "Try again in a moment."}
     if rows and any(str(s.get("client_pubkey") or "").lower() == device for s in rows):
         return 200, {"removed": False}
     gone = st.removal(device)
     if gone and gone["at"] >= time.time() - REMOVED_DAYS * 86400:
-        out: dict[str, Any] = {"removed": True, "at": gone["at"]}
+        # (a record from before the reason was kept: a name means another device of theirs did it)
+        why = gone["why"] or (YOU if gone.get("by_name") else BELFRY)
+        out: dict[str, Any] = {"removed": True, "at": gone["at"], "why": why}
         if gone.get("by_name"):
             out["by_name"] = gone["by_name"]
+        dropped = _dropping_list(svc, account, device)
+        if dropped is not None:
+            out["list"] = dropped
         return 200, out
     return 404, {"error": "unknown", "message": "This key is no session here."}
 

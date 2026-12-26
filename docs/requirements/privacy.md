@@ -153,3 +153,8 @@ Prefix `PRIV`. Rules about what never shows, never leaves, never gets fetched. B
   derived from a master key (open: the owner asked which; the lead's advice is independent keys). The
   push address is the other link: today a phone gives the same one to every belfry (docs/push.md), so the
   gateway should give each belfry its own stand-in for it. Not built.
+- **PRIV-57** [all] A device removed under Devices clears itself, also when it was closed at that
+  moment and is opened much later (docs/encrypted.md §16.6). For that the belfry remembers a removed
+  device for 10 years: its device key, the account, when, and the name of the device that removed it.
+  Nothing else. Within seconds when it is open. (lead, 2026-12-26, found while testing the app for all
+  communities.)

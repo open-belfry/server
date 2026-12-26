@@ -347,8 +347,14 @@ def test_a_device_asks_whether_it_was_removed(m, odoo, keycast, web):
     assert r.status_code == 200
     body = r.json()
     assert body["removed"] is True and body["by_name"] == "Chat · Firefox on Linux"
+    assert body["why"] == "you"
     assert abs(body["at"] - time.time()) < 10
     assert pub(phone) not in chain_of(m, pub(acct))[-1]
+    # the belfry's signed list without it, for a device that can read the relay no more
+    belfry = body["list"]["pubkey"]
+    got = devices.parse(body["list"], belfry, pub(acct))
+    assert got and got["n"] > 1
+    assert pub(phone) not in got["devices"] and pub(laptop) in got["devices"]
     # still a live device
     assert removed(web, laptop).json() == {"removed": False}
 
@@ -360,6 +366,61 @@ def test_removed_without_by_has_no_name(m, odoo, keycast, web):
     assert r.status_code == 200
     body = removed(web, phone).json()
     assert body["removed"] is True and "by_name" not in body
+
+
+def test_the_removed_answer_never_carries_a_list_that_still_names_the_device(
+    m, odoo, keycast, web, monkeypatch
+):
+    acct, _, token = member(m, odoo, keycast)
+    phone, made = device(m, token, "Chat · Safari on iPhone")
+    device(m, token, "Chat · Firefox on Linux")
+    old = devices.current_on_relay(m, pub(acct))
+    assert pub(phone) in old[1]["devices"]
+    r = post(web, acct, "/api/me/sessions/revoke", {"bunker_pubkey": made["bunker_pubkey"]})
+    assert r.status_code == 200
+    # the next list is not out yet
+    monkeypatch.setattr(devices, "current_on_relay", lambda *_a: old)
+    body = removed(web, phone).json()
+    assert body["removed"] is True and "list" not in body
+
+    def down(*_a):
+        raise OSError("the relay")
+
+    monkeypatch.setattr(devices, "current_on_relay", down)
+    time.sleep(1.1)
+    body = removed(web, phone).json()
+    assert body["removed"] is True and "list" not in body
+
+
+def test_only_the_accounts_own_request_says_you(m, odoo, keycast):
+    acct, _, token = member(m, odoo, keycast)
+    phone, made = device(m, token)
+    tablet, made2 = device(m, token)
+    m.keycast.revoke_session(token, made["bunker_pubkey"])  # the belfry itself
+    assert devices.removed_answer(m, pub(phone))[1]["why"] == "belfry"
+    with devices.because(devices.APP_OFF):
+        m.keycast.revoke_session(token, made2["bunker_pubkey"])
+    assert devices.removed_answer(m, pub(tablet))[1]["why"] == "app_off"
+    # what a later look adds never takes the reason away
+    devices.store(m).mark_removed(pub(tablet), pub(acct), int(time.time()))
+    assert devices.removed_answer(m, pub(tablet))[1]["why"] == "app_off"
+
+
+def test_a_table_from_before_the_reason_was_kept(tmp_path):
+    import sqlite3
+
+    p = str(tmp_path / "devices.sqlite")
+    db = sqlite3.connect(p)
+    db.execute(
+        "CREATE TABLE removed (device TEXT PRIMARY KEY, account TEXT NOT NULL,"
+        " at INTEGER NOT NULL, by_name TEXT)"
+    )
+    db.execute("INSERT INTO removed VALUES ('d', 'a', 5, NULL)")
+    db.commit()
+    db.close()
+    st = devices.Store(p)
+    assert st.removal("d") == {"account": "a", "at": 5, "by_name": None, "why": ""}
+    assert devices.Store(p).removal("d")["why"] == ""
 
 
 def test_by_must_be_a_key(m, odoo, keycast, web):
@@ -378,13 +439,32 @@ def test_unknown_keys_and_account_keys_are_not_devices(m, odoo, keycast, web):
     assert removed(web, acct).status_code == 404  # the account itself is no device
 
 
-def test_a_removal_is_kept_thirty_days(m, odoo, keycast):
+def test_a_removal_is_remembered_for_years(m, odoo, keycast):
     acct, _, token = member(m, odoo, keycast)
     phone, made = device(m, token)
     m.keycast.revoke_session(token, made["bunker_pubkey"])
     st = devices.store(m)
-    st.mark_removed(pub(phone), pub(acct), int(time.time()) - 31 * 86400 - 7200)
-    assert devices.removed_answer(m, pub(phone))[0] == 404
+    st.mark_removed(pub(phone), pub(acct), int(time.time()) - 400 * 86400)
+    code, body = devices.removed_answer(m, pub(phone))
+    assert code == 200 and body["removed"] is True
+
+
+def test_a_key_that_signed_in_again_is_never_told_it_was_removed(m, odoo, keycast, monkeypatch):
+    acct, _, token = member(m, odoo, keycast)
+    phone, _made = device(m, token)
+    st = devices.store(m)
+    # an old removal of the same key; its new session was bound at its first connect
+    st.mark_removed(pub(phone), pub(acct), int(time.time()) - 5 * 86400)
+
+    def silent(*_a):
+        raise devices.Unknown("signer")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(devices, "sessions_of", silent)
+        # the signer can't say: the record alone decides nothing while the account has a pass
+        assert devices.removed_answer(m, pub(phone))[0] == 503
+    devices.entries_for(m, pub(acct))  # the next look sees the session: the old record goes
+    assert st.removal(pub(phone)) is None
 
 
 def test_belfry_json_names_the_format(m, web):

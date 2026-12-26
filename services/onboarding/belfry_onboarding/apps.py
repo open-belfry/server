@@ -659,7 +659,9 @@ def _multi_html(svc: Services, who: dict[str, Any]) -> str:
     host = E(multiapp.host(svc.settings))
     state = f'<a href="{E(where)}/">Open</a> · members can use it' if on else "Not added"
     ends = (
-        '<div class="meta">Removing it signs everyone out there. Their other sign-ins stay.</div>'
+        '<div class="meta">Removing it signs everyone out there. Their other sign-ins stay. '
+        "Members who only use this app keep their messages in their browser, but can't open "
+        "them until you add it again.</div>"
         if on
         else ""
     )

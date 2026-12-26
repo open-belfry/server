@@ -855,7 +855,9 @@ def register(app: FastAPI) -> None:
             from . import devices
 
             try:
-                await run_in_threadpool(devices.ended, services, token, site, None, account)
+                await run_in_threadpool(
+                    devices.ended, services, token, site, None, account, devices.YOU
+                )
             except Exception as exc:  # noqa: BLE001 — the sign-out itself is done
                 log.warning("sessions: the removed website sign-in not recorded: %r", exc)
             return JSONResponse({"state": "revoked"})
@@ -879,7 +881,9 @@ def register(app: FastAPI) -> None:
             log.warning("sessions: the apps' sign-ins of a signed-out session not ended: %s", exc)
         await run_in_threadpool(services.keycast.revoke_session, token, bunker)
         try:
-            await run_in_threadpool(devices.ended, services, token, client, by_name, account)
+            await run_in_threadpool(
+                devices.ended, services, token, client, by_name, account, devices.YOU
+            )
         except Exception as exc:  # noqa: BLE001 — the sign-out itself is done
             log.warning("sessions: the removed device not recorded: %r", exc)
         return JSONResponse({"state": "revoked"})
