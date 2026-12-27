@@ -630,8 +630,9 @@ Prefix `SRV`. The belfry server (`open-belfry/server`, branch `main`; until 2026
 
 - **SRV-144** [server, web] One web app holds all of a person's communities ("a new app on
   app.openbelfry.org that is basically the multi belfry version of chat.openbelfry.org", owner,
-  2026-12-26). A belfry takes part only when one of its admins turns it on, on the console's Apps page: off
-  by default, one exact address, and the page says in a sentence that openbelfry.org's page then holds the
+  2026-12-26). Every belfry accepts it by default ("Make all belfries accept by default the
+  app.openbelfry.org", owner, 2026-12-27); its admins can remove it on the console's Apps page, and that
+  stays. One exact address, and the page says in a sentence that openbelfry.org's page then holds the
   members' sign-ins. `belfry.json` `multi_app` says it is on. → docs/multi-app.md §2
 - **SRV-145** [server] While it is off, a call from that app runs nothing and is told so
   (`403 app_off`), whatever other setting would let its address in. While it is on it may do what the

@@ -1,5 +1,5 @@
-"""The web app for all of a person's communities (multiapp.py, docs/multi-app.md): off until an
-admin accepts it, what its origin may read then, what its sessions are called, and that turning
+"""The web app for all of a person's communities (multiapp.py, docs/multi-app.md): accepted
+until an admin removes it, what its origin may read then, what its sessions are called, and that turning
 it off ends those and no others."""
 
 # ruff: noqa: F811
@@ -63,6 +63,7 @@ def belfry(world, monkeypatch):
     applyverified.PER_IP._seen.clear()
     usernames._taken.clear()
     monkeypatch.setattr(multiapp, "SETTLE_SECONDS", 0)
+    svc.odoo.set_param(multiapp.PARAM, multiapp.OFF)  # removed by an admin: each test adds it
     return svc
 
 
@@ -142,7 +143,37 @@ def test_no_address_no_switch(belfry):
 
 
 # ── off, on, and who gains nothing ──────────────────────────────────────────────────────────
-def test_off_by_default_and_the_page_can_read_why(belfry):
+def test_accepted_until_an_admin_removes_it(belfry):
+    belfry.odoo.set_param(multiapp.PARAM, "")  # nobody chose
+    with TestClient(create_app(belfry)) as c:
+        assert c.get("/.well-known/belfry.json").json()["multi_app"] == APP
+        r = c.get("/api/v1/me", headers={**HOST, "Origin": APP})
+        assert r.json().get("error") != "app_off" and allowed(r) == APP
+        multiapp.turn(belfry, False)
+        assert "multi_app" not in c.get("/.well-known/belfry.json").json()
+    multiapp._cache.update(at=0.0, register=None, stored=None)  # a restart
+    multiapp.round_(belfry)
+    assert not multiapp.enabled(belfry)  # the choice stays
+
+
+def test_another_address_than_the_projects_own_needs_an_admin(belfry):
+    belfry.odoo.set_param(multiapp.PARAM, "")
+    belfry.settings.multi_app_origin = "https://app.example.org"
+    assert not multiapp.enabled(belfry)
+    multiapp.turn(belfry, True)
+    assert multiapp.enabled(belfry)
+
+
+def test_an_unreadable_register_at_the_start_is_off(belfry, monkeypatch):
+    def broken(*a, **k):
+        raise OSError("locked")
+
+    monkeypatch.setattr(belfry.odoo, "param", broken)
+    multiapp._cache.update(at=0.0, register=None, stored=None)
+    assert not multiapp.enabled(belfry)
+
+
+def test_removed_and_the_page_can_read_why(belfry):
     with TestClient(create_app(belfry)) as c:
         assert "multi_app" not in c.get("/.well-known/belfry.json").json()
         r = preflight(c, APP)
@@ -396,7 +427,7 @@ def test_another_address_in_the_setting_is_not_accepted_by_itself(belfry, world)
     belfry.settings.multi_app_origin = "https://app.example.org"
     assert not multiapp.enabled(belfry)
     multiapp.round_(belfry)
-    assert named(belfry, world[4]) == [] and belfry.odoo.param(multiapp.PARAM, "") == ""
+    assert named(belfry, world[4]) == [] and belfry.odoo.param(multiapp.PARAM, "") == multiapp.OFF
 
 
 def test_an_unreadable_register_keeps_what_was_known(belfry, monkeypatch):
