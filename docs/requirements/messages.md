@@ -365,3 +365,8 @@ Encryption rules are in encryption.md.
       offline edit: it is not overwritten; the person is told and can send theirs again.
     - The sending device was taken off the list meanwhile: its message is refused, and the app says
       "Not sent", never "sent".
+- **MSG-116** [all] The menu of a private conversation has Search, Files, Notifications and Pinned messages
+  (both people see the same pins, encrypted like the messages), and "meetings if any": a meeting can be
+  added in a conversation between two people or in a group, and the people in it are invited from the start.
+  In a group, whoever makes it can only take people off, not add others. (owner, 2026-12-27, review page.
+  Not built; how a meeting in an encrypted conversation is written is to be worked out with the owner first.)

@@ -514,3 +514,15 @@ screen and every review starts from these rules; UI-71 is their first statement.
   "never show an npub" (UI-30…35). A bare key in a message: the person's name when this belfry knows them,
   else "…"; a bare 64-hex word (a checksum) and anything in code stay as written; an nsec is "…" everywhere.
   What is sent, saved or copied never changes. Android writes the shared cases. (lead, 2026-12-26.)
+- **UI-121** [all] Parts that exist several times become one (canvas "Components to consolidate", owner,
+  2026-12-27, review page): "X joined" lines (face, one sentence, time at the right); small stacks of faces
+  (two sizes, five at most, then +N); a conversation's top bar shows the ICON of a channel, group or event
+  and the FACE of a person; preview boxes under a message are one grey box with a small picture; lists of
+  rows are the menus' grey card. Web first, then the phones.
+- **UI-122** [app.openbelfry.org] The first screen for new people has the globe animation and "Connect to the
+  internet of sovereign communities"; Today shows one's to-dos of all communities. "Implement only on
+  app.openbelfry.org for now." (owner, 2026-12-27.)
+- **UI-123** [app.openbelfry.org] There is no public list of communities: one types an address or pastes an
+  invitation link. "No list". (owner, 2026-12-27.)
+- **UI-124** [app.openbelfry.org] The app's icon: two or three bell towers, as it stands for several
+  communities. To be drawn. (owner, 2026-12-27.)
