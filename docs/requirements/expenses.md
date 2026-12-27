@@ -1,0 +1,72 @@
+# Expenses (EXP)
+
+Shared costs in any channel, group or private conversation: expenses, income, transfers, splits,
+balances, who pays whom. Contract: docs/expenses.md. **Draft of 2026-12-27: every rule is "(to
+confirm)" until the owner gives the go**, except where his words of 2026-12-27 are quoted.
+
+The owner's request (2026-12-27): "a new type like todo but "expenses" to provide the equivalent
+of a tricount feature to help any group share expenses and keep track of how much each has
+contributed and owe to each other."
+
+## What it is
+- **EXP-1** [all] Expenses are a type next to to-dos and behave like them: an icon with a count in
+  the place's top bar, a row in its menu, their own screen, a preview of each record in the feed.
+  Not the layout of the app that inspired it. "It should behave pretty much like the todos app …
+  Don't use the exact same layout." (owner, 2026-12-27) → docs/expenses.md, canvas expenses/*
+- **EXP-2** [all] They work in a channel, a group and a private conversation. "Should work in a
+  private conversion or group conversation or any channel." (owner, 2026-12-27) One account per
+  place. Not in Notes to myself. → §3
+- **EXP-3** [all] Three kinds of record, the same record with another type: expense, income,
+  transfer. "Add ability to record expense income or transfer." (owner, 2026-12-27) → §1
+- **EXP-4** [all] Belfry moves no money, and the screens say so where settling is offered.
+  (lead, 2026-12-27) → §6
+
+## Money
+- **EXP-10** [all] Amounts are whole numbers in the currency's smallest unit, never decimals on
+  the wire; the currency is its ISO 4217 code. (lead, 2026-12-27) → §1
+- **EXP-11** [all] Several currencies in one place: a balance per currency, never converted by
+  Belfry. → §6
+- **EXP-12** [all] A split is equally, in parts or in amounts. "Add the option to split equally
+  between selected participants or in parts or amounts." (owner, 2026-12-27) Left-over cents go by
+  one fixed rule (the payer first, then by key order); readers never recompute shares. → §1
+- **EXP-13** [apps] Amounts that don't add up can't be sent: the editor shows what is left to
+  place and Add stays locked. → §1
+- **EXP-14** [all] Balances and the payments that settle them come from one pure function, the
+  same on every platform, checked by shared vectors (vectors/expenses.json). "Settle" records a
+  transfer. → §6
+
+## People
+- **EXP-20** [apps] Payers and participants are picked with the meeting's way: faces to tap, the
+  picked ones ticked, a + for anyone else. The same component, never a copy (UI-79, UI-84). "Make
+  use of the avatars and the same way to select participants than for meetings." (owner,
+  2026-12-27) → web: src/ui/Meeting.tsx PeoplePicker, to be shared
+- **EXP-21** [all] Somebody who left keeps their balance and their name, and can still be settled
+  with. → §4
+- **EXP-22** [all] Somebody without an account: a stand-in name in the account, linkable later to
+  a person. (to confirm: open question to the owner) → §4
+
+## Who may
+- **EXP-30** [all] Expenses are off by default; a place's settings turn them on, then ask who may
+  add: stewards (default) or everyone. "If toggle on, then as a setting ask who can post an
+  expense (default stewards but could also be everyone)." (owner, 2026-12-27) → §5
+- **EXP-31** [all] In a private conversation (no stewards) any person turns it on or off, and once
+  on, everyone in it may add. (to confirm) → §5
+- **EXP-32** [all] Whoever may add may edit and remove any record; every change is in its history,
+  and a removed record can be restored. Trust by default, as CH-106. (to confirm) → §2
+- **EXP-33** [apps] A record by somebody who may not add still counts, marked, so every device
+  shows the same totals; a steward can remove it. (to confirm) → §5
+- **EXP-34** [apps] The switch says who can read the amounts, in UI-89's words; in an open channel
+  every member of the belfry can. → §5
+
+## Privacy and the rest
+- **EXP-40** [all] In a private group or conversation every record, edit, removal, comment and
+  receipt photo is end-to-end encrypted like its messages; the belfry reads none of it. → §3
+- **EXP-41** [apps] Local first: recorded on the device, shown at once, sent from the outbox, with
+  the message ticks (UI-71…80). → §7
+- **EXP-42** [all] The date of an expense is a calendar day, the same in every time zone. → §7
+- **EXP-43** [all] Older apps show nothing and break nothing; other Nostr clients show the `alt`
+  text. → §8
+- **EXP-50** [all] An agent adds, edits and removes records with skills/belfry-expenses; it never
+  guesses an amount, a currency, the payer or the split, asks when one is not clear, and says what
+  it recorded. "Make sure there is a skill to make it easy for an agent to add or edit or remove
+  expenses income transfer." (owner, 2026-12-27) → §9

@@ -55,6 +55,7 @@ Cross-platform (bind every app):
 | [events.md](events.md) | EV | events, invitations, tickets, prices, check-in, public pages |
 | [messages.md](messages.md) | MSG | direct messages, Notes to myself, files, typing, link previews, sending |
 | [encryption.md](encryption.md) | ENC | end-to-end encryption (format 3): device lists, conversation keys, held states, rollout |
+| [expenses.md](expenses.md) | EXP | shared costs: expense, income, transfer, splits, balances, who may add (draft) |
 | [privacy.md](privacy.md) | PRIV | what never leaves, never shows, never gets fetched or rendered |
 | [nips.md](nips.md) | N | Nostr kinds, NIPs and Belfry's own conventions, one line each |
 | [server.md](server.md) | SRV | the server and deploys |
