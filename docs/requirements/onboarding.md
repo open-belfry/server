@@ -314,3 +314,10 @@ docs/website-accounts.md, docs/setup.md, docs/agents.md. Canvas: onboarding, inv
   wherever they already know the belfry. (owner, 2026-12-23.) Server: `/login/start` and
   `/session` answer before the name is looked up, and the code step counts wrong codes the same
   way for both. → usernamecode.py, docs/membership.md
+- **ONB-104** [apps, server] "The screen waiting for approval automatically refreshes when approval comes in."
+  (owner, 2026-12-27.) Without a tap, also after the app was in the background, after a break in the
+  connection, and when one request hangs or its answer is lost: for 15 minutes the belfry gives the same
+  key the same sign-in again. → applyverified.py `status`
+- **ONB-105** [apps] An app never makes the first channel. The belfry opens the town square itself; an app
+  that has not been shown the channels yet must not conclude that there are none. (lead, 2026-12-27; a new
+  member's iPhone tried to make the town square again and said "you're not allowed to change this channel".)

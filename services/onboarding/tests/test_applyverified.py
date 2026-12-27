@@ -237,7 +237,12 @@ def test_status_and_an_approval_that_makes_a_member_at_once(belfry, monkeypatch)
         assert got["bunker_url"].startswith("bunker://") and got["pubkey"] == p["keycast_pubkey"]
         assert got["nip05"] == "nora-new@belfry.test" and got["npub"].startswith("npub1")
         assert bound == [("Chat", pk(nora))]
-        # asked again (the answer was lost, or it was fetched before): they log in
+        # the answer was lost on the way: the same one, to nobody but this key, no second session
+        assert call(c, nora, "/apply/status", {}).json() == got
+        assert call(c, stranger, "/apply/status", {}).json() == {"state": "none"}
+        assert len(bound) == 1
+        # asked again later: they log in
+        monkeypatch.setattr(applyverified, "GIVEN_SECONDS", -1)
         again = call(c, nora, "/apply/status", {})
         assert again.status_code == 200
         assert again.json() == {

@@ -57,3 +57,10 @@ stopped too early (a guest, or a member beside busy private groups). With this p
 further back until the page is full of readable events or the store has no more. When the database
 fails in the middle, the connection is closed: an EOSE would have said "that was all".
 Tests: `zooid/readable_test.go` in the patch.
+
+### 0006: a private group stays private (2026-12-27)
+
+ENC-114. For a group whose metadata says `private`, a 9002 without the `private` tag, or with `public`,
+is refused ("restricted: a private group stays private"), whoever signs it, the groups key included. The
+relay replaces a group's metadata as a whole, so an edit that only leaves the tag out would have opened
+the group too. A public group may still become private. Tests: `zooid/private_test.go` in the patch.
