@@ -475,6 +475,7 @@ class Watcher:
         self._events: OrderedDict[str, dict[str, Any]] = OrderedDict()  # recent 9/1111 by id
         self._groups: dict[str, tuple[float, set[str], set[str]]] = {}  # h → (at, admins, members)
         self._archived: set[str] = set()  # archived groups (docs/archive.md), as fresh as _groups
+        self._expenses: dict[str, tuple[float, bool]] = {}  # h → (at, expenses are on there)
         self._people: tuple[float, dict[str, str]] = (0.0, {})
         self._names: dict[str, tuple[float, str]] = {}
         self._told: dict[str, float] = {}  # account → when it was last told of an 8572
@@ -550,6 +551,21 @@ class Watcher:
         members = {t[1] for t in _tags(latest.get(39002, {}), "p")}
         self._groups[h] = (self.clock(), admins, members)
         return admins, members
+
+    def expenses_on(self, h: str) -> bool:
+        """Whether group H has expenses on (docs/expenses.md §5), kept a minute so that a series of
+        records asks once. The relay not answering: no, and the next record asks again."""
+        held = self._expenses.get(h)
+        if held and self.clock() - held[0] < CACHE_SECONDS:
+            return held[1]
+        try:
+            tag = expenses.setting(self.groups_query(expenses.setting_asked(h)), h)
+        except Exception as exc:  # noqa: BLE001 — without the setting nobody is told
+            log.warning("push: a group's expenses setting: %s", type(exc).__name__)
+            return False
+        on = tag is not None and tag[1] != "off"
+        self._expenses[h] = (self.clock(), on)
+        return on
 
     def event(self, event_id: str) -> dict[str, Any] | None:
         with self._lock:
@@ -717,11 +733,14 @@ class Watcher:
 
     def expense(self, e: dict[str, Any]) -> list[tuple[str, str]]:
         """A new shared expense, income or transfer (kind 2110, docs/expenses.md §3): the people
-        in it, never its author, get a ``mention`` that says what it changes for them. An edit
-        (1010) tells nobody. In a private group the record is inside an 8572 (``encrypted``)."""
+        in it, never its author, get a ``mention`` that says what it changes for them, only where
+        expenses are on (whoever may add there: a record counts all the same). An edit (1010) tells
+        nobody. In a private group the record is inside an 8572 (``encrypted``)."""
         h = _tag(e, "h")
+        if not h or not self.expenses_on(h):
+            return []
         lines = expenses.told(e, self.names({e["pubkey"]}).get(e["pubkey"]) or "Someone")
-        if not h or not lines:
+        if not lines:
             return []
         rcpt = {k: v for k, v in self._recipients(h, e["pubkey"]).items() if k in lines}
         return self._send_group(e, h, rcpt, {k: "mention" for k in rcpt}, e, lines=lines)

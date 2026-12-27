@@ -46,6 +46,26 @@ def setting_tag(value: Any) -> list[str] | None:
     return ["expenses", who, unit] if unit in UNITS else None
 
 
+def setting_asked(group: str) -> list[dict[str, Any]]:
+    """The filters for the events that can carry GROUP's setting."""
+    return [{"kinds": [39000], "#d": [group]}, {"kinds": [9007, 9002], "#h": [group]}]
+
+
+def setting(found: list[dict[str, Any]], group: str) -> list[str] | None:
+    """GROUP's setting tag (docs/expenses.md §5): of its 9007, its 9002s and the relay's 39000, the
+    latest that carries a valid one (same second: the lowest id). None: never set."""
+    for e in sorted(found, key=lambda e: (-e.get("created_at", 0), e.get("id", ""))):
+        k = e.get("kind")
+        if k not in (39000, 9007, 9002) or _one(e, "d" if k == 39000 else "h") != group:
+            continue
+        rows = [t for t in e.get("tags", []) if t and t[0] == "expenses"]
+        if len(rows) == 1 and len(rows[0]) > 2:
+            tag = setting_tag({"who": rows[0][1], "unit": rows[0][2]})
+            if tag:
+                return tag
+    return None
+
+
 def _one(e: dict[str, Any], k: str) -> str | None:
     found = [t for t in e.get("tags", []) if t and t[0] == k]
     return found[0][1] if len(found) == 1 and len(found[0]) > 1 else None

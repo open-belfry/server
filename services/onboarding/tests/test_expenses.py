@@ -162,8 +162,11 @@ def test_whether_expenses_are_on(c):
             said.append((-e["created_at"], e["id"], who, unit))
     if not said:
         assert c["setting"] is None
+        assert c["people"] is not None or expenses.setting(c["events"], "kitchen") is None
         return
     _, _, who, unit = min(said)
+    if c["people"] is None:
+        assert expenses.setting(c["events"], "kitchen") == ["expenses", who, unit]
     want = {"on": who != "off", "who": "stewards" if who == "off" else who, "unit": unit}
     assert c["setting"] == want
 
@@ -215,6 +218,22 @@ def test_what_ones_own_repayment_may_become(c):
     same = d["type"] == "transfer" and people == {*rec["payers"], *rec["shares"]}
     free = s["who"] == "everyone" or c["viewer"]["steward"]
     assert c["allowed"] == (s["on"] and (free or same))
+
+
+def test_two_settings_of_the_same_second():
+    """The lowest id counts, as on every device."""
+    made = [
+        {
+            "id": i * 64,
+            "kind": 9002,
+            "created_at": 5,
+            "tags": [["h", "pod"], ["expenses", w, "eur"]],
+        }
+        for i, w in (("b", "off"), ("a", "everyone"))
+    ]
+    for found in (made, made[::-1]):
+        assert expenses.setting(found, "pod") == ["expenses", "everyone", "eur"]
+    assert expenses.setting(made, "other") is None
 
 
 def test_the_setting():

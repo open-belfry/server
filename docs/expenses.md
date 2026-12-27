@@ -149,7 +149,8 @@ One account per place, as one to-do list per place. A new trip = a new group.
 
 Who is told: only the people in a new record, never its author, as a mention: "Ana added 🍕 Dinner,
 €42.50 · you owe €14.17"; a transfer's title comes last ("Ben added a transfer, €20.00 · to you · Ben paid
-Ana back"). In a channel or open group the belfry words it; in a private conversation
+Ana back"). In a channel or open group the belfry words it, and only where expenses are on (whoever may add
+there: a record by somebody who isn't a steward counts, so its people are told); in a private conversation
 the copies to those people are ordinary ones and all others carry `["silent","1"]`; in a private group
 it is the group's usual "New message". An edit, a removal and the setting tell nobody; a comment
 notifies as a to-do's does.
@@ -343,7 +344,8 @@ equally between Ana, Tom and Lina: €14.17 · €14.17 · €14.16").
 
 - `POST /group-meta` takes `expenses` (§5) and keeps the tag on every later change; the answer carries it
   when it was sent.
-- Push: a new 2110 tells the people in it (§3); a comment's notification and e-mail digest open the expense.
+- Push: a new 2110 tells the people in it where the group's setting is on (§3; asked when a 2110 comes, kept
+  a minute per group; the relay not answering = nobody is told); a comment's notification and e-mail digest open the expense.
 - A channel that holds only expenses is not "empty" and can't be deleted as such; since the same change
   neither can one with only to-dos (2100), nor a private group with anything written in it (8572).
 - The relay monitor names the kind; belfry.json lists the skill where the flag is on. `belfry_onboarding/expenses.py`.

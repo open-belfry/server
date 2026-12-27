@@ -351,26 +351,15 @@ def is_archived(svc: Services, group: str) -> bool:
 
 
 def expenses_on(svc: Services, group: str) -> bool:
-    """Whether GROUP has expenses on (docs/expenses.md §5): of its 9007, its 9002s and the relay's
-    39000, the latest that carries a valid ``expenses`` tag says so. 503 ``relay`` when it can't
-    be asked."""
+    """Whether GROUP has expenses on (docs/expenses.md §5). 503 ``relay`` when it can't be asked."""
     from .holder_invites import ApiError
 
-    asked = [{"kinds": [39000], "#d": [group]}, {"kinds": [9007, 9002], "#h": [group]}]
     try:
-        found = events.groups(svc, asked)
+        found = events.groups(svc, expenses.setting_asked(group))
     except Exception as exc:  # noqa: BLE001 — the relay not answering
         raise ApiError(503, "relay", "The group could not be reached. Try again.") from exc
-    who = "off"
-    for e in sorted(found, key=lambda e: (e.get("created_at", 0), e.get("id", ""))):
-        k = e.get("kind")
-        if events.tag(e, "d" if k == 39000 else "h") != group or k not in (39000, 9007, 9002):
-            continue
-        rows = [t for t in e.get("tags", []) if t and t[0] == "expenses"]
-        if len(rows) == 1 and len(rows[0]) > 2:
-            tag = expenses.setting_tag({"who": rows[0][1], "unit": rows[0][2]})
-            who = tag[1] if tag else who
-    return who != "off"
+    tag = expenses.setting(found, group)
+    return tag is not None and tag[1] != "off"
 
 
 def refuse_archived(svc: Services, group: str) -> None:
