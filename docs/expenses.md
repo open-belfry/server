@@ -181,11 +181,16 @@ notifies as a to-do's does.
   `["expenses", "everyone" | "off", "<unit>"]` and the conversation's `p` set; whoever wrote it, the
   newest wins (same second: lowest id). Shown as a line ("Ana turned on expenses").
 - **Offered only where the belfry has it** (the lead, 2026-12-27): `/.well-known/belfry.json` carries
-  `"expenses": true` once that belfry's own chat shows expenses; absent = no (`EXPENSES=1` in its settings,
+  `"expenses": true` where it is on; absent = no (`EXPENSES=1` in its settings,
   off by default). Without it an app shows no switch in any place of that belfry, private conversations
   included, and `POST /api/v1/group-meta` answers `409 expenses_off` to turning it on. It guards only
   turning it on: a place that has expenses on keeps showing them and taking records, whatever the flag
   says, or an account would vanish when belfry.json can't be read.
+- **When a belfry gets the flag** (the lead, 2026-12-27), never because the web is ready alone:
+  - openbelfry.org: as a try, once the owner has said yes to the screens and has been told what older phones
+    show there (§8);
+  - every other belfry: only when its own chat, the released Android app and the public iPhone build all
+    show expenses.
 - **Dating a change of the switch** (no rule of its own): an app dates it at least one second after the
   last setting it knows of that place. A 30078 rumor follows "Dated ahead" (docs/encrypted.md §6): more than
   300 seconds later than its own 8572, it is dropped. So when the last setting lies so far ahead that the

@@ -764,7 +764,7 @@ services:
       # device lists (kind 8570) the belfry publishes; both off / 1 until switched per belfry
       ENCRYPTED_FORMAT: ${ENCRYPTED_FORMAT:-1}
       DEVICE_LISTS: ${DEVICE_LISTS:-0}
-      # docs/expenses.md §5: 1 once this belfry's own chat shows expenses (belfry.json "expenses")
+      # docs/expenses.md §5: 1 once its own chat and the released phones show expenses (belfry.json)
       EXPENSES: ${EXPENSES:-0}
       # docs/outside-messages.md: NIP-17 / NIP-04 messages with people outside the belfry
       OUTSIDE_MESSAGES: ${OUTSIDE_MESSAGES:-0}
