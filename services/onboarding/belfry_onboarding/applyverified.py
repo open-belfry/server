@@ -552,9 +552,11 @@ def _given_again(svc: Services, key: str) -> dict[str, Any] | None:
     return dict(opened) if opened and time.monotonic() - at <= GIVEN_SECONDS else None
 
 
-def status(svc: Services, key: str, client: str = "") -> dict[str, Any]:
+def status(svc: Services, key: str, client: str = "", peek: bool = False) -> dict[str, Any]:
     """One register lookup while the request waits; the session is made on the first call after
-    the acceptance, once; asked again within a few minutes, the same answer."""
+    the acceptance, once; asked again within a few minutes, the same answer.
+    PEEK: only the state, for an app that asks while another community is on screen: no session is
+    made and none is given; ``ready`` says that the next ordinary question brings one."""
     from . import guests, joinrequests, membership
 
     rows = svc.odoo.search_read(
@@ -587,6 +589,10 @@ def status(svc: Services, key: str, client: str = "") -> dict[str, Any]:
     pid = row.get("member_partner")
     if state != "accepted" or not pid:
         return {"state": "none"}
+    if peek:
+        at = svc.odoo.read_one("belfry.application", row["id"], ["session_at"]) or {}
+        ready = not at.get("session_at") or _given_again(svc, key) is not None
+        return {"state": "approved", "ready": ready}
     with _lock:
         row = svc.odoo.read_one("belfry.application", row["id"], ["session_at", "nip05"]) or {}
         if row.get("session_at"):
@@ -748,7 +754,8 @@ def register(app: FastAPI) -> None:
     @app.post("/api/apply/status")
     async def apply_status(request: Request) -> JSONResponse:
         s, key, body = await signed(request, "/api/apply/status")
-        out = await run_in_threadpool(status, s, key, str(body.get("client") or ""))
+        peek = body.get("peek") is True
+        out = await run_in_threadpool(status, s, key, str(body.get("client") or ""), peek)
         return JSONResponse(out, headers=NO_STORE)
 
     @app.post("/api/login/start")
