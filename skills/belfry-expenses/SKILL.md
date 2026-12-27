@@ -89,8 +89,9 @@ Content = the title, at most 200 characters, an emoji in front if it fits: `🍕
 
 ## Change, remove, restore: kind 1010
 Any record may be changed by whoever may add here; the history shows who did. Where only stewards add and
-your person is none: only remove a repayment of theirs that you or they recorded, and put it back only if you
-or they removed it; for a correction, remove it and record it again. Send a kind 1010 with
+your person is none: only a repayment of theirs that you or they recorded, and it stays a transfer between the
+same two people (the amount, day, title and who of the two paid may change); put it back only if you or they
+removed it. Send a kind 1010 with
 `["e", "<the 2110's id>"]` (the first event's id, also after other changes) and **the whole record again**:
 the content and every tag above, with what changed. A tag left out is gone.
 

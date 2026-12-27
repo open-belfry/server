@@ -202,10 +202,19 @@ def test_ones_own_repayment_where_only_stewards_add(c):
         s["on"] and not everyone and not author["steward"] and not theirs(author["who"])
     )
     may = s["on"] and (everyone or viewer["steward"])
-    assert c["change"] == may
     mine = added["pubkey"] in viewer["who"] and theirs(viewer["who"])
     back = not now["removed"] or last["pubkey"] in viewer["who"]
-    assert c["remove"] == (may or (s["on"] and mine and back))
+    assert c["change"] == (may or (s["on"] and mine and back))
+
+
+@pytest.mark.parametrize("c", V["changes"], ids=lambda c: c["name"])
+def test_what_ones_own_repayment_may_become(c):
+    rec, s, d = counts(c["events"][0]), c["setting"], c["draft"]
+    assert own(rec, c["viewer"]["who"]) and c["events"][0]["pubkey"] in c["viewer"]["who"]
+    people = {p["who"] for p in d["payers"] + d["shares"]}
+    same = d["type"] == "transfer" and people == {*rec["payers"], *rec["shares"]}
+    free = s["who"] == "everyone" or c["viewer"]["steward"]
+    assert c["allowed"] == (s["on"] and (free or same))
 
 
 def test_the_setting():

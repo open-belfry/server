@@ -1,5 +1,5 @@
 {
- "about": "Expenses (open-belfry/server docs/expenses.md). read: which events count and what they say; the word in `dropped` is for people, compare only dropped or not. histories: the records of a group from its events. splits: shares null = Add stays locked. accounts and settles: amounts in minor units, + is owed, − owes. people null = a channel or group, else a private conversation. An event with `outer` came inside an 8572 of that date (docs/expenses.md §2, dates). offers: whether Settle is offered on a payment. rights: one record in a place with this setting (the one that stood when it was added too); author and viewer: the keys that act for them (an agent with its person) and whether they are a steward; marked: \"Added by someone who isn't a steward\"; change, remove (or put back): offered to the viewer. Made by tools/vectors/gen-expenses.mjs in open-belfry/chat.",
+ "about": "Expenses (open-belfry/server docs/expenses.md). read: which events count and what they say; the word in `dropped` is for people, compare only dropped or not. histories: the records of a group from its events. splits: shares null = Add stays locked. accounts and settles: amounts in minor units, + is owed, − owes. people null = a channel or group, else a private conversation. An event with `outer` came inside an 8572 of that date (docs/expenses.md §2, dates). offers: whether Settle is offered on a payment. rights: one record in a place with this setting (the one that stood when it was added too); author and viewer: the keys that act for them (an agent with its person) and whether they are a steward; marked: \"Added by someone who isn't a steward\"; change: changing, removing or putting back is offered to the viewer. changes: whether the viewer may make the draft of that record. Made by tools/vectors/gen-expenses.mjs in open-belfry/chat.",
  "units": {
   "bif": 0,
   "clp": 0,
@@ -8597,7 +8597,7 @@
  ],
  "rights": [
   {
-   "name": "paid by its author, who isn't a steward: not marked; they may remove it, not change it",
+   "name": "paid by its author, who isn't a steward: not marked; they may change and remove it",
    "events": [
     {
      "id": "0141baaa3d1a1060b2277cb789caa795ecdeeda7745ad2a57bba09a0c196fbe3",
@@ -8665,8 +8665,7 @@
     "steward": false
    },
    "marked": false,
-   "change": false,
-   "remove": true
+   "change": true
   },
   {
    "name": "received by its author, who isn't a steward",
@@ -8737,8 +8736,7 @@
     "steward": false
    },
    "marked": false,
-   "change": false,
-   "remove": true
+   "change": true
   },
   {
    "name": "the other side of it, not a steward",
@@ -8809,8 +8807,7 @@
     "steward": false
    },
    "marked": false,
-   "change": false,
-   "remove": false
+   "change": false
   },
   {
    "name": "a steward looks at it",
@@ -8881,8 +8878,7 @@
     "steward": true
    },
    "marked": false,
-   "change": true,
-   "remove": true
+   "change": true
   },
   {
    "name": "a transfer between two others: marked",
@@ -8953,8 +8949,7 @@
     "steward": false
    },
    "marked": true,
-   "change": false,
-   "remove": false
+   "change": false
   },
   {
    "name": "an expense: marked, a steward may remove it",
@@ -9038,11 +9033,10 @@
     "steward": true
    },
    "marked": true,
-   "change": true,
-   "remove": true
+   "change": true
   },
   {
-   "name": "an expense: marked, its author may not remove it",
+   "name": "an expense: marked, its author may not change it",
    "events": [
     {
      "id": "806012370dbb5042abb458da6ed1010b3e15b7a106323f14491494581d077ab1",
@@ -9123,8 +9117,7 @@
     "steward": false
    },
    "marked": true,
-   "change": false,
-   "remove": false
+   "change": false
   },
   {
    "name": "an expense by a steward",
@@ -9208,8 +9201,7 @@
     "steward": false
    },
    "marked": false,
-   "change": false,
-   "remove": false
+   "change": false
   },
   {
    "name": "by the agent of who was paid",
@@ -9282,8 +9274,7 @@
     "steward": false
    },
    "marked": false,
-   "change": false,
-   "remove": true
+   "change": true
   },
   {
    "name": "by the agent of nobody in it",
@@ -9356,8 +9347,7 @@
     "steward": false
    },
    "marked": true,
-   "change": false,
-   "remove": false
+   "change": false
   },
   {
    "name": "removed by its author: they may put it back",
@@ -9483,8 +9473,7 @@
     "steward": false
    },
    "marked": false,
-   "change": false,
-   "remove": true
+   "change": true
   },
   {
    "name": "removed by a steward: its author may not put it back",
@@ -9610,8 +9599,7 @@
     "steward": false
    },
    "marked": false,
-   "change": false,
-   "remove": false
+   "change": false
   },
   {
    "name": "a repayment changed into an expense: marked",
@@ -9746,8 +9734,7 @@
     "steward": false
    },
    "marked": true,
-   "change": false,
-   "remove": false
+   "change": false
   },
   {
    "name": "an expense changed into a repayment: marked",
@@ -9882,8 +9869,7 @@
     "steward": false
    },
    "marked": true,
-   "change": false,
-   "remove": false
+   "change": false
   },
   {
    "name": "its amount changed: still their own",
@@ -10005,8 +9991,7 @@
     "steward": false
    },
    "marked": false,
-   "change": false,
-   "remove": true
+   "change": true
   },
   {
    "name": "everyone adds: nothing is marked",
@@ -10090,8 +10075,7 @@
     "steward": false
    },
    "marked": false,
-   "change": true,
-   "remove": true
+   "change": true
   },
   {
    "name": "expenses are off: nobody changes anything",
@@ -10162,8 +10146,714 @@
     "steward": true
    },
    "marked": false,
-   "change": false,
-   "remove": false
+   "change": false
+  }
+ ],
+ "changes": [
+  {
+   "name": "another amount, day and title",
+   "events": [
+    {
+     "id": "0141baaa3d1a1060b2277cb789caa795ecdeeda7745ad2a57bba09a0c196fbe3",
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1798360000,
+     "kind": 2110,
+     "tags": [
+      [
+       "type",
+       "transfer"
+      ],
+      [
+       "amount",
+       "2000"
+      ],
+      [
+       "unit",
+       "eur"
+      ],
+      [
+       "date",
+       "2026-12-25"
+      ],
+      [
+       "payer",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+       "2000"
+      ],
+      [
+       "share",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+       "2000"
+      ],
+      [
+       "split",
+       "amounts"
+      ],
+      [
+       "alt",
+       "Transfer of EUR 20.00"
+      ],
+      [
+       "h",
+       "kitchen"
+      ]
+     ],
+     "content": ""
+    }
+   ],
+   "setting": {
+    "on": true,
+    "who": "stewards",
+    "unit": "eur"
+   },
+   "viewer": {
+    "who": [
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+    ],
+    "steward": false
+   },
+   "draft": {
+    "type": "transfer",
+    "title": "Half of it",
+    "amount": 1000,
+    "unit": "eur",
+    "date": "2026-12-26",
+    "payers": [
+     {
+      "who": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "amount": 1000
+     }
+    ],
+    "shares": [
+     {
+      "who": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+      "amount": 1000
+     }
+    ],
+    "split": "amounts"
+   },
+   "allowed": true
+  },
+  {
+   "name": "the other one of the two paid",
+   "events": [
+    {
+     "id": "0141baaa3d1a1060b2277cb789caa795ecdeeda7745ad2a57bba09a0c196fbe3",
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1798360000,
+     "kind": 2110,
+     "tags": [
+      [
+       "type",
+       "transfer"
+      ],
+      [
+       "amount",
+       "2000"
+      ],
+      [
+       "unit",
+       "eur"
+      ],
+      [
+       "date",
+       "2026-12-25"
+      ],
+      [
+       "payer",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+       "2000"
+      ],
+      [
+       "share",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+       "2000"
+      ],
+      [
+       "split",
+       "amounts"
+      ],
+      [
+       "alt",
+       "Transfer of EUR 20.00"
+      ],
+      [
+       "h",
+       "kitchen"
+      ]
+     ],
+     "content": ""
+    }
+   ],
+   "setting": {
+    "on": true,
+    "who": "stewards",
+    "unit": "eur"
+   },
+   "viewer": {
+    "who": [
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+    ],
+    "steward": false
+   },
+   "draft": {
+    "type": "transfer",
+    "title": "",
+    "amount": 2000,
+    "unit": "eur",
+    "date": "2026-12-25",
+    "payers": [
+     {
+      "who": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+      "amount": 2000
+     }
+    ],
+    "shares": [
+     {
+      "who": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "amount": 2000
+     }
+    ],
+    "split": "amounts"
+   },
+   "allowed": true
+  },
+  {
+   "name": "with somebody else: a steward's",
+   "events": [
+    {
+     "id": "0141baaa3d1a1060b2277cb789caa795ecdeeda7745ad2a57bba09a0c196fbe3",
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1798360000,
+     "kind": 2110,
+     "tags": [
+      [
+       "type",
+       "transfer"
+      ],
+      [
+       "amount",
+       "2000"
+      ],
+      [
+       "unit",
+       "eur"
+      ],
+      [
+       "date",
+       "2026-12-25"
+      ],
+      [
+       "payer",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+       "2000"
+      ],
+      [
+       "share",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+       "2000"
+      ],
+      [
+       "split",
+       "amounts"
+      ],
+      [
+       "alt",
+       "Transfer of EUR 20.00"
+      ],
+      [
+       "h",
+       "kitchen"
+      ]
+     ],
+     "content": ""
+    }
+   ],
+   "setting": {
+    "on": true,
+    "who": "stewards",
+    "unit": "eur"
+   },
+   "viewer": {
+    "who": [
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+    ],
+    "steward": false
+   },
+   "draft": {
+    "type": "transfer",
+    "title": "",
+    "amount": 2000,
+    "unit": "eur",
+    "date": "2026-12-25",
+    "payers": [
+     {
+      "who": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "amount": 2000
+     }
+    ],
+    "shares": [
+     {
+      "who": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+      "amount": 2000
+     }
+    ],
+    "split": "amounts"
+   },
+   "allowed": false
+  },
+  {
+   "name": "into an expense: a steward's",
+   "events": [
+    {
+     "id": "0141baaa3d1a1060b2277cb789caa795ecdeeda7745ad2a57bba09a0c196fbe3",
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1798360000,
+     "kind": 2110,
+     "tags": [
+      [
+       "type",
+       "transfer"
+      ],
+      [
+       "amount",
+       "2000"
+      ],
+      [
+       "unit",
+       "eur"
+      ],
+      [
+       "date",
+       "2026-12-25"
+      ],
+      [
+       "payer",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+       "2000"
+      ],
+      [
+       "share",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+       "2000"
+      ],
+      [
+       "split",
+       "amounts"
+      ],
+      [
+       "alt",
+       "Transfer of EUR 20.00"
+      ],
+      [
+       "h",
+       "kitchen"
+      ]
+     ],
+     "content": ""
+    }
+   ],
+   "setting": {
+    "on": true,
+    "who": "stewards",
+    "unit": "eur"
+   },
+   "viewer": {
+    "who": [
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+    ],
+    "steward": false
+   },
+   "draft": {
+    "type": "expense",
+    "title": "🍕 Dinner",
+    "amount": 4250,
+    "unit": "eur",
+    "date": "2026-12-27",
+    "payers": [
+     {
+      "who": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+      "amount": 4250
+     }
+    ],
+    "shares": [
+     {
+      "who": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+      "amount": 1417,
+      "weight": 1
+     },
+     {
+      "who": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "amount": 1417,
+      "weight": 1
+     },
+     {
+      "who": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+      "amount": 1416,
+      "weight": 1
+     }
+    ],
+    "split": "equal"
+   },
+   "allowed": false
+  },
+  {
+   "name": "into an expense between the same two: a steward's",
+   "events": [
+    {
+     "id": "0141baaa3d1a1060b2277cb789caa795ecdeeda7745ad2a57bba09a0c196fbe3",
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1798360000,
+     "kind": 2110,
+     "tags": [
+      [
+       "type",
+       "transfer"
+      ],
+      [
+       "amount",
+       "2000"
+      ],
+      [
+       "unit",
+       "eur"
+      ],
+      [
+       "date",
+       "2026-12-25"
+      ],
+      [
+       "payer",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+       "2000"
+      ],
+      [
+       "share",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+       "2000"
+      ],
+      [
+       "split",
+       "amounts"
+      ],
+      [
+       "alt",
+       "Transfer of EUR 20.00"
+      ],
+      [
+       "h",
+       "kitchen"
+      ]
+     ],
+     "content": ""
+    }
+   ],
+   "setting": {
+    "on": true,
+    "who": "stewards",
+    "unit": "eur"
+   },
+   "viewer": {
+    "who": [
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+    ],
+    "steward": false
+   },
+   "draft": {
+    "type": "expense",
+    "title": "",
+    "amount": 2000,
+    "unit": "eur",
+    "date": "2026-12-25",
+    "payers": [
+     {
+      "who": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "amount": 2000
+     }
+    ],
+    "shares": [
+     {
+      "who": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+      "amount": 2000
+     }
+    ],
+    "split": "amounts"
+   },
+   "allowed": false
+  },
+  {
+   "name": "a steward changes it into an expense",
+   "events": [
+    {
+     "id": "0141baaa3d1a1060b2277cb789caa795ecdeeda7745ad2a57bba09a0c196fbe3",
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1798360000,
+     "kind": 2110,
+     "tags": [
+      [
+       "type",
+       "transfer"
+      ],
+      [
+       "amount",
+       "2000"
+      ],
+      [
+       "unit",
+       "eur"
+      ],
+      [
+       "date",
+       "2026-12-25"
+      ],
+      [
+       "payer",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+       "2000"
+      ],
+      [
+       "share",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+       "2000"
+      ],
+      [
+       "split",
+       "amounts"
+      ],
+      [
+       "alt",
+       "Transfer of EUR 20.00"
+      ],
+      [
+       "h",
+       "kitchen"
+      ]
+     ],
+     "content": ""
+    }
+   ],
+   "setting": {
+    "on": true,
+    "who": "stewards",
+    "unit": "eur"
+   },
+   "viewer": {
+    "who": [
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+    ],
+    "steward": true
+   },
+   "draft": {
+    "type": "expense",
+    "title": "🍕 Dinner",
+    "amount": 4250,
+    "unit": "eur",
+    "date": "2026-12-27",
+    "payers": [
+     {
+      "who": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+      "amount": 4250
+     }
+    ],
+    "shares": [
+     {
+      "who": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+      "amount": 1417,
+      "weight": 1
+     },
+     {
+      "who": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "amount": 1417,
+      "weight": 1
+     },
+     {
+      "who": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+      "amount": 1416,
+      "weight": 1
+     }
+    ],
+    "split": "equal"
+   },
+   "allowed": true
+  },
+  {
+   "name": "everyone adds: into an expense",
+   "events": [
+    {
+     "id": "0141baaa3d1a1060b2277cb789caa795ecdeeda7745ad2a57bba09a0c196fbe3",
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1798360000,
+     "kind": 2110,
+     "tags": [
+      [
+       "type",
+       "transfer"
+      ],
+      [
+       "amount",
+       "2000"
+      ],
+      [
+       "unit",
+       "eur"
+      ],
+      [
+       "date",
+       "2026-12-25"
+      ],
+      [
+       "payer",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+       "2000"
+      ],
+      [
+       "share",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+       "2000"
+      ],
+      [
+       "split",
+       "amounts"
+      ],
+      [
+       "alt",
+       "Transfer of EUR 20.00"
+      ],
+      [
+       "h",
+       "kitchen"
+      ]
+     ],
+     "content": ""
+    }
+   ],
+   "setting": {
+    "on": true,
+    "who": "everyone",
+    "unit": "eur"
+   },
+   "viewer": {
+    "who": [
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+    ],
+    "steward": false
+   },
+   "draft": {
+    "type": "expense",
+    "title": "🍕 Dinner",
+    "amount": 4250,
+    "unit": "eur",
+    "date": "2026-12-27",
+    "payers": [
+     {
+      "who": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+      "amount": 4250
+     }
+    ],
+    "shares": [
+     {
+      "who": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+      "amount": 1417,
+      "weight": 1
+     },
+     {
+      "who": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "amount": 1417,
+      "weight": 1
+     },
+     {
+      "who": "531fe6068134503d2723133227c867ac8fa6c83c537e9a44c3c5bdbdcb1fe337",
+      "amount": 1416,
+      "weight": 1
+     }
+    ],
+    "split": "equal"
+   },
+   "allowed": true
+  },
+  {
+   "name": "expenses are off",
+   "events": [
+    {
+     "id": "0141baaa3d1a1060b2277cb789caa795ecdeeda7745ad2a57bba09a0c196fbe3",
+     "pubkey": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+     "created_at": 1798360000,
+     "kind": 2110,
+     "tags": [
+      [
+       "type",
+       "transfer"
+      ],
+      [
+       "amount",
+       "2000"
+      ],
+      [
+       "unit",
+       "eur"
+      ],
+      [
+       "date",
+       "2026-12-25"
+      ],
+      [
+       "payer",
+       "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+       "2000"
+      ],
+      [
+       "share",
+       "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+       "2000"
+      ],
+      [
+       "split",
+       "amounts"
+      ],
+      [
+       "alt",
+       "Transfer of EUR 20.00"
+      ],
+      [
+       "h",
+       "kitchen"
+      ]
+     ],
+     "content": ""
+    }
+   ],
+   "setting": {
+    "on": false,
+    "who": "stewards",
+    "unit": "eur"
+   },
+   "viewer": {
+    "who": [
+     "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766"
+    ],
+    "steward": true
+   },
+   "draft": {
+    "type": "transfer",
+    "title": "",
+    "amount": 2000,
+    "unit": "eur",
+    "date": "2026-12-25",
+    "payers": [
+     {
+      "who": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+      "amount": 2000
+     }
+    ],
+    "shares": [
+     {
+      "who": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+      "amount": 2000
+     }
+    ],
+    "split": "amounts"
+   },
+   "allowed": false
   }
  ]
 }

@@ -102,7 +102,7 @@ What the three types mean (one table, the same function everywhere):
 - **Edit**: kind 1010 (Belfry's edit kind, N-13), `["e", <the 2110's id>]`, carrying the
   **complete** new tag set and content (not a patch). Anyone who may add an expense here may edit
   any record (trust by default, as CH-106); the activity log is the safeguard. Where only stewards may
-  add, others may remove their own repayment, not change it (§5).
+  add, others may change their own repayment (§5).
 - **Which version counts**: the newest valid 1010 dated no earlier than the 2110; two in the same
   second → the lowest id (NIP-01); without one, the 2110. An invalid edit is ignored (the previous
   version stays). An app dates an edit at least one second after the version it changes.
@@ -215,16 +215,19 @@ notifies as a to-do's does.
 - **One's own repayment** (owner, 2026-12-27): where only stewards may add, a person who is no steward may
   still record a repayment they made or received themselves, only their own: a **transfer** with its author as
   the payer or the one share. An agent's counts as its person's: one of the two is that person. In detail
-  (the agent's reading of that yes):
+  (the agent's reading of that yes, corrected by the lead the same day):
   - The apps offer it as **Settle** on the payments that person makes or receives, with the amount the account
-    works out (§6); the + stays for those who may add. The rule itself doesn't look at the amount: a part
-    paid back, sent from another app or by an agent, is as good.
+    works out filled in and free to change, for who repays in parts (§6); the + stays for those who may add.
   - It is not marked. It is one's own only while it is a transfer with them in it, both as it was added and
     as it is now: a transfer changed into something else, or the other way round, is marked.
-  - Whoever recorded it may **remove** it, and **put it back** when it was they who removed it, not a steward.
-    Changing it is for stewards; so is anything about it for the other side of the payment.
+  - Whoever recorded it may **change** it (whoever may do a thing may edit it; the history is the safeguard):
+    the amount, the day, the title, the photos, and who of the two paid. It stays a transfer between the same
+    two people; anything else is for stewards, so the editor shows them no other type and no other faces.
+  - They may **remove** it, and **put it back** when it was they who removed it, not a steward. The other side of
+    the payment changes nothing about it.
   - While expenses are off, or in an archived place, none of this is offered.
-  - Shared cases: `offers` (Settle) and `rights` (the mark, change, remove).
+  - Shared cases: `offers` (Settle) and `rights` (the mark; changing, removing, putting back) and `changes`
+    (what a change may make of it).
 - The switch's screen says who can read the amounts (UI-89 words): in a channel and in a group that isn't
   private "Every member of <belfry> can read these amounts"; in a private group "Only the people in
   <group> can read these amounts"; in a conversation "Only you and Lina can read these amounts".
@@ -237,8 +240,9 @@ notifies as a to-do's does.
 `settle(balances[currency]) → [{from, to, amount}]`: repeatedly the largest debtor pays the
 largest creditor the smaller of the two amounts; ties by ascending pubkey. At most one payment
 fewer than the people with a balance; deterministic, so every device shows the same list.
-**Settle** on a row records the transfer (type transfer, payer = from, share = to, amount, today),
-offered to the payer and the payee while expenses are on, whether they are stewards or not (§5), and asked
+**Settle** on a row records the transfer (type transfer, payer = from, share = to, today). Its amount is
+filled in with the row's and can be changed before saving, typed as any amount (§7), more than the row's too;
+it is offered to the payer and the payee while expenses are on, whether they are stewards or not (§5), and asked
 once more before it is recorded. Paying is done outside Belfry; the screen says
 "Belfry keeps the record; it moves no money."
 

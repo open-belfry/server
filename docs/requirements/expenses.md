@@ -66,7 +66,8 @@ contributed and owe to each other."
   2026-12-27: "Yes to expenses", said to this rule) → §5
 - **EXP-37** [all] Where only stewards may add, a person who is no steward may still record a repayment
   they made or received themselves, only their own (owner, 2026-12-27: "Yes to expenses", said to this
-  rule). It isn't marked; they may remove it, not change it (the agent's reading). → §5
+  rule). It isn't marked. They may change and remove it, as long as it stays a transfer between the same two
+  people; Settle fills in the amount and lets it be changed, for who repays in parts. (the lead, 2026-12-27) → §5
 - **EXP-36** [all] An app offers to turn expenses on only at a belfry whose belfry.json says
   `"expenses": true`; a place that has them on keeps them whatever it says. (the lead, 2026-12-27) → §5
 - **EXP-34** [apps] The switch says who can read the amounts, in UI-89's words: every member of the
