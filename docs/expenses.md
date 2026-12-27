@@ -184,8 +184,10 @@ notifies as a to-do's does.
   `"expenses": true` where it is on; absent = no (`EXPENSES=1` in its settings,
   off by default). Without it an app shows no switch in any place of that belfry, private conversations
   included, and `POST /api/v1/group-meta` answers `409 expenses_off` to turning it on. It guards only
-  turning it on: a place that has expenses on keeps showing them and taking records, whatever the flag
-  says, or an account would vanish when belfry.json can't be read.
+  turning it on. A place that has expenses on keeps showing them and taking records, and its currency, who
+  may add and turning it off can still be changed, in the app and through `/group-meta`, whatever the flag
+  says: an account must not vanish because belfry.json can't be read. Once turned off there, it can't be
+  turned on again without the flag.
 - **When a belfry gets the flag** (the lead, 2026-12-27), never because the web is ready alone:
   - openbelfry.org: as a try, once the owner has said yes to the screens and has been told what older phones
     show there (§8);

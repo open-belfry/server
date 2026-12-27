@@ -475,6 +475,30 @@ def test_group_meta_turns_expenses_on_and_keeps_them(rsvc, cw):
         assert len(cw.grp.events) == n
 
 
+def test_group_meta_changes_expenses_that_are_on_without_the_flag(rsvc, cw):
+    """docs/expenses.md §5: the belfry's flag guards turning them on, nothing else. What counts is
+    the latest event that carries the tag, though an older app's 9002 came after it without one."""
+    ada = member(rsvc, "ada@belfry.test", "Ada")
+    bea = member(rsvc, "bea@belfry.test", "Bea")
+    cw.put(ada, 9007, [["h", "pod-garden"]])
+    cw.put(cw.gkey, 9000, [["h", "pod-garden"], ["p", pk(bea), "admin"]])
+    cw.put(cw.gkey, 9002, [["h", "pod-garden"], ["expenses", "stewards", "eur"]])
+    cw.put(cw.gkey, 39000, [["d", "pod-garden"], ["name", "Garden"], ["closed"]])
+
+    def say(c, who, unit):
+        return meta_post(c, bea, {"channel": "pod-garden", "expenses": {"who": who, "unit": unit}})
+
+    with TestClient(create_app(rsvc)) as c:
+        assert say(c, "stewards", "gbp").status_code == 200
+        assert say(c, "everyone", "gbp").status_code == 200
+        assert ["expenses", "everyone", "gbp"] in cw.grp.events[-1]["tags"]
+        assert say(c, "off", "gbp").status_code == 200
+        off = cw.grp.events[-1]
+        off["created_at"] = max(e["created_at"] for e in cw.grp.events) + 1
+        r = say(c, "everyone", "gbp")  # once off, turning it on again needs the flag
+        assert r.status_code == 409 and r.json()["error"] == "expenses_off"
+
+
 def test_peek_records_nothing(rsvc, cw):
     ada = member(rsvc, "ada@belfry.test", "Ada")
     bea = member(rsvc, "bea@belfry.test", "Bea")
