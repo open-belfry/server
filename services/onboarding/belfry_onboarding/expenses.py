@@ -121,16 +121,21 @@ def told(e: dict[str, Any], who: str) -> dict[str, str]:
         return {}
     named = {"expense": "an expense", "income": "an income", "transfer": "a transfer"}[rec["type"]]
     unit = rec["unit"]
-    head = f"{who} added {rec['title'] or named}, {money(rec['amount'], unit)}"
+    # a transfer's title is often a sentence of its own ("Ben paid Ana back"): it comes last
+    transfer = rec["type"] == "transfer"
+    head = (
+        f"{who} added {named if transfer else rec['title'] or named}, {money(rec['amount'], unit)}"
+    )
+    last = f" · {rec['title']}" if transfer and rec["title"] else ""
     out = {}
     for k, n in effect(rec).items():
         if k == e.get("pubkey"):
             continue
-        if rec["type"] == "transfer":
+        if transfer:
             line = "from you" if k in rec["payers"] else "to you"
         elif n:
             line = f"you {'are owed' if n > 0 else 'owe'} {money(abs(n), unit)}"
         else:
             line = "you are even"
-        out[k] = f"{head} · {line}"
+        out[k] = f"{head} · {line}{last}"
     return out

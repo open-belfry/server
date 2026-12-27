@@ -244,6 +244,10 @@ def test_what_people_are_told():
         "Ana added 🍕 Dinner, €42.50 · you owe €14.16",
         "Ana added 🍕 Dinner, €42.50 · you owe €14.17",
     ]
+    back = next(c["event"] for c in V["read"] if c["name"] == "a transfer without a title")
+    assert list(expenses.told(back, "Ben").values()) == ["Ben added a transfer, €20.00 · to you"]
+    named = expenses.told({**back, "content": "Ben paid Ana back"}, "Ben")
+    assert list(named.values()) == ["Ben added a transfer, €20.00 · to you · Ben paid Ana back"]
     assert expenses.money(4250, "kwd") == "KWD 4.250" and expenses.money(5, "jpy") == "JPY 5"
     assert expenses.told({**dinner, "tags": dinner["tags"][1:]}, "Ana") == {}
 

@@ -71,7 +71,9 @@ What the three types mean (one table, the same function everywhere):
 | income | who received the money | whom it belongs to | payer −, share + |
 | transfer | who gave | who received (exactly one share, one payer, not the same person) | payer +, share − |
 
-"Settle" in the app records a transfer (§6). Nothing else is special about it.
+"Settle" in the app records a transfer (§6). An editor may fill in a transfer's title ("Ben paid Ana back"): it
+is stored and everybody reads it, so real names only, never "You" nor a stand-in for somebody without a name
+(then it stays empty and each app says who paid whom in its own words). Settle sends no title.
 
 **Valid record** (anything else is dropped, never "repaired"; the shared cases pin every one):
 - exactly one `type`, `amount`, `unit` and `date`; `amount`: 1 to 12 digits, no zero in front;
@@ -146,7 +148,8 @@ What the three types mean (one table, the same function everywhere):
 One account per place, as one to-do list per place. A new trip = a new group.
 
 Who is told: only the people in a new record, never its author, as a mention: "Ana added 🍕 Dinner,
-€42.50 · you owe €14.17". In a channel or open group the belfry words it; in a private conversation
+€42.50 · you owe €14.17"; a transfer's title comes last ("Ben added a transfer, €20.00 · to you · Ben paid
+Ana back"). In a channel or open group the belfry words it; in a private conversation
 the copies to those people are ordinary ones and all others carry `["silent","1"]`; in a private group
 it is the group's usual "New message". An edit, a removal and the setting tell nobody; a comment
 notifies as a to-do's does.
@@ -230,7 +233,10 @@ notifies as a to-do's does.
     (what a change may make of it).
 - The switch's screen says who can read the amounts (UI-89 words): in a channel and in a group that isn't
   private "Every member of <belfry> can read these amounts"; in a private group "Only the people in
-  <group> can read these amounts"; in a conversation "Only you and Lina can read these amounts".
+  <group> can read these amounts"; in a conversation "Only you and Lina can read these amounts". These two only
+  where that is so: with an agent the belfry runs or a guest in it, or where what is written there isn't end-to-end
+  encrypted, it says "Your belfry can read these amounts", with the lock the place's own top bar shows then
+  (§3 is about places without those).
 
 ## 6. Balances and settling: one pure function
 
