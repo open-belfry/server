@@ -165,7 +165,8 @@ def test_pay_through_mollie_end_to_end(mollie, keycast):
         assert len(m.made) == 1  # the open payment is reused
         # the hook: not an id → 400; an id the belfry never made → 200, Mollie never asked
         assert hook(c, "nope").status_code == 400
-        assert said(c, "tr_someoneelse") == "unknown" and m.reads == []
+        assert said(c, "tr_someoneelse") == "unknown"
+        assert "tr_someoneelse" not in m.reads  # (the sales round may have read the open one)
         # still open: nothing
         assert said(c, "tr_fake1") == "open"
         assert sales.store(rsvc).order(oid)["state"] == "pending"
