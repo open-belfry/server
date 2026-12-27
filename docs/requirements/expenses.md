@@ -70,8 +70,9 @@ contributed and owe to each other."
 ## Privacy and the rest
 - **EXP-40** [all] In a private group or conversation every record, edit, removal, comment and
   receipt photo is end-to-end encrypted like its messages; the belfry reads none of it. → §3
-- **EXP-41** [apps] Local first: recorded on the device, shown at once, sent from the outbox, with
-  the message ticks (UI-71…80). → §7
+- **EXP-41** [apps] Local first: recorded on the device, shown at once, sent from the outbox; it says
+  when it is waiting to be sent or not sent, and has no delivered or read ticks, like a to-do
+  (UI-71…80). → §7
 - **EXP-42** [all] The date of an expense is a calendar day, the same in every time zone. → §7
 - **EXP-43** [all] Older apps show nothing and break nothing; other Nostr clients show the `alt`
   text. → §8

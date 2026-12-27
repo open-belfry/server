@@ -221,8 +221,9 @@ like the header's other icons (owner, 2026-12-27). A currency with no short sign
 
 ## 7. Local first, files, dates
 
-- Recorded on the device at once, shown at once, sent from the outbox; ticks as for messages
-  (UI-71…80). Offline edits: §2.
+- Recorded on the device at once, shown at once, sent from the outbox. Until it is out it
+  says "Waiting to be sent", or "Not sent" with Try again; no delivered or read ticks, as to-dos have
+  none (UI-71…80). Offline edits: §2.
 - Receipt photos: the place the photo was taken (EXIF) is stripped before the upload; imeta on the 2110,
   uploaded first, encrypted where the place is (AES-256-GCM,
   docs/encrypted.md); at most 4.
