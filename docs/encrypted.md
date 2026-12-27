@@ -181,6 +181,13 @@ signature; compute the rumor's id. Accept only when
 - the rumor's people equal the key's `p` tags (people) / its `h` equals the key's (group), and
   in a group the outer event's `pubkey` equals `rumor.pubkey`.
 
+**Dated ahead** (belfry-encryption and the lead, 2026-12-27): the relay holds only the outer 8572 to its
+clock, so a rumor that sets a state (2101, a 1010 on a to-do or an expense, 2110, 31925, 30078) and whose
+`created_at` is more than 300 seconds later than that of the 8572 it came in (in a people conversation: the
+copy that arrived) is dropped, never corrected. Dated years ahead it would beat every later change for good.
+Both dates come from the same device and a late one has a later outer date, so an honest rumor never fails.
+Expenses have it from the start; the apps add it for the other kinds with their next work on this part.
+
 The author's lists may not be loaded yet: keep the event and retry; never mark it seen on that
 failure. Bad signature or a copy that does not open with the right `k`: drop.
 
@@ -935,16 +942,14 @@ conversation:
   conversation is defined by its `p` set); unclaim / unassign clear the assignee only when it is
   that person; apps compare kept / dropped, not the drop reason's words.
 
-### 30c. Expenses in any private conversation (2026-12-27; wording for the lead's review)
+### 30c. Expenses in any private conversation (2026-12-27)
 
 docs/expenses.md. In any people conversation of two or more: 2110 (a record), 1010 whose `e` is a 2110 (its
 edits, removal), 2103 with `["k", "2110"]` (a comment) and 30078 with `["d", "belfry:expenses"]` (the
 switch and the currency; a rumor by an account, not the device-signed 30078 of the relay). The rule of
 §30b: `p` exactly the conversation's people, no `h`, the author one of them, else dropped. Outer
 `["silent","1"]` on every copy but those of a new 2110 to the other people in it: the relay can tell whom
-a new record concerns, never what it says. **Dates**: one whose `created_at` is more than 300 seconds
-later than its own 8572's is dropped, in a private group too. (belfry-encryption asks for this rule on every
-rumor that sets a state, 2101 and 31925 included: for the lead to decide.)
+a new record concerns, never what it says. Dates: the rule of §6 (dated ahead), here for all four kinds.
 
 ## 31. An agent the belfry runs (2026-12-17)
 

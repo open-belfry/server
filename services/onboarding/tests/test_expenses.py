@@ -143,6 +143,39 @@ def test_what_an_app_writes_counts(c):
     )
 
 
+@pytest.mark.parametrize("c", V["settings"], ids=lambda c: c["name"])
+def test_whether_expenses_are_on(c):
+    said = []
+    for e in c["events"]:
+        tags = [t for t in e["tags"] if t[0] == "expenses"]
+        if len(tags) != 1 or len(tags[0]) < 3:
+            continue
+        _, who, unit = tags[0][:3]
+        if expenses.setting_tag({"who": who, "unit": unit}) is None:
+            continue
+        if c["people"] is None:
+            ok = e["kind"] in (9007, 9002, 39000)
+        else:
+            ok = e["kind"] == 30078 and ["d", "belfry:expenses"] in e["tags"] and who != "stewards"
+            ok = ok and place_ok(e, c["people"])
+        if ok:
+            said.append((-e["created_at"], e["id"], who, unit))
+    if not said:
+        assert c["setting"] is None
+        return
+    _, _, who, unit = min(said)
+    want = {"on": who != "off", "who": "stewards" if who == "off" else who, "unit": unit}
+    assert c["setting"] == want
+
+
+@pytest.mark.parametrize("c", V["silent"], ids=lambda c: c["name"])
+def test_whose_copy_is_silent(c):
+    e = c["event"]
+    concerned = {t[1] for t in e["tags"] if t[0] in ("payer", "share")} - {e["pubkey"]}
+    told = concerned if e["kind"] == 2110 else set()
+    assert c["copies"] == {k: k not in told for k in c["copies"]}
+
+
 def test_the_setting():
     assert expenses.setting_tag({"who": "stewards", "unit": "eur"}) == [
         "expenses",

@@ -467,10 +467,6 @@ def test_group_meta_turns_expenses_on_and_keeps_them(rsvc, cw):
         assert len(cw.grp.events) == n
 
 
-def test_a_channel_with_only_expenses_is_not_empty():
-    assert 2110 in checkin.CONTENT_KINDS
-
-
 def test_peek_records_nothing(rsvc, cw):
     ada = member(rsvc, "ada@belfry.test", "Ada")
     bea = member(rsvc, "bea@belfry.test", "Bea")

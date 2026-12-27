@@ -182,6 +182,22 @@ def delete_post(c, key, data):
     )
 
 
+@pytest.mark.parametrize(
+    "kind", [2100, 2110, 8572], ids=["a to-do", "an expense", "something in a private group"]
+)
+def test_a_group_with_only_this_in_it_is_not_deleted(rsvc, cw, keycast, kind):
+    ada = member(rsvc, "ada@belfry.test", "Ada")
+    bea = member(rsvc, "bea@belfry.test", "Bea")
+    cy = member(rsvc, "cy@belfry.test", "Cy")
+    garden(cw, ada, bea, cy)
+    with TestClient(create_app(rsvc)) as c:
+        assert checkin.is_empty(rsvc, POD) is True
+        cw.put(cy, kind, [["h", POD]], "x")
+        r = delete_post(c, bea, {"channel": POD})
+        assert r.status_code == 409 and r.json()["error"] == "not_empty"
+        assert not any(e["kind"] == 9008 for e in cw.grp.events)
+
+
 def test_delete_an_empty_channel_archive_one_with_messages(rsvc, cw, keycast):
     """Xavier, 2026-11-17: Settings → Channels deletes an empty channel, archives the others."""
     ada = member(rsvc, "ada@belfry.test", "Ada")

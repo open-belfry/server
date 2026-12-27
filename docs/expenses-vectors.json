@@ -7312,6 +7312,103 @@
    }
   },
   {
+   "name": "an older app renames the channel without the tag, and the relay copies that: still on",
+   "events": [
+    {
+     "id": "27e0a1b8241a49aeafe5e1ac64a146116a6dc3d9588d64ee203607def141daaa",
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1798360005,
+     "kind": 9002,
+     "tags": [
+      [
+       "h",
+       "kitchen"
+      ],
+      [
+       "name",
+       "Kitchen"
+      ],
+      [
+       "expenses",
+       "everyone",
+       "gbp"
+      ]
+     ],
+     "content": ""
+    },
+    {
+     "id": "5b59d9a85104557f0937357a692501f72cfa338332abb64b441a11bc655ba100",
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1798360005,
+     "kind": 39000,
+     "tags": [
+      [
+       "d",
+       "kitchen"
+      ],
+      [
+       "name",
+       "Kitchen"
+      ],
+      [
+       "expenses",
+       "everyone",
+       "gbp"
+      ]
+     ],
+     "content": ""
+    },
+    {
+     "id": "b4beac79a50259a8fda62801b4dbf44630a9633b1bcd15d56ee821eefed26efc",
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1798360009,
+     "kind": 9002,
+     "tags": [
+      [
+       "h",
+       "kitchen"
+      ],
+      [
+       "name",
+       "Kitchen"
+      ],
+      [
+       "about",
+       "New"
+      ]
+     ],
+     "content": ""
+    },
+    {
+     "id": "a130b9e185f0322f40e9d20822ab176d3a5960ffb42678d037563855d557d9be",
+     "pubkey": "1b84c5567b126440995d3ed5aaba0565d71e1834604819ff9c17f5e9d5dd078f",
+     "created_at": 1798360009,
+     "kind": 39000,
+     "tags": [
+      [
+       "d",
+       "kitchen"
+      ],
+      [
+       "name",
+       "Kitchen"
+      ],
+      [
+       "about",
+       "New"
+      ]
+     ],
+     "content": ""
+    }
+   ],
+   "people": null,
+   "setting": {
+    "on": true,
+    "who": "everyone",
+    "unit": "gbp"
+   }
+  },
+  {
    "name": "turned off, the currency kept",
    "events": [
     {

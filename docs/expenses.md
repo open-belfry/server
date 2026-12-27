@@ -105,7 +105,7 @@ What the three types mean (one table, the same function everywhere):
 - **Which version counts**: the newest valid 1010 dated no earlier than the 2110; two in the same
   second → the lowest id (NIP-01); without one, the 2110. An invalid edit is ignored (the previous
   version stays). An app dates an edit at least one second after the version it changes.
-- **Dates inside an 8572**: the relay holds only the outer 8572 to its clock. A 2110, 1010, 2103 or 30078
+- **Dates inside an 8572** (docs/encrypted.md §6, "Dated ahead"): the relay holds only the outer 8572 to its clock. A 2110, 1010, 2103 or 30078
   whose own `created_at` is more than 300 seconds later than that of the 8572 it came in (in a private
   conversation, the copy that arrived) is dropped, never corrected: one dated years ahead would
   otherwise beat every later edit for good. In the clear nothing is dropped for its date: the next edit is
@@ -169,7 +169,9 @@ notifies as a to-do's does.
   currencies shows a balance for each, never converted.
 - **Channel and group**: on the group's kind 9002, `["expenses", "stewards" | "everyone", "<unit>"]`;
   `["expenses", "off", "<unit>"]` or no tag at all = off (the default). Read like `archived`: of the 9007 /
-  9002 / 39000, the latest that carries the tag wins; every 9002 keeps it (N-35). Set by the
+  9002 / 39000, the latest that carries the tag wins; every 9002 keeps it (N-35). An older app that
+  changes the channel's name sends a 9002 without the tag, and the relay's 39000 then lacks it too: the
+  setting stays as it was, so an app reads the 9002s and not only the 39000 (a shared case). Set by the
   place's stewards; a steward by role through `POST /api/v1/group-meta` with `"expenses": {"who":
   "stewards" | "everyone" | "off", "unit": "eur"}`. A private group's 9002 is in clear: the relay sees that expenses are on, never
   any amount.
@@ -251,6 +253,7 @@ equally between Ana, Tom and Lina: €14.17 · €14.17 · €14.16").
 - `POST /group-meta` takes `expenses` (§5) and keeps the tag on every later change; the answer carries it
   when it was sent.
 - Push: a new 2110 tells the people in it (§3); a comment's notification and e-mail digest open the expense.
-- A channel that holds only expenses is not "empty" and can't be deleted as such.
+- A channel that holds only expenses is not "empty" and can't be deleted as such; since the same change
+  neither can one with only to-dos (2100), nor a private group with anything written in it (8572).
 - The relay monitor names the kind; belfry.json lists the skill. `belfry_onboarding/expenses.py`.
 - Nothing changes on the relays or the signer: they carry and sign any kind.

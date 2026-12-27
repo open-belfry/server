@@ -792,8 +792,10 @@ def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
 DELETE_PATH = "/api/group-delete"
 POWERS_PATH = "/api/group-powers"
 # what people post in a group: an empty group has none of these (its own metadata, roles, web
-# setting, labels and reactions don't count)
-CONTENT_KINDS = [9, 10, 11, 12, 20, 1063, 1068, 1111, 2110, 9802, 30023, 31922, 31923]
+# setting, labels and reactions don't count). 2100 a to-do, 2110 an expense; 8572 anything written
+# in a private group: the belfry can't tell what it is, so such a group is never empty
+CONTENT_KINDS = [9, 10, 11, 12, 20, 1063, 1068, 1111, 2100, 2110, 8572, 9802]
+CONTENT_KINDS += [30023, 31922, 31923]
 
 
 def is_empty(svc: Services, group: str) -> bool:
