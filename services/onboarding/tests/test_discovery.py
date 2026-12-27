@@ -42,6 +42,15 @@ def test_discovery_document(services, client, monkeypatch):
     assert doc["skills"]["steward"] == BASE + "/skills/steward.md"
 
 
+def test_expenses_are_named_only_where_the_belfry_has_them(services):
+    """docs/expenses.md §5: absent = apps don't offer to turn them on; off by default."""
+    from belfry_onboarding import discovery
+
+    assert "expenses" not in discovery.document(services.settings)
+    services.settings.expenses = True
+    assert discovery.document(services.settings)["expenses"] is True
+
+
 def test_bunker_links_are_named_only_where_they_can_work(services):
     """remote_apps.bunker: the belfry's own register (the endpoint and its Hub are only there)
     and a bunker relay to put in the link."""

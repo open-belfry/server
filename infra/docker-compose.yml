@@ -764,6 +764,8 @@ services:
       # device lists (kind 8570) the belfry publishes; both off / 1 until switched per belfry
       ENCRYPTED_FORMAT: ${ENCRYPTED_FORMAT:-1}
       DEVICE_LISTS: ${DEVICE_LISTS:-0}
+      # docs/expenses.md §5: 1 once this belfry's own chat shows expenses (belfry.json "expenses")
+      EXPENSES: ${EXPENSES:-0}
       # docs/outside-messages.md: NIP-17 / NIP-04 messages with people outside the belfry
       OUTSIDE_MESSAGES: ${OUTSIDE_MESSAGES:-0}
       OUTSIDE_RELAYS: ${OUTSIDE_RELAYS:-wss://relay.damus.io wss://nos.lol wss://relay.primal.net}

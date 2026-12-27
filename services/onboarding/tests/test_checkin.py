@@ -448,6 +448,14 @@ def test_group_meta_turns_expenses_on_and_keeps_them(rsvc, cw):
     cw.put(cw.gkey, 9000, [["h", "pod-garden"], ["p", pk(cy)]])
     on = {"channel": "pod-garden", "expenses": {"who": "stewards", "unit": "eur"}}
     with TestClient(create_app(rsvc)) as c:
+        # only where the belfry says it has them (belfry.json "expenses"); off is always taken
+        n = len(cw.grp.events)
+        r = meta_post(c, bea, on)
+        assert r.status_code == 409 and r.json()["error"] == "expenses_off"
+        assert len(cw.grp.events) == n
+        off = {**on, "expenses": {"who": "off", "unit": "eur"}}
+        assert meta_post(c, bea, off).status_code == 200
+        rsvc.settings.expenses = True
         assert meta_post(c, cy, on).status_code == 403
         r = meta_post(c, bea, on)
         assert r.status_code == 200, r.text

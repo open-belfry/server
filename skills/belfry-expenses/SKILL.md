@@ -28,7 +28,8 @@ Then check:
 1. **Expenses are on here, and your person may add them.** The setting is the tag
    `["expenses", "stewards" | "everyone" | "off", "<unit>"]` of the newest event that carries one, of
    `{"kinds": [9002, 9007], "#h": ["<group id>"]}` and `{"kinds": [39000], "#d": ["<group id>"]}`. No tag
-   or `off`: don't add; say that a steward turns it on in the place's Settings. `stewards`: only when the
+   or `off`: don't add; say that a steward turns it on in the place's Settings, or, when belfry.json has no
+   `"expenses": true`, that this belfry doesn't have expenses yet. `stewards`: only when the
    person you act for is one. In a private conversation: the newest kind 30078 message of the
    conversation with `["d", "belfry:expenses"]`; any of its people may turn it on in its Settings, not you.
 2. **Everybody in it is in this place.** Payers and shares are people of the channel, group or

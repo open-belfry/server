@@ -198,6 +198,9 @@ class Settings(BaseSettings):
     # docs/encrypted.md §12: the format apps write in encrypted conversations, given in
     # belfry.json "encrypted": 1 (docs/sealed.md) or 3 (a key per conversation). One way.
     encrypted_format: int = Field(default=1, alias="ENCRYPTED_FORMAT")
+    # docs/expenses.md §5: this belfry's own chat shows expenses, so apps may offer to turn them
+    # on here (belfry.json "expenses": true); off until it does
+    expenses: bool = Field(default=False, alias="EXPENSES")
 
     @field_validator("encrypted_format", mode="before")
     @classmethod

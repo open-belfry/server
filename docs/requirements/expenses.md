@@ -64,6 +64,8 @@ contributed and owe to each other."
 - **EXP-35** [apps] Where only stewards may add, a record another person of the place sent from another
   app still counts, marked, so every device shows the same totals; a steward can remove it. (to
   confirm) → §5
+- **EXP-36** [all] An app offers to turn expenses on only at a belfry whose belfry.json says
+  `"expenses": true`; a place that has them on keeps them whatever it says. (the lead, 2026-12-27) → §5
 - **EXP-34** [apps] The switch says who can read the amounts, in UI-89's words: every member of the
   belfry in a channel and in any group that isn't private, a closed one included. → §5
 
@@ -74,7 +76,9 @@ contributed and owe to each other."
   when it is waiting to be sent or not sent, and has no delivered or read ticks, like a to-do
   (UI-71…80). → §7
 - **EXP-42** [all] The date of an expense is a calendar day, the same in every time zone. → §7
-- **EXP-43** [all] Older apps show nothing and break nothing; other Nostr clients show the `alt`
+- **EXP-43** [all] Older apps show no expense in the feed, change no message or to-do, and don't break. What
+  they do show (two wrongly worded lines in a channel's activity log, and in private places a push "New
+  message" with nothing new behind it) is listed in the contract. Other Nostr clients show the `alt`
   text. → §8
 - **EXP-50** [all] An agent adds, edits and removes records with skills/belfry-expenses; it never
   guesses an amount, the payer or the split, asks when one is not clear, and says what

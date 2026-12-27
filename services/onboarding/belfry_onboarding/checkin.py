@@ -763,6 +763,8 @@ def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
             raise ApiError(
                 422, "invalid", 'expenses: {"who": "stewards" | "everyone" | "off", "unit": "eur"}.'
             )
+        if tag[1] != "off" and not getattr(svc.settings, "expenses", False):
+            raise ApiError(409, "expenses_off", "This belfry doesn't have expenses yet.")
         tags = [t for t in tags if t[0] != "expenses"] + [tag]
     if ARCHIVED in data:
         # always said, "0" too: the latest 9002 that says anything about it wins

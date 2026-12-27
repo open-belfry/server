@@ -253,6 +253,8 @@ def document(settings: Any) -> dict[str, Any]:
         # docs/encrypted.md §12: the format apps write in encrypted conversations (1 = the
         # letterbox keys of docs/sealed.md, 3 = a key per conversation); they read both
         "encrypted": {"format": 3 if getattr(settings, "encrypted_format", 1) == 3 else 1},
+        # docs/expenses.md §5: apps offer to turn expenses on only where this is true
+        **({"expenses": True} if getattr(settings, "expenses", False) else {}),
         # docs/outside-messages.md: members are reachable from any Nostr client (NIP-17,
         # NIP-04) on these relays; left out when the belfry has it off
         "outside": _outside(settings),

@@ -180,6 +180,17 @@ notifies as a to-do's does.
   everyone in it may add. Wire: NIP-78, a rumor of kind 30078 with `["d", "belfry:expenses"]`,
   `["expenses", "everyone" | "off", "<unit>"]` and the conversation's `p` set; whoever wrote it, the
   newest wins (same second: lowest id). Shown as a line ("Ana turned on expenses").
+- **Offered only where the belfry has it** (the lead, 2026-12-27): `/.well-known/belfry.json` carries
+  `"expenses": true` once that belfry's own chat shows expenses; absent = no (`EXPENSES=1` in its settings,
+  off by default). Without it an app shows no switch in any place of that belfry, private conversations
+  included, and `POST /api/v1/group-meta` answers `409 expenses_off` to turning it on. It guards only
+  turning it on: a place that has expenses on keeps showing them and taking records, whatever the flag
+  says, or an account would vanish when belfry.json can't be read.
+- **Dating a change of the switch** (no rule of its own): an app dates it at least one second after the
+  last setting it knows of that place. A 30078 rumor follows "Dated ahead" (docs/encrypted.md §6): more than
+  300 seconds later than its own 8572, it is dropped. So when the last setting lies so far ahead that the
+  new one would be dropped, the app doesn't send it and says "It was last changed on a device whose clock
+  is ahead. Try again in a few minutes.", as for an edit (§2).
 - **Turning it off** hides the + entry and the header icon for new records; the account stays
   readable from the place's menu and nothing is deleted.
 - **Only people of the place can add, from any app or through their agent** (owner, 2026-12-27: "Only
@@ -235,11 +246,39 @@ like the header's other icons (owner, 2026-12-27). A currency with no short sign
 
 ## 8. Older apps and other clients
 
-- Belfry apps that don't know 2110: in a channel they don't ask for it and show nothing; inside an
-  8572 they drop the unknown rumor quietly (as checked for personal to-dos, §30). People on an
-  older app see no expenses; nothing breaks. (Read in the web chat's code of 2026-12-27: it drops them; the
-  phones are not checked.) The first build that knows expenses reads the conversations once again, so
-  that records which came while the app was older appear.
+- **The web chat of the older layout** (chat `fc9a487`, 2026-12-27; read, not run):
+  - *2110 in a channel or open group*: never asked for (`KINDS_GROUPS`, src/core/sync.ts:22): nothing shown.
+  - *2110 in a private group*: opened and kept in the store, shown nowhere: the feed takes kind 9, the
+    activity log leaves out kinds it doesn't know (`logItem`, src/ui/ChannelInfo.tsx).
+  - *2110 and the 30078 switch in a private conversation*: dropped without a word (`fromRumor`,
+    src/core/dm.ts). The first build that knows expenses reads the conversations once again, so they appear.
+  - *1010 and 2103*: they change no message and no to-do (an edit is looked up by its target; in a
+    conversation src/core/convtodos.ts skips one that names no to-do). **But a channel's or group's activity
+    log words them wrongly**: "edited a message" with the expense's title, and "commented on a to-do" with
+    the comment (src/ui/ChannelInfo.tsx, `case 1010`, `case 2103`). No amount shows there.
+  - No crash and no "can't be read" found on these paths.
+- **iPhone** (belfry-ios, 2026-12-27, main `51eb486` = build 29972676 on private TestFlight; read, not run; the
+  older build of the public TestFlight group was not read):
+  - *2110*: in a channel or open group never asked for (Net/SyncEngine.swift:13); in a private group kept in
+    the store and shown nowhere (Enc/EncEngine.swift:981-1004); in a private conversation dropped
+    (DM/GiftWrap.swift:181). No feed line, no unread, no last line.
+  - *1010 and 2103*: change no message and no to-do. **The Log words them wrongly, as the web's does**: "edited a
+    message" and "commented on a todo" (Model/ChannelLog.swift:56, :65). In a private group a 30078 rumor
+    would read "changed a setting"; expenses send none there.
+  - No place found that crashes. The notice about messages waiting for a key counts an 8572 before its kind
+    can be known, so an expense counts there like a message.
+  - *Push*: shows the belfry's words; a tap on `#c/<id>/expense/<id>` only opens the app.
+  - *The version that knows expenses has to read again*: 2110 on the groups relay from the beginning once
+    (its reading mark has moved past them), and the 8572s of conversations once (as was done for to-dos,
+    DM/DirectMessages.swift:278-283).
+- **Android as released**: asked, not answered yet.
+- `k` is not looked at by the released iPhone app: only the `e` keeps an expense's 1010 off messages and to-dos.
+  So its `e` always names the 2110, never a message or a to-do.
+- **Pushes, on any app**: in a channel or open group the belfry writes the words itself ("Ana added …"), so an
+  older app shows a full sentence. In a private group or conversation the belfry can't read what came: the
+  push says "New message", and an older app then has nothing new to show. The sender can't tell which app
+  the others have, so nothing on the wire prevents it; an edit and a removal are silent.
+- That is why a belfry says when it has expenses (§5).
 - Other Nostr clients that do show unknown kinds show the `alt` text.
 
 ## 9. The skill `skills/belfry-expenses` (served at `/skills/expenses.md`)
