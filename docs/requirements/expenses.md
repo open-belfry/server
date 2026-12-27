@@ -15,7 +15,9 @@ contributed and owe to each other."
   Don't use the exact same layout." (owner, 2026-12-27) → docs/expenses.md, canvas expenses/*
 - **EXP-2** [all] They work in a channel, a group and a private conversation. "Should work in a
   private conversion or group conversation or any channel." (owner, 2026-12-27) One account per
-  place. Not in Notes to myself. → §3
+  place: "a new trip is a new group." (owner, 2026-12-27) Not in Notes to myself. → §3
+- **EXP-5** [apps] The icon is the place's currency sign in the frame of a receipt. "Use the currency
+  as icon is ok but maybe in a receipt 🧾 type of frame." (owner, 2026-12-27) → §6b
 - **EXP-3** [all] Three kinds of record, the same record with another type: expense, income,
   transfer. "Add ability to record expense income or transfer." (owner, 2026-12-27) → §1
 - **EXP-4** [all] Belfry moves no money, and the screens say so where settling is offered.
@@ -24,8 +26,9 @@ contributed and owe to each other."
 ## Money
 - **EXP-10** [all] Amounts are whole numbers in the currency's smallest unit, never decimals on
   the wire; the currency is its ISO 4217 code. (lead, 2026-12-27) → §1
-- **EXP-11** [all] Several currencies in one place: a balance per currency, never converted by
-  Belfry. → §6
+- **EXP-11** [all] The currency is a setting of the place, not a question in each record: "Currency
+  should be a setting." (owner, 2026-12-27) A record keeps the currency it was made in; if the
+  setting changes, a balance per currency, never converted by Belfry. → §5, §6
 - **EXP-12** [all] A split is equally, in parts or in amounts. "Add the option to split equally
   between selected participants or in parts or amounts." (owner, 2026-12-27) Left-over cents go by
   one fixed rule (the payer first, then by key order); readers never recompute shares. → §1
@@ -42,15 +45,17 @@ contributed and owe to each other."
   2026-12-27) → web: src/ui/Meeting.tsx PeoplePicker, to be shared
 - **EXP-21** [all] Somebody who left keeps their balance and their name, and can still be settled
   with. → §4
-- **EXP-22** [all] Somebody without an account: a stand-in name in the account, linkable later to
-  a person. (to confirm: open question to the owner) → §4
+- **EXP-22** [all] Only people of the place can be in an expense; nobody is invited or added from
+  expenses. "Don't invite from the expenses app. It should only be based on who is in the
+  conversation / group" (owner, 2026-12-27). So no names without an account. → §4
 
 ## Who may
 - **EXP-30** [all] Expenses are off by default; a place's settings turn them on, then ask who may
   add: stewards (default) or everyone. "If toggle on, then as a setting ask who can post an
   expense (default stewards but could also be everyone)." (owner, 2026-12-27) → §5
-- **EXP-31** [all] In a private conversation (no stewards) any person turns it on or off, and once
-  on, everyone in it may add. (to confirm) → §5
+- **EXP-31** [all] One person turns it on for all: "only one admin of the group or one of the
+  conversation participants need to turn it on for all." (owner, 2026-12-27) In a private
+  conversation everyone in it may then add. → §5
 - **EXP-32** [all] Whoever may add may edit and remove any record; every change is in its history,
   and a removed record can be restored. Trust by default, as CH-106. (to confirm) → §2
 - **EXP-33** [apps] A record by somebody who may not add still counts, marked, so every device
@@ -67,6 +72,6 @@ contributed and owe to each other."
 - **EXP-43** [all] Older apps show nothing and break nothing; other Nostr clients show the `alt`
   text. → §8
 - **EXP-50** [all] An agent adds, edits and removes records with skills/belfry-expenses; it never
-  guesses an amount, a currency, the payer or the split, asks when one is not clear, and says what
+  guesses an amount, the payer or the split, asks when one is not clear, and says what
   it recorded. "Make sure there is a skill to make it easy for an agent to add or edit or remove
   expenses income transfer." (owner, 2026-12-27) → §9

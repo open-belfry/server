@@ -1,6 +1,6 @@
 # Expenses: shared costs, who paid what, who owes whom (DRAFT, 2026-12-27)
 
-**State: draft for the owner. Nothing here is built, and the new kinds below are a proposal to be
+**State: draft for the owner. Nothing here is built, and the new kind below is a proposal to be
 decided with him (N-00) before anything is designed in.** Rules: docs/requirements/expenses.md
 (EXP). Written by `belfry-expenses` on the owner's request of 2026-12-27.
 
@@ -16,17 +16,23 @@ and says so on the screen.
 |---|---|---|
 | NIPs and the registry of kinds (github.com/nostr-protocol/registry-of-kinds, checked 2026-12-27) | No NIP and no registered kind for shared expenses or bill splitting. 2100–2119 are unregistered (Belfry's to-dos already sit at 2100–2103, also unregistered). | nothing to reuse as a whole |
 | Hobby projects on Nostr (Splitsats, Zaplit, splostr, Splitr) | Each picks its own kinds, unpublished. Splitsats uses 9000 / 9001 for expenses: those are NIP-29's put-user / remove-user, which Belfry's relay acts on. | must NOT be copied |
-| NIP-99 `price` tag `["price", "<number>", "<ISO 4217>"]` | amount as a decimal string + ISO currency | the currency code yes; a decimal amount no (we keep whole minor units, so another tag name avoids misreading) |
+| NIP-99 `price` tag `["price", "<number>", "<ISO 4217>"]` | amount as a decimal string + ISO currency | no: a price asked, in decimals; `amount` + `unit` below fit better |
+| NIP-60 wallet history (kind 7376) | "direction in / out, amount, unit", encrypted to oneself: what went in and out of one person's own Cashu wallet | the kind no (one person's wallet: no payer, no shares, nobody else reads it); its `amount` + `unit` tags yes |
+| NUT-01 (Cashu), the units NIP-60 uses | `unit` = the ISO 4217 code in lower case, `amount` = whole minor units (`eur` 4250 = €42.50) | yes: exactly our rule for money |
+| NIP-57 zap receipts (9735), NIP-47 wallet requests | proof or order of a Lightning payment | no: they say money moved; ours is what people say they paid |
+| NIP-69 (38383), NIP-15, NIP-99 (30402) | offers to buy or sell | no: an offer, not a cost shared after the fact |
+| Proposals on the NIPs repository (titles searched 2026-12-27: expense, split bill, ledger, accounting, transaction, invoice, receipt) | nothing about shared costs or bookkeeping | nothing to join |
 | NIP-31 `alt` tag | a plain-text summary for clients that don't know a kind | yes: every record carries one |
 | NIP-92 `imeta` + Blossom | files | yes, for the receipt photo, as on a to-do (CH-101) |
 | NIP-01 replaceable rule (newest `created_at`, same second → lowest id) | which version wins | yes, for edits |
 | Splitwise's API (the most used format for shared expenses) | each expense lists per person a `paid_share` and an `owed_share`; both sum to the cost | yes: our two lists below are exactly that, in minor units instead of decimal strings |
 | ISO 4217 | currency codes and their number of decimals (EUR 2, JPY 0, KWD 3) | yes |
 
-**Recommendation (to decide with the owner):** two new Belfry kinds next to the to-dos, built
+**Recommendation (to decide with the owner):** ONE new Belfry kind (2110) next to the to-dos, built
 from the standard parts above, carried exactly where to-dos are carried (in clear in a channel,
 inside an 8572 in a private group or conversation), with Belfry's existing edit kind 1010 for
-edits and the to-do comment kind 2103 for comments.
+edits and removal, the to-do comment kind 2103 for comments, and NIP-78 for the switch in a private
+conversation.
 
 The other ways, and why not:
 - *A chat message (kind 9 / 14) with tags*: every client shows it, but edits, removal and the
@@ -43,7 +49,8 @@ kind 2110
 content: the title, plain text, ≤ 200 characters (may start with an emoji: "🍕 Dinner")
 tags:
   ["type", "expense" | "income" | "transfer"]
-  ["amount", "<minor units>", "<ISO 4217 code>"]       e.g. ["amount", "4250", "EUR"] = €42.50
+  ["amount", "<minor units>"]                            e.g. "4250" with unit "eur" = €42.50 (NIP-60, NUT-01)
+  ["unit", "<ISO 4217 code, lower case>"]                the place's currency when it was recorded (§5)
   ["date", "YYYY-MM-DD"]                                the day it was spent (a calendar day, no time zone)
   ["payer", <pubkey hex>, "<minor units>"]               one or more
   ["share", <pubkey hex>, "<minor units>", "<weight>"]   one per person in the split
@@ -65,9 +72,8 @@ What the three types mean (one table, the same function everywhere):
 "Settle" in the app records a transfer (§6). Nothing else is special about it.
 
 **Valid record** (anything else is dropped, never "repaired"; vectors pin every case):
-- `amount`: digits only, 1 to 12 of them, > 0; the code is 3 capital letters in the ISO 4217
-  table of the vectors. Several currencies in one place are fine: one balance per currency, no
-  conversion.
+- `amount`: digits only, 1 to 12 of them, > 0; `unit`: 3 lower-case letters in the ISO 4217 table
+  of the vectors.
 - sum of `payer` amounts = `amount` = sum of `share` amounts; every amount digits only, > 0.
 - each pubkey at most once among payers and once among shares (the same person may be both).
 - payers and shares: at most 100 people each.
@@ -75,7 +81,7 @@ What the three types mean (one table, the same function everywhere):
 - `weight`: digits 1–6 for `parts`; "1" for `equal`; "" for `amounts`. Only the editor uses it:
   **readers never recompute the shares**, they take the amounts as written, so every device shows
   the same numbers whatever its rounding.
-- in a private conversation, every pubkey is a person of the conversation (or a stand-in, §4).
+- in a private conversation, every pubkey is a person of the conversation.
 
 ### Splitting (the editor's job, fixed so the vectors can check it)
 
@@ -97,9 +103,9 @@ What the three types mean (one table, the same function everywhere):
 - **Two people editing offline**: the newest wins on every device. The one whose edit lost sees
   it in the log as "replaced by Ana's edit" and, on their device, the notice of MSG rules ("Changed
   by somebody since your edit": send yours again or leave it).
-- **Remove / restore**: kind 2111, `["e", <2110 id>]`, `["action", "remove" | "restore"]`, the
-  place's tags. Anyone who may add may remove; a removed record stays in the log and can be
-  restored (newest action wins, ties lowest id). Removed records count for nothing.
+- **Remove / restore**: a kind 1010 like any edit, the complete tag set plus `["removed", "1"]`;
+  a later 1010 without that tag restores it. No kind of its own. Anyone who may add may remove; a
+  removed record stays in the history and counts for nothing.
 - **Comments**: kind 2103 with `["e", <2110 id>]` and the place's tags, as on a to-do; the same
   comment box and reactions (CH-134).
 - **History** on an expense's screen: made, each edit (who, when, what changed: amount, payer,
@@ -109,7 +115,7 @@ What the three types mean (one table, the same function everywhere):
 
 | Place | Carried as | Who can read the amounts |
 |---|---|---|
-| Channel (open) | 2110 / 1010 / 2111 / 2103 in clear on the groups relay, `["h", …]` | every member of the belfry, and the belfry. The switch says so (§5). |
+| Channel (open) | 2110 / 1010 / 2103 in clear on the groups relay, `["h", …]` | every member of the belfry, and the belfry. The switch says so (§5). |
 | Group (closed, not private) | the same, in clear | the belfry and whoever the relay lets read the group |
 | Private group | rumors inside 8572 (docs/encrypted.md §6: "every event of the group") | only its people; the belfry reads none of it |
 | Private conversation (2 or more people) | rumors inside 8572, one copy per person, `p` = the conversation's people, no `h` (as §30b) | only its people |
@@ -118,35 +124,36 @@ What the three types mean (one table, the same function everywhere):
 One account per place, as one to-do list per place. A new trip = a new group.
 
 Push: the 2110 itself is a normal copy (people in it are told "Ana added 🍕 Dinner · you owe
-€14.17"); 1010, 2111 and 2103 are `["silent","1"]` like the to-do actions, except a comment, which
+€14.17"); 1010 and 2103 are `["silent","1"]` like the to-do actions, except a comment, which
 notifies like a to-do comment.
 
 ## 4. People in an account
 
-- Payers and shares are chosen among the people of the place: a group's members (39002), the
-  conversation's people. In a channel, any member of the belfry.
+- **Only the people of the place** (owner, 2026-12-27: "It should only be based on who is in the
+  conversation / group"): a group's members (39002), the conversation's people; in an open channel,
+  the members of the belfry who can read it. Nobody is invited, added or named from expenses: the
+  picker's + only finds somebody of the place who isn't among the faces shown. Somebody who isn't
+  in the place is first added to the place, in the usual way.
 - **Somebody who left** keeps their balance and their name (from their profile; "(left)" beside
   it). They can still be chosen as the other side of a transfer, so they can be settled with.
-- **Somebody without an account** (open question to the owner): the recommendation is a
-  **stand-in**, a name that lives only in this account: `["person", <random 32-byte hex>, "<name>"]`
-  on the record that first uses it, after which that hex is used in `payer` / `share` like a key.
-  A stand-in can later be linked to a real person ("This is Lina": kind 2111 `["action","link"]`,
-  `["person", <stand-in>, <pubkey>]`), after which their records count for that person. No
-  account is made, nobody is added to the conversation, nothing changes who can read it. (The
-  meeting's "Add someone" makes an account and adds them to the meeting's chat: right for a
-  meeting, wrong for a private conversation.)
 
 ## 5. The setting: allow expenses, and who may add
 
-- **Channel and group**: on the group's kind 9002, `["expenses", "stewards" | "everyone"]`;
+- **One person turns it on for everybody** (owner, 2026-12-27): one steward of the channel or group,
+  or one person of the conversation.
+- **The currency is a setting of the place** (owner, 2026-12-27), asked when expenses are turned on,
+  offered from the device's region. The editor shows it and doesn't ask. Each record keeps its own
+  `unit`, so changing the setting touches only new records; an account that then holds two
+  currencies shows a balance for each, never converted.
+- **Channel and group**: on the group's kind 9002, `["expenses", "stewards" | "everyone", "<unit>"]`;
   `["expenses", "off"]` or no tag at all = off (the default). Read like `archived`: of the 9007 /
   9002 / 39000, the latest that carries the tag wins; every 9002 keeps it (N-35). Set by the
   place's stewards. A private group's 9002 is in clear: the relay sees that expenses are on, never
   any amount.
-- **Private conversation**: there are no stewards. Proposal: any person of the conversation turns
-  it on or off; once on, everyone in it may add. Wire: a rumor kind 2112 `["expenses", "everyone"
-  | "off"]` with the conversation's `p` set, newest wins, shown as a line ("Ana turned on
-  expenses").
+- **Private conversation**: no stewards. Any person of it turns it on or off for all; once on,
+  everyone in it may add. Wire: NIP-78, a rumor of kind 30078 with `["d", "belfry:expenses"]`,
+  `["expenses", "everyone" | "off", "<unit>"]` and the conversation's `p` set; whoever wrote it, the
+  newest wins (same second: lowest id). Shown as a line ("Ana turned on expenses").
 - **Turning it off** hides the + entry and the header icon for new records; the account stays
   readable from the conversation's menu and nothing is deleted.
 - **The relay doesn't enforce who may add.** Proposal: apps hide the ways to add for whoever may
@@ -172,7 +179,12 @@ which the payer or the payee may send. Paying is done outside Belfry; the screen
 
 Shared cases (to write in step 5, all platforms): `vectors/expenses.json`: valid / dropped
 records, the three split rules with their left-over cents, edits and same-second ties, remove /
-restore, stand-ins and links, balances in two currencies, settle plans.
+restore, a currency changed on the way, settle plans.
+
+## 6b. The icon
+
+The place's currency sign in the frame of a receipt (🧾: a slip with a torn lower edge), one colour
+like the header's other icons (owner, 2026-12-27). A currency with no short sign shows its code.
 
 ## 7. Local first, files, dates
 
@@ -196,7 +208,8 @@ restore, stand-ins and links, balances in two currencies, settle plans.
 
 An agent adds, edits and removes an expense, an income, a transfer, with the events above; finds
 people as in belfry-todos (members, names matched without case or accents, a first name only when
-one person has it); **never guesses an amount, a currency, the payer or the split**: when one is
+one person has it); takes the currency from the place's
+setting; **never guesses an amount, the payer or the split**: when one is
 not clear it asks the person who asked; reads the account before adding so it never records twice;
 then says in the conversation what it recorded ("Recorded: 🍕 Dinner, €42.50, paid by Ana, split
 equally between Ana, Tom and Lina: €14.17 · €14.17 · €14.16").
