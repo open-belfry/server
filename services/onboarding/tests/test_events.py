@@ -62,8 +62,8 @@ def world(monkeypatch) -> World:
     monkeypatch.setattr(events, "community", lambda svc, f, seconds=None: w.comm.query(f, None))
     monkeypatch.setattr(events, "groups", lambda svc, f, seconds=None: w.grp.query(f, None))
 
-    def publish(svc, kind, tags, content=""):
-        w.put(w.gkey, kind, tags, content)
+    def publish(svc, kind, tags, content="", at=None):
+        w.put(w.gkey, kind, tags, content, at)
         return True
 
     monkeypatch.setattr(events, "publish", publish)
@@ -856,9 +856,10 @@ def test_a_requires_tag_is_read_strictly():
         return events.requires_of({"tags": [list(t) for t in tags]})
 
     assert read(["title", "Day"]) is None
-    assert read(["requires", D]) == {"ok": True, "event": D, "coord": None, "ticket": None}
+    plain = {"ok": True, "event": D, "coord": None, "ticket": None, "limit": None}
+    assert read(["requires", D]) == plain
     got = read(["requires", f"31923:{key}:{D}", f"{D}:pass"])
-    assert got == {"ok": True, "event": D, "coord": f"31923:{key}:{D}", "ticket": f"{D}:pass"}
+    assert got == {**plain, "coord": f"31923:{key}:{D}", "ticket": f"{D}:pass"}
     assert read(["requires", "k7p2xq", "pass"])["ticket"] == "k7p2xq:pass"  # a ticket's id
     for bad in (
         [["requires"]],

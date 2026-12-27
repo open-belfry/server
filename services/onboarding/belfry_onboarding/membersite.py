@@ -12,8 +12,10 @@ A host of its own, like the drop boxes' (drops.py). It answers three things and 
   the box (MEMBERS_SITE_DIR, ``current/``), or the default page while there are none;
 - to someone signed in who may not: one fixed page.
 
-Signed out, every path leads to the sign-in page; no content, and nothing of the address asked
-for, is ever shown. The pages carry no API of the belfry, no pass, no console.
+A key may sign the request itself instead of a browser session (NIP-98, ``_signed_key``): an
+agent's own key reads the same pages, with no session made. Signed out, every path leads to
+the sign-in page; no content, and nothing of the address asked for, is ever shown. The pages
+carry no API of the belfry, no pass, no console.
 
 Publishing (``publish``): the whole content, or only some folders of it (``paths``), replaced
 from a set of checked files; the version before is kept as one folder (``previous/``). By the
@@ -176,7 +178,6 @@ ENDED_QUIETLY = frozenset(
         "became a member",  # guests.became_member: the guest passes of someone now a member
         "signed in with their own account",  # guests: the placeholder of a guest who had one
         "moved to the account of the same address",  # sales: two contacts of one person
-        "their member left",  # agents.closed: an agent whose member's membership ended
     }
 )
 # A pass an admin, a steward or (for an agent) its member closed: the person was taken out.
@@ -188,6 +189,8 @@ REMOVED = frozenset(
         "removed by its member",  # agents: a member took their own agent out
     }
 )
+# A pass closed because its money went back.
+MONEY = frozenset({"refund", "refunded", "chargeback", "credit note"})
 APPROVED = ("approved", "paid", "in")  # an application to an event a host said yes to
 _PASS_FIELDS = (
     "partner_id",
@@ -197,6 +200,7 @@ _PASS_FIELDS = (
     "own_pubkey",
     "revoke_reason",
     "guest_inviter",
+    "guest_agent",
 )
 DEPTH = 6  # how far "invited by someone who was invited by…" is followed
 CACHE_SECONDS = 30.0
@@ -250,6 +254,8 @@ def may_enter(svc: Services, partner_id: int | None) -> bool:
       who is or ever was a member in this sense (a channel's guest link, "add to this channel",
       a meeting's guest held by a member, an agent invited as a guest, a printed card's guests
       when the person who started the card counts);
+    - someone whose address came from an earlier contact of theirs (``belfry_email_moved_to``,
+      sales.confirm) that may enter;
     - a guest a host accepted: an application to an event recorded at the belfry (the
       ``applications`` table of events.sqlite) for one of the person's keys, in state approved,
       paid or in, with the host who decided (``decided_by``) someone who is or ever was a
@@ -258,6 +264,8 @@ def may_enter(svc: Services, partner_id: int | None) -> bool:
     "Ever": what happens to the inviter (or the host) afterwards changes nothing for the people
     they brought in. An inviter an admin removed later is out themselves; their guests stay.
     Only a person's OWN removal puts that person out.
+
+    An agent (a member's own, or one invited as a guest) is in only while its pass is active.
 
     A pass counts while it is ``active``, and still once it is ``expired`` or was closed by the
     register's own bookkeeping (ENDED_QUIETLY): "ever" accepted. A ``pending`` pass (nobody
@@ -316,8 +324,11 @@ def _passes(svc: Services, domain: list[list[Any]]) -> list[dict[str, Any]]:
 
 
 def _counts(p: dict[str, Any]) -> bool:
-    """This pass says "accepted", today or once (see may_enter)."""
+    """This pass says "accepted", today or once (see may_enter). An agent's says it only while
+    it is active: an agent reads for its member, so it is out when the member leaves."""
     state = p.get("state")
+    if p.get("tier") == "agent" or p.get("guest_agent"):
+        return state == "active"
     if state in ("active", "expired"):
         return True
     return state == "revoked" and (p.get("revoke_reason") or "") in ENDED_QUIETLY
@@ -360,12 +371,24 @@ def _enters(svc: Services, pid: int, seen: set[int], depth: int, ever: bool = Fa
         ):
             accepted.append(p)
     if ever:
-        return bool(accepted)
+        return bool(accepted) or _before_moving(svc, pid, seen, depth)
     if any(p.get("state") == "active" for p in accepted):
         return True
     if any(_was_removed(p) for p in rows):
         return False
-    return bool(accepted)
+    return bool(accepted) or _before_moving(svc, pid, seen, depth)
+
+
+def _before_moving(svc: Services, pid: int, seen: set[int], depth: int) -> bool:
+    """The contact whose address became this one's (sales.confirm: they held their own key then,
+    and bought from a new browser) is the same person: what they were still counts, by the same
+    rules, so not when they were taken out."""
+    from . import invite
+
+    if not invite.own(svc):
+        return False
+    old = svc.odoo.search_read("res.partner", [["belfry_email_moved_to", "=", pid]], ["id"])
+    return any(_enters(svc, int(r["id"]), seen, depth - 1) for r in old)
 
 
 def _key_enters(svc: Services, pubkey: str, seen: set[int], depth: int) -> bool:
@@ -1092,6 +1115,49 @@ def _session(request: Request) -> dict[str, Any] | None:
     return None if session_ended(services.settings, claims) else claims
 
 
+def partner_of_key(svc: Services, pubkey: str) -> int:
+    """The contact of PUBKEY when that person may enter the pages, else 0. A key rides the pass
+    that carries it (a member's, an agent's own key on its agent pass, a guest's), and only a
+    pass that still counts (``_counts``): the key of a pass someone closed reads nothing, even
+    when its person may still enter with another key or by signing in."""
+    from . import core
+
+    ids: set[int] = set()
+    for field in ("keycast_pubkey", "own_pubkey"):
+        try:
+            rows = svc.odoo.search_read(
+                "belfry.pass", [[field, "=", pubkey]], core.pass_fields(svc, *_PASS_FIELDS)
+            )
+        except Exception as exc:  # noqa: BLE001 — the register can't be read: nobody is let in
+            log.warning("members' pages: the register could not be read: %s", type(exc).__name__)
+            return 0
+        ids |= {int(pid) for r in rows if _counts(r) and (pid := m2o_id(r.get("partner_id")))}
+    return next((pid for pid in sorted(ids) if may_enter(svc, pid)), 0)
+
+
+def _signed_key(svc: Services, request: Request) -> str:
+    """The key that signed this request with NIP-98, or "" when it is not valid for this method
+    and page. It makes no session: the page is served for that one request."""
+    from .blossom import BlossomAuthError, parse_authorization
+    from .wallet_tokens import AuthError, check_nip98
+
+    base = home(svc.settings)
+    path = request.scope.get("path") or "/"
+    urls = [base + path]
+    if path.endswith("/"):  # a client may sign a folder's address without its ending /
+        urls.append((base + path).rstrip("/"))
+    if path == "/":  # the front page is also the host's address itself
+        urls.append(base)
+    if request.url.query:
+        urls += [u + "?" + request.url.query for u in list(urls)]
+    try:
+        event = parse_authorization(request.headers.get("authorization"))
+        return check_nip98(event, request.method, urls)
+    except (AuthError, BlossomAuthError) as exc:
+        log.info("members' pages: NIP-98 refused: %s", exc)
+        return ""
+
+
 def _serve(svc: Services, partner: int, path: str) -> Response:
     if not may_enter(svc, partner):
         return not_member_page(svc)
@@ -1179,6 +1245,18 @@ async def handle(request: Request) -> Response | None:
     if request.method not in ("GET", "HEAD") or top.lower() in RESERVED:
         # nothing else of the service answers on this host: no API, no pass, no console
         return PlainTextResponse("Not found", status_code=404, headers=HEADERS)
+    auth = request.headers.get("authorization") or ""
+    if auth[:6].lower() == "nostr ":
+        # an agent (or any key that may enter) instead of a browser session: NIP-98, no session
+        key = await run_in_threadpool(_signed_key, services, request)
+        if not key:
+            return _page(
+                "Sign in",
+                "<h1>Sign in</h1><p>This key may not read this page.</p>",
+                401,
+            )
+        partner = await run_in_threadpool(partner_of_key, services, key)
+        return await run_in_threadpool(_serve, services, partner, path)
     sess = _session(request) if raw else None
     if sess is None:
         # signed out: the sign-in page, whatever was asked for; the path is kept for after it

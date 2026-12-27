@@ -396,6 +396,16 @@ event's code never matches.
 
 - `ticket_code` (mine, or null), `ticket_url` = `https://chat.<domain>/events/<link>/t/<code>`
   (what the QR holds);
+- `wallet` (2026-12-24, [wallet.md](wallet.md)): the same ticket for the phone's wallet, plain links
+  to open, each `null` when it can't be made (no ticket, event over or cancelled, no gateway):
+
+  ```json
+  "ticket_code": "abcdefgh234567ab",
+  "ticket_url": "https://chat.<domain>/events/garden-day/t/abcdefgh234567ab",
+  "wallet": {
+    "apple": "https://belfry.<domain>/api/v1/events/ab12cd/t/abcdefgh234567ab/ticket.pkpass",
+    "google": "https://belfry.<domain>/api/v1/events/ab12cd/t/abcdefgh234567ab/google"}
+  ```
 - `checked_in`: unix time or null;
 - `roles`: subset of `["host", "cohost", "steward"]` (the community's admins, who administer
   every group, are not listed as co-hosts unless they were invited);
@@ -411,10 +421,19 @@ take it as a universal / app link (`/events/*` is already in apple-app-site-asso
   "rsvp", "checked_in", "role"}], "going": n, "checked_in": n}`: the ticket holders, sorted by
   name; `role` is `host` / `cohost` / `steward` / `member`; `rsvp` is their own RSVP, `accepted`
   when they gave none.
+  `{"emails": true}` (EV-119): each person also has `email`, the address the belfry writes to about
+  this event (the one typed when applying, which may be unproven, else the account's), `""` when
+  there is none. Only for the creator and the co-hosts, else 403 `not_host` (the stewards at the door
+  get the plain list). Ask for it only when a host downloads the file, and never keep it on the
+  device: the plain list is the one to store.
 - `POST /events/<d>/checkin {"code"}` or `{"pubkey"}`, optional `"undo": true` →
   `{"person": {…}, "already": bool}`. `already` = it was in that state (then `checked_in` is the
   time of the first check-in). Errors: 404 `no_ticket` (also for another event's code or a code
-  of the wrong shape), 403 `not_allowed`, 422 `invalid`, 503 `relay`.
+  of the wrong shape), 409 `sign_up` and `requires_used_up` ("A ticket of the parent event",
+  below), 403 `not_allowed`, 422 `invalid`, 503 `relay`.
+  The code of a pass is taken at the day events it opens too (EV-109): when somebody holds a
+  ticket of this event that `requires` a ticket of another event, their code for that other event
+  is theirs here as well. The label is written in this event's group, as always.
 - `"peek": true` (with a code or a pubkey): who it is and whether they are in
   (`already` = checked in), nothing recorded. For the card a ticket URL opens.
 - Recorded as kind 1985 by the groups key in the group: `["L","belfry/ticket"]`,
@@ -423,6 +442,94 @@ take it as a universal / app link (`/events/*` is already in apple-app-site-asso
 - The server does not restrict the time. Clients show "Check people in" on the event header from
   00:00 local on the first day to the end of the last day, and always in the People tab's menu
   for those who may.
+
+### A ticket of the parent event (2026-12-24, EV-118)
+
+At a talk that is part of a two-week event, someone shows their 2-week pass. The scanner says so
+and asks; a yes signs them up for the talk and checks them in.
+
+**Which codes.** The code of anyone who holds a ticket, of any kind, of the event this one is part
+of (the event's `a` tag; EV-95), or of an event that a ticket of this one `requires`. One level up:
+not the parent's parent, not a sibling, not a child. A parent that is over is fine. A cancelled
+parent is 404 `no_ticket`. Someone who is signed up here already is checked in at once, as before.
+
+**1. The scan**, `POST /events/<d>/checkin {"code"}` → **409**, nothing recorded:
+
+```json
+{
+  "error": "sign_up",
+  "message": "Lina Moreau has a 3-day pass of Open Source Village 2027 and is not signed up for this event.",
+  "person": {"pubkey": "<hex>", "name": "Lina Moreau", "ticket": "", "ticket_title": "",
+             "rsvp": null, "checked_in": null, "role": "member"},
+  "from": {"event_link": "opensourcevillage2027", "event_title": "Open Source Village 2027",
+           "ticket_title": "3-day pass", "limit": 3, "used": 1,
+           "days": [{"event_link": "2027-day001", "event_title": "Day 1",
+                     "start": "2027-01-25T09:00:00Z"}]},
+  "full": false
+}
+```
+
+Show the person, `from.ticket_title` of `from.event_title`, and "Sign up and check in" / Cancel.
+`message` can be shown as it is. `limit`, `used` and `days` are there when the ticket they would
+get here is one of the N their pass opens (EV-99): "2 of 3 days left". `full: true`: the ticket has
+no place left; say so, the host decides. `from.test: true`: a tester's test ticket.
+
+**2. The yes**, the same call with `"sign_up": true` → **200**, a check-in plus two fields:
+
+```json
+{
+  "person": {"pubkey": "<hex>", "name": "Lina Moreau", "ticket": "2027-day002:three",
+             "ticket_title": "Day RSVP", "rsvp": "accepted", "checked_in": 1801000000,
+             "role": "member"},
+  "already": false,
+  "signed_up": true,
+  "full": false
+}
+```
+
+Safe to repeat: with the same `client_id` the same answer; without one, a plain check-in with
+`already: true`. `sign_up: true` on a code that needs no question is a plain check-in too, but an
+app sends it only after the person at the door said yes. Give the yes its own `client_id`: never
+the one of a peek.
+
+**A pass with nothing left** → 409 `requires_used_up`, for the scan, the peek and the yes:
+
+```json
+{
+  "error": "requires_used_up",
+  "message": "3-day pass: its 3 days are used: Mon 25, Tue 26, Fri 29 Jan.",
+  "person": {"…": "as above"},
+  "event_link": "opensourcevillage2027", "event_title": "Open Source Village 2027",
+  "ticket_title": "3-day pass", "limit": 3, "used": 3,
+  "days": [{"event_link": "…", "event_title": "…", "start": "…"}]
+}
+```
+
+**`"peek": true`** (the card a ticket's address opens) → 200 with the scan's facts:
+`{"person", "already": false, "sign_up": true, "from", "full", "message"}`, nothing recorded. An
+app that knows `sign_up` offers "Sign up and check in" there and sends the **code** with
+`"sign_up": true`; `{"pubkey"}` is for people who are signed up already (404 `no_ticket` else).
+
+**The ticket they get** (never one that says they bought something):
+
+1. the free ticket that `requires` the ticket they showed;
+2. else a free ticket that needs no other ticket: an open one first, else one that takes an
+   application or is for members (the yes at the door is the hosts' approval);
+3. else (no ticket types, only priced ones, or only ones for other passes) the plain `<d>:free` of
+   an event without ticket types, shown as "RSVP". It takes no place of a priced ticket.
+
+It is the usual 9000 by the groups key (`ticket`, `["paid", "free"]`, `["by", <who scanned>]`, and
+`["test", "1"]` when the ticket shown is a test one), so the lists, the counts, `/site/me` and
+giving the ticket back work. A guest gets the guest pass of the event's group. No "You're going"
+mail: they are standing at the door. When the event asks questions, their conversation with the
+hosts is made after the answer. Undoing the check-in leaves them signed up.
+
+**Who.** Whoever may check people in at this event. A cancelled event signs nobody up (409
+`cancelled`); one that is over does.
+
+**Apps that don't know `sign_up`.** They sign nobody up. After a scan they show their general
+error ("That did not work. Try again."). After a peek: the name and "not checked in yet" with their
+Check in button, which then answers an error (web: "Not a ticket for this event").
 
 ## 4. The web chat (as built: village-app branch `checkin`)
 
@@ -589,6 +696,7 @@ between them as above. Each ticket in `GET /events/<link>` says which it is:
 - `can_pay`: this viewer could buy it through the checkout now (without a viewer: anyone could);
 - `checkout_url`: the page where it is bought, when the admins set one and `can_pay` is true
   (else null);
+- `upgrade`: what this viewer would pay with what they hold already (docs/sales.md §22), or null;
 - `needs_payment`: unchanged (the ticket has a price).
 
 `/join` on a priced ticket still answers 409 `payment`, with `"checkout": true` in the body
@@ -602,7 +710,8 @@ place.
   currency; ignored for hours and own labels). Without `included` the price is before VAT and is
   shown as "€50 + 21% VAT"; with it, "€50 incl. 21% VAT". No `vat` tag = no VAT stated.
 - `["price_at", "<amount>", "<currency>", "<from>", "<until>"]`, any number of them: a price for
-  a while. `from` / `until` are unix seconds, either may be empty. The first `price_at` (in tag
+  a while. `from` / `until` are unix seconds, either may be empty. `until` is exclusive: for "until 31
+  December" write the midnight after it, in the event's time zone (EV-110). The first `price_at` (in tag
   order) whose time it is gives the current price; otherwise the plain `price` tag does. A ticket
   with `price_at` tags only, none of them current, is not on sale: `/join` and `/apply` answer
   409 `not_on_sale`. An unreadable `price_at` makes the ticket priced with no readable amount.
@@ -615,7 +724,7 @@ place.
 A ticket type (kind 30402) may carry **one** tag
 
 ```
-["requires", "<event>", "<ticket>"?]
+["requires", "<event>", "<ticket>"?, "<n>"?]
 ```
 
 - `<event>`: the required event, as its `a` coordinate (`31922:<pubkey>:<d>` or
@@ -623,6 +732,9 @@ A ticket type (kind 30402) may carry **one** tag
   and its creator), else the tag can't be read.
 - `<ticket>` (optional): one ticket type of that event, as its d (`<event d>:<id>`) or its id.
   Without it any ticket of the event will do.
+- `<n>` (optional, 2026-12-24, EV-99): `"1"` to `"99"`, only with a `<ticket>`: how many tickets
+  that need this same ticket one person may have ("A pass that opens N tickets", below).
+  Without it: as many as there are.
 
 **Meaning.** Only a key that holds that ticket **now** may take this one: admitted to the
 required event with a ticket (the group's 9000 with the `ticket` tag) and not taken out since
@@ -632,7 +744,8 @@ ticket is handed out, not afterwards: someone who loses the required ticket late
 
 **Unreadable = nobody.** A tag with a value that is neither a coordinate nor a d, a coordinate
 that is not the event's, a ticket that is not one of that event's (or was deleted), an event
-that can't be found, or more than one `requires` tag on the ticket: nobody qualifies.
+that can't be found, a number that is not `"1"` to `"99"`, a number without a ticket, a fifth
+value, or more than one `requires` tag on the ticket: nobody qualifies.
 
 **Where it is enforced** (409 `requires`, with `event_link`, `event_title` and, when the tag
 names a ticket, `ticket_title`, so a page can say which ticket is needed; all three are absent
@@ -648,7 +761,8 @@ or null for an unreadable tag):
   account; and again at the checkout that uses the approval.
 
 Not enforced: a host admitting someone themselves (their own 9000 on the relay, or `/decide`):
-that is the host's word, as for a price. Places count as for any ticket.
+that is the host's word, as for a price. At the door (EV-118, §3) a pass that is used up is
+refused. Places count as for any ticket.
 
 **`GET /events/<link>`.** Each ticket gains `requires`: `null`, or `{"event_link",
 "event_title", "ticket"?, "ticket_title"?}` (`event_link`: the required event's address, its
@@ -656,6 +770,63 @@ slug or its id; `ticket`: the required ticket's d; `{"event_link": null, "event_
 for an unreadable tag). When the request is signed (NIP-98, also by a website session, which
 reads as its account) each ticket also gains `eligible`: `true` when it needs nothing or the
 viewer holds what it needs. `can_pay` is false for a viewer who is not eligible.
+
+### A pass that opens N tickets (2026-12-24, EV-99)
+
+A 3-day pass of a two-week event: each day is an event of its own, with a free ticket
+
+```
+["requires", "31923:<pubkey>:<village d>", "<village d>:three", "3"]
+```
+
+Whoever holds the ticket `<village d>:three` may take three of the tickets that need it, over
+all events.
+
+- **What counts**: every ticket the person holds now whose `requires` names that same ticket,
+  whatever number that tag carries. A day that is over, or where they were checked in, still
+  counts. A cancelled (or deleted) event does not. The number that decides is the one on the
+  ticket being asked for.
+- **Refusal**: 409 `requires_used_up` wherever `requires` is asked (join, apply, checkout,
+  offers, the waitlist), with `event_link`, `event_title`, `ticket_title` (the pass), `limit`,
+  `used` and `days`: `[{"event_link", "event_title", "start"}]`, soonest first. Someone without
+  the pass gets 409 `requires`, as before.
+- **A host admitting by hand** (their own 9000, `/decide`) is not refused; that day counts.
+- **A priced ticket** that needs such a pass is checked at the order. If the pass is used up
+  between the order and the payment, the buyer is admitted and the order is flagged
+  `pass_used_up`: a payment is never lost.
+- **`GET /events/<link>`**: `requires` gains `limit`; signed, also `used` and `days` (0 and `[]`
+  for someone without the pass). `eligible` is false once the pass is used up, except on the
+  ticket the viewer holds already. A tag without a number adds none of these.
+- **Counted once.** The count and the admission are made one person at a time, over all events
+  (one lock in the onboarding process, which is one process per belfry: a second one would need
+  another lock). The relay can show an admission late, so the belfry also keeps its own note of
+  each ticket it hands out (`picks` in events.sqlite) and counts both; a note ends when the
+  relay shows that the person was taken out since, or holds another ticket of that event.
+
+### Giving a free ticket back: `POST /events/<link>/leave` (2026-12-24, EV-100)
+
+NIP-98 by an account's key or a website session, body `{}` or `{"client_id"}` →
+`{"left": true, "ticket": "<d>", "days_left": 1}` (`days_left`: how many more the pass opens now;
+only for a ticket whose `requires` has a number, and left out when it could not be read). The
+groups key publishes the 9001 a removal publishes (`h`,
+`p`, `["by", <the person>]`): they are out of the event's group, the place is free, and a pass
+that opened this ticket has it back. They can take it again.
+
+| | |
+|---|---|
+| 404 `not_found` | no such event |
+| 409 `not_in` | they hold no ticket of it (an answer "Going" alone is not one) |
+| 409 `priced` | the ticket was not free: its 9000's `paid` is anything but `free` (without a `paid` tag: the ticket has a price now) |
+| 409 `checked_in` | they were checked in |
+| 409 `started` | the event has begun (a whole day: its first day, in the event's time zone) |
+| 503 `relay` | the relay did not answer: nothing changed |
+
+After it: `me.declined` stays false (they left, nobody turned them down); their own earlier
+"Going" no longer counts; an application approved for this ticket reads `withdrawn`; the event's
+announcements stop; a co-host stays co-host, without the ticket. A guest's pass of the event's
+group stays until its date, as when a host takes someone out. A kind 9022 a person sends the
+relay themselves does **not** give the ticket back (it never did): only this call does.
+CORS: the community's website and the chat, not a preview.
 
 ## The website's event page
 

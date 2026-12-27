@@ -293,6 +293,37 @@ def test_attendees_and_check_in(rsvc, cw, monkeypatch):
         assert call(c, ada, "POST", f"/{D}/attendees", {}).json()["checked_in"] == 1
 
 
+def test_the_addresses_of_the_attendees_are_for_its_hosts(rsvc, cw):
+    ada = member(rsvc, "ada@belfry.test", "Ada")
+    bea = member(rsvc, "bea@belfry.test", "Bea")
+    cy = member(rsvc, "cy@belfry.test", "Cy")
+    stew = member(rsvc, "st@belfry.test", "St")
+    make_event(cw, ada)
+    ticket(cw, ada, "std", "Standard")
+    hold(cw, bea)
+    unknown = PrivateKey()
+    hold(cw, unknown)
+    hold(cw, cy)
+    label = [["L", "belfry/group-role"], ["l", "steward", "belfry/group-role"]]
+    cw.put(cw.gkey, 1985, [*label, ["p", pk(stew)], ["h", GROUP]])
+    with TestClient(create_app(rsvc)) as c:
+        assert roles_post(c, ada, {"channel": GROUP, "pubkey": pk(cy), "role": "admin"}).is_success
+        path = f"/{D}/attendees"
+        got = call(c, stew, "POST", path, {})  # at the door: the list, not the addresses
+        assert got.status_code == 200 and "email" not in got.text
+        r = call(c, stew, "POST", path, {"emails": True})
+        assert r.status_code == 403 and r.json()["error"] == "not_host"
+        assert "belfry.test" not in r.text
+        assert call(c, bea, "POST", path, {"emails": True}).status_code == 403
+        assert "email" not in call(c, ada, "POST", path, {}).text  # only when asked for
+        assert "email" not in call(c, ada, "POST", path, {"emails": "yes"}).text
+        for who in (ada, cy):  # the creator, a co-host
+            r = call(c, who, "POST", path, {"emails": True})
+            assert r.headers["cache-control"] == "no-store"
+            mails = {p["pubkey"]: p["email"] for p in r.json()["people"]}
+            assert mails[pk(bea)] == "bea@belfry.test" and mails[pk(unknown)] == ""
+
+
 def test_removed_by_a_co_host_through_the_belfry(rsvc, cw):
     ada = member(rsvc, "ada@belfry.test", "Ada")
     bea = member(rsvc, "bea@belfry.test", "Bea")
@@ -470,7 +501,7 @@ def test_an_admin_by_role_answers_a_request_to_a_closed_channel(rsvc, cw, keycas
         assert r.status_code == 409 and r.json()["error"] == "event"
 
 
-def test_group_meta_makes_a_group_private_and_public_again(rsvc, cw):
+def test_group_meta_makes_a_group_private_and_never_public_again(rsvc, cw):
     ada = member(rsvc, "ada@belfry.test", "Ada")
     cw.put(ada, 9007, [["h", "pod-garden"]])
     cw.put(cw.gkey, 39000, [["d", "pod-garden"], ["name", "Garden"], ["open"], ["public"]])
@@ -483,3 +514,11 @@ def test_group_meta_makes_a_group_private_and_public_again(rsvc, cw):
         assert ["public"] not in e["tags"] and ["open"] not in e["tags"]
         assert ["name", "Garden"] in e["tags"]
         assert meta_post(c, ada, {"channel": "pod-garden", "private": "yes"}).status_code == 422
+        cw.put(cw.gkey, 39000, [["d", "pod-garden"], ["name", "Garden"], ["closed"], ["private"]])
+        n = len(cw.grp.events)
+        r = meta_post(c, ada, {"channel": "pod-garden", "closed": False, "private": False})
+        assert r.status_code == 409 and r.json()["error"] == "always_private"  # ENC-114
+        assert len(cw.grp.events) == n
+        # its other settings go on, and saying again that it is private changes nothing
+        r = meta_post(c, ada, {"channel": "pod-garden", "name": "Our garden", "private": True})
+        assert r.status_code == 200 and r.json()["private"] is True

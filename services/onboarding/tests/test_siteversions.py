@@ -203,12 +203,9 @@ def snaps(site):
 
 
 def rows(text: str) -> list[str]:
-    """Each line of the list, the opened one with what is under it on a phone."""
-    return (
-        text.split('<div class="wlist">')[1]
-        .split('<div class="wside')[0]
-        .split('<div class="witem')[1:]
-    )
+    """Each version's line in the list, the opened one with what is under it on a phone."""
+    got = text.split('<div class="wlist">')[1].split('<div class="wside')[0]
+    return [r for r in got.split('<div class="witem')[1:] if not r.startswith(" add")]
 
 
 def side(text: str) -> str:
@@ -227,10 +224,11 @@ def test_one_line_per_version_and_one_opened_beside(site, monkeypatch):
     now, second, first = vs(site)
     got = rows(text)
     assert [v.code in r for v, r in zip((now, second, first), got, strict=True)] == [True] * 3
-    assert "Online now" in got[0] and "Roll back" not in got[0]
-    assert all(">Roll back</a>" in r and "Proposed by Bo" in r for r in got[1:])
-    # a line and its button open the version; only the button in there leads to the question
-    assert got[1].count(f'href="/website?v={second.code}"') == 2 and "/back/" not in got[1]
+    assert "Online</span>" in got[0] and "Roll back" not in got[0]
+    # who, and no button: a line opens the version, the button in there leads to the question
+    assert all("· Bo</small>" in r and "Proposed by" not in r for r in got[1:])
+    assert got[1].count("<a ") == 1 and f'href="/website?v={second.code}"' in got[1]
+    assert "Roll back" not in got[1] and "/back/" not in got[1]
     assert f"/back/{now.code}" not in text and "/back/" not in side(text)  # the live one is open
     text = opened(site, second)
     assert f'href="/website/back/{second.code}">Roll back</a>' in text
@@ -245,7 +243,7 @@ def test_one_line_per_version_and_one_opened_beside(site, monkeypatch):
     # an address nobody made: the first line is open
     for odd in ("nothere", "<b>evil", second.code + "x"):
         r = site.web.get("/website", params={"v": odd, "p": "99"}, headers=CONSOLE)
-        assert "evil" not in r.text and "Online now" in rows(r.text)[0]
+        assert "evil" not in r.text and "Online</span>" in rows(r.text)[0]
 
 
 def test_off_or_not_an_admin_the_page_is_the_one_from_before(site, odoo, authentik):
@@ -539,8 +537,15 @@ def proposed(site, r) -> str:
 
 
 def test_the_form_asks_where_then_the_path_then_the_url(site):
-    assert 'aria-label="Propose' not in page(site) and "Propose a new version</a>" in page(site)
-    text = side(site.web.get("/website?new=1", headers=CONSOLE).text)
+    text = page(site)
+    assert 'aria-label="Propose' not in text and text.count("Propose a new version") == 1
+    first = text.split('<div class="wlist">')[1].split('<div class="witem')[1]  # the first line
+    assert 'href="/website?new=1"' in first and "<b>Propose a new version</b>" in first
+    text = site.web.get("/website?new=1", headers=CONSOLE).text
+    # under its line on a phone, beside the list on a laptop: no id twice
+    ids = re.findall(r' id="([^"]+)"', text)
+    assert text.count('<form class="f"') == 2 and len(ids) == len(set(ids))
+    text = side(text)
     order = ["Public website", ">Path<", ">URL of the preview to deploy<", ">Propose</button>"]
     assert [text.index(x) for x in order] == sorted(text.index(x) for x in order)
     assert "This version will be at belfry.test and replace the whole site." in text
@@ -564,7 +569,9 @@ def test_proposing_copies_it_and_says_so_in_website_and_deploys_that_copy(site, 
     assert "For /tickets/. /tickets/ changed." in message["content"]
     # the page: that one on top, open, named by what it changes
     r = site.web.get(f"/website?v={code}", headers=CONSOLE)
-    assert "<b>/tickets/ changed</b>" in rows(r.text)[0] and "Proposed by Alice" in rows(r.text)[0]
+    row = rows(r.text)[0]
+    assert "<b>/tickets/ changed</b>" in row and "· Alice</small>" in row and ">New</span>" in row
+    assert "Proposed by Alice, today" in side(r.text)
     assert "Proposed. Deploy it when you are ready." in side(r.text)
     assert "<span>/tickets/</span>" in side(r.text) and "1 technical file<" in side(r.text)
     assert f'href="/website/deploy/{code}">Deploy</a>' in side(r.text)
@@ -587,7 +594,7 @@ def test_proposing_copies_it_and_says_so_in_website_and_deploys_that_copy(site, 
     assert ["e", message["id"]] in answer["tags"]
     assert answer["content"] == "Published by Alice: only /tickets/."
     lines = rows(page(site))
-    assert "Online now" in lines[0] and "Proposed by Alice" in lines[0]
+    assert "Online</span>" in lines[0] and "· Alice</small>" in lines[0]
     assert "Deploy" not in page(site)
     assert "isn't waiting any more" in flash_of(post(site, f"/website/deploy/{code}", **f))
 
@@ -702,6 +709,63 @@ def offer(room, bo, at, *tags, key=None, text="A new version") -> dict:
     )
     room.relay.events.append(e)
     return e
+
+
+def made_at(site, bo, at, files=None):
+    """Bo's site as published then, and nothing of it since."""
+    site.relay.events[:] = [e for e in site.relay.events if e["kind"] != 35128]
+    bo.put(files or bo.files, at=at)
+
+
+@pytest.mark.parametrize("way", ["button", "form"])
+def test_deploy_warns_when_it_takes_later_changes_off_again(site, bo, room, me, way):
+    def asked(at, files=None, **data) -> str:
+        room.relay.events.clear()
+        made_at(site, bo, at, files)
+        if way == "form":
+            code = proposed(
+                site, post(site, "/website/propose", ref=bo.ref, path=data.get("path", ""))
+            )
+        else:
+            tags = [["path", data["path"]]] if data.get("path") else []
+            code = siteversions.code_of(offer(room, bo, NOW - 40, *tags)["id"])
+        siteproposals.forget()
+        websitepage._looked.clear()
+        r = site.web.get(f"/website/deploy/{code}", headers=CONSOLE)
+        assert "Yes, deploy" in r.text
+        return r.text.split('<article class="wask">')[1]
+
+    # the front page was changed (version three) after Bo made this one
+    text = asked(NOW - 1500)
+    warned = text.split('<div class="wwarn"')[1].split("</div>")[0]
+    assert websitepage.TAKES_OFF in warned and "<p>/ (front page) changed.</p>" in warned
+    assert text.index("wwarn") < text.index("What visitors will see differently")
+    # only /tickets/: what changed since stays as it is. Made on what is online: nothing to say.
+    assert "wwarn" not in asked(NOW - 1500, path="/tickets/")
+    assert "wwarn" not in asked(NOW - 900)
+    # it has the later change itself
+    assert "wwarn" not in asked(NOW - 1500, {**bo.files, "/index.html": THREE["/index.html"]})
+    # made before the first version known, or its files are gone: not known, so not said
+    assert "wwarn" not in asked(NOW - 9000)
+    site.blobs.pop(h(TWO["/index.html"]))
+    assert "wwarn" not in asked(NOW - 1500, {**bo.files, "/index.html": b"yet another"})
+
+
+def test_pictures_are_whole_and_have_their_place_before_they_load(site, bo, room, me):
+    url = "https://blossom.belfry.test/" + "e" * 64 + ".png"
+    odd = "https://blossom.belfry.test/" + "f" * 64 + ".png"
+    offer(
+        room,
+        bo,
+        NOW - 40,
+        ["imeta", f"url {url}", "dim 1170x2532"],
+        ["imeta", f"url {odd}", 'dim 1x1;"><b>'],
+    )
+    text = page(site)
+    img = side(text).split(f'<img src="{url}"')[1].split(">")[0]
+    assert ' class="fit" style="--r:0.4621;--w:1170px"' in img
+    assert "object-fit:cover" not in websitepage.STYLE and "1x1" not in text
+    assert websitepage.fit_of({"dim": "0x10"}) == websitepage.fit_of({"dim": "a"}) == ""
 
 
 def waiting(site):
@@ -1033,9 +1097,9 @@ def test_an_older_notes_version_is_copied_here_first(site, bo):
     )
     text = page(site)
     code = siteversions.code_of(prop["id"])
-    assert "From &lt;afar&gt;" in rows(text)[0] and ">Deploy</a>" in rows(text)[0] and shot in text
+    assert "From &lt;afar&gt;" in rows(text)[0] and ">New</span>" in rows(text)[0] and shot in text
     assert f'href="/website/deploy/{code}">Deploy</a>' in side(text)
-    assert "Online now" in rows(text)[1]
+    assert "Online</span>" in rows(text)[1]
     files = homepage.aggregate_hash({"/index.html": h(body)})
     now = homepage.aggregate_hash(shas(THREE))
     ask = site.web.get(f"/website/deploy/{code}", headers=CONSOLE).text

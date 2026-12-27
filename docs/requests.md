@@ -175,6 +175,8 @@ The item of §1, plus:
   The key is **never** read from the query string (query strings end up in logs). A wrong or
   missing proof is not an error: the answer just has no `me`. With the proof, the author also
   reads their thread when it is not public, and its replies.
+- `me.wallet`: once the author took their ticket with the approval, that ticket for their phone,
+  `{"apple": "https://…" | null, "google": "https://…" | null}` (docs/wallet.md §1).
 - `me.ticket_url`: where an approved author goes on for their pass. `GET /offers/<id>` never
   gives the personal code (it is only in the private mail to the requester), so neither does
   this. It is the console's "Where people buy tickets" address when that is one page for

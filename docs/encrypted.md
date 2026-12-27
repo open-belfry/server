@@ -202,6 +202,8 @@ only with a key already held (docs/typing.md §7, 2026-12-08). Before that date:
 4. Every other device of the account that sees a new device on the list shows one card:
    "‹its own name for the device› was added · ‹time›", Share earlier messages (the button) and
    Remove this device. There is no "Not now": the card stays until one device answers.
+   A key that is one of the member's own `website` sign-ins (GET /api/me/sessions) gets no card and
+   never a key pack (ENC-112).
 5. **Share**: that device collects every conversation key it can open (its own store, plus the
    envelopes on the relays) and every version-1 letterbox secret it holds, and sends them in
    **key packs**, kind 8573: one-time author, `["p", account]`, `["d", <new device pubkey>]`,
@@ -348,9 +350,53 @@ Where this section and an earlier one differ, this one counts.
 5. **Device = session.** A device's public key is the session's `client_pubkey` in
    `/api/me/sessions`.
 6. **A removed device learns it** from `GET /api/v1/sessions/removed`, NIP-98 signed by the
-   **device** key itself: `{removed: false}` or `{removed: true, at, by_name?}` (`by_name` = the
+   **device** key itself: `{removed: false}` or `{removed: true, at, why, by_name?, list?}` (`by_name` = the
    removing device's name when the belfry knows it; `POST /me/sessions/revoke` takes an optional
-   `by` = the caller's device pubkey). Kept 30 days.
+   `by` = the caller's device pubkey). Kept 10 years (30 days until 2026-12-26: a computer that
+   lay closed for months never learnt it).
+   `list` (since 2026-12-26) = the account's newest device list (kind 8570) exactly as the belfry
+   signed it, when it doesn't name the device; absent while the next list is on its way or the
+   relay doesn't answer (ask again). An ended session can read nothing on the relay any more, so
+   this is how a device that was closed when it was removed gets the proof.
+   `why` (since 2026-12-26) says who ended the session: `you` = the account's own signed request
+   (`POST /me/sessions/revoke`), or its own
+   console; `app_off` = a steward turned the app for all communities off
+   (docs/multi-app.md); `belfry` = anything else, and what isn't known. It stays as long as the
+   record, also after the app is on again.
+   **A device clears itself** only when `removed` is true, `why` is `you`, AND the lists it holds and the one in the
+   answer, judged together as ONE chain (all signed by the belfry key it already knows, all for its
+   own account), show it was dropped: a held list names it, and the newest of them all (its `n` at
+   least the highest held, and higher than every list that names the device) doesn't. A fork at any
+   `n`, or a newer list that doesn't parse: nothing is cleared. The answer without such a proof
+   never clears anything.
+   **In every other case of `removed: true`** (any other `why`, none, or no such proof, also a device
+   that never held a list naming it) **it closes**: nobody but the person may destroy what a person
+   keeps (found on 2026-12-26: turning the app off had cleared the only device of a trial account).
+   A closed device says that it was signed out, and for `app_off` that the community no longer accepts
+   the app; it offers Log in, connects and sends nothing, and opens what it keeps only when the same
+   account signs in there again. That is a new session with a NEW device key: the old device key is
+   thrown away and never listed again; what waited is sealed anew, or dropped with a word about it. "Closed" means hidden by the app: on a computer's disk it is not
+   encrypted. (Asked of the owner on 2026-12-26:
+   when `why` is `you` and the chain can't prove it, clear the device if it holds no conversation keys.)
+   **By which key the lists are judged** (all apps, 2026-12-26): only by a belfry key this device already
+   held when it saw itself listed, never by one that came with, or after, the answer. If the key in
+   belfry.json has changed since, the device closes and clears nothing: whoever could swap that key
+   could else sign both lists and wipe every device.
+   **A closed device keeps asking**, with its old device key, used for this one question only: at each
+   start and return to the front. So a removal by the person that is proved only later (the next list
+   was still on its way, or the belfry had closed the device first) still clears it: a stolen computer
+   must not stay "closed" because it asked a minute too early. The old key goes when the device is
+   cleared, or before a new session is stored.
+   503 = the signer can't say just now: ask again, change nothing.
+   **What waited when it closed**, after the same account signs in again (2026-12-26, all apps), by the
+   age since it was written: messages of every sort under a day old go, sealed anew ("N messages you
+   wrote before are being sent now"); older ones stay as not sent, with Try again. Reactions (7),
+   deletions (5), edits of one's own message (1010) and things made (2100, 2103, 1068, 9007) go
+   whatever their age; with a waiting 9007 ALL its own waiting 9002s and 9000s / 9001s go too, in
+   order: nobody else can have changed a group that doesn't exist yet, and with only the first it could
+   arrive open although its maker had closed it. Anything that sets a state (2101, 31925, votes, 30078, 9002, membership) and
+   every other kind older than a day is dropped with a log record: sent with today's date it would
+   beat what others did meanwhile.
 7. **Writing.** Device keys and one-time keys write 8571–8575 and the device-signed 30078 on an
    authenticated connection, as one-time 1059s do today.
 8. **Events, check-in, tickets in a private group** exist only inside the group, encrypted: no
@@ -399,7 +445,8 @@ section and an earlier one differ, this one counts.
    A reader never sends packs or answers.
 7. **Every device checks its own account's lists.** It compares each list with the one before
    and shows the card for every device added, also one added and removed while it was offline
-   ("‹device› was added and removed while you were away"). Two different lists with the same
+   ("‹device› was added and removed while you were away"). (Since 2026-12-25, ENC-111: no card
+   for a device that is gone again.) Two different lists with the same
    `n`, or an envelope for my account holding an entry for a key that was never on my lists, show
    a warning that does not go away by itself ("Your belfry gave out two different lists of your
    devices"). The current list is the highest `n` seen, never an earlier one; a missing older
@@ -588,6 +635,40 @@ receive key envelopes there. Until that changes:
 Possible follow-up: the relay lets a guest's key read and write only kinds 8570–8575 (we run our
 own relay build now, §18.1).
 
+**A guest's word must be fresh** (2026-12-26, all apps): before anything private goes out the old,
+unencrypted way because the person is taken for a guest, their role was asked of the belfry
+(`/whois`) within the last minute; the same for every other person in the conversation who is taken for
+a guest. A key the answer leaves out is not a guest. No answer: the message waits, as for an unknown
+format; a receipt or a typing sign is not sent. Found in a
+trial: a tab in the background still took a new member for a guest and sent four notes unencrypted.
+
+If some unencrypted copies had already left when the answer turns to "member", the message is made
+again encrypted under the SAME id. For everybody it stays one message: shown once, notified once,
+and marked "Not encrypted" for good, whichever copy came first. An e-mail the belfry already has is
+never made again; outside keys are not asked about.
+
+Allowed for a sender instead (Android, from v0.29.7): a message of which any unencrypted copy has
+already left, the sender's own copy included, finishes the old way, is marked "Not encrypted" for
+good, and is not made again. If nothing has left, it is made encrypted under the same id. Every
+reader still handles both forms.
+
+**Reading: an unencrypted private message is never dropped** (2026-12-26, all apps; agreed with
+belfry-encryption). Kinds 14, 15 and 1301 that arrive the old way are always shown, after the usual
+check that the seal's signer is the message's author. The writer's device list and role are not
+looked at: guests have device lists too.
+- The conversation has a key and the message is dated after the first one: "Not encrypted" on it.
+- This device can't tell whether the conversation has a key: the same mark. A missing mark only ever
+  means "known to have no key". Can't tell: not all of this device's envelopes and encrypted messages
+  are read yet (every unencrypted message is marked), or some valid ones can't be opened here (marked
+  from the oldest of their dates on). Valid: for my account (its `p` tag)
+  and dated before this device was first on my list. (Not "signed by a listed device": people items
+  are signed by a one-time key, §4.) These kinds can't be backdated (§17.11), and a real key made
+  later carries an entry for this device, so a later one it can't open marks nothing.
+- The conversation is known to have no key: no mark on the messages; the conversation itself says
+  that it isn't end-to-end encrypted.
+- Reactions, take-backs and receipts the old way, dated after the first key, stay ignored (§17.2).
+- A message dated back to before the first key reads as old history: the limit of §17 item 6.
+
 ## 26. After the full review of the web build (2026-11-23)
 
 - In a private group, an opened rumor of a kind on §16.9's clear list (metadata, membership,
@@ -697,6 +778,24 @@ The web's core.ts (enc-v3) and vectors/encrypted.json are the rule where this te
   again too), not only its first list.
 - A seal signed by a device on no known list of the author, dated at or after the author's newest
   list, waits (the list may be behind); it is refused only after a complete read finds none.
+  "A complete read" is one of the author's lists that BEGAN after this event reached the app, on an
+  authenticated connection, to its EOSE. A read from earlier on the same connection proves nothing:
+  the device may have been added since. The same for the maker of a key envelope, in a people
+  conversation and in a private group: the app itself asks for the lists it needs, at once, and
+  never waits for something else to bring them. Nothing dated by the sender decides this.
+  Which refusals wait for that read: every one a newer list could turn around, and only those. (a)
+  The signing device is on none of the author's lists held. (b) It is on one, but by the lists held
+  it was not in force at the date given: taken off, or not yet on (it may have been listed again
+  since). What no list can change is refused at once, without a read: a bad signature, a copy that
+  doesn't open with the right key, other people or another group than the key's, a list of another
+  account.
+  Refused means never shown, counted or announced; an app may delete it or keep it unshown. While
+  the lists held have a gap, nothing is refused. Waiting never asks without end: one read answers
+  for everything waiting, asking again is limited per author, and an account is followed only while
+  something waits for it, so a stranger's junk can't use up the places.
+  (2026-12-25: found in released Android versions and in the lead's own reader, which lost messages
+  this way.) An app that dropped messages under the older rule judges those of the last 30 days
+  again, once, after the update.
 - A list with `self` next to other devices, or above the highest valid list, is reported
   (`invalidAbove`); the runtime holds sending for that account.
 - A key rumor is accepted when its maker is on one of the lists the rumor names for its people
@@ -927,3 +1026,26 @@ This uses what every released app already sends to: the `self` list (§17.1, §1
    account has a phone app"); whether `nip44_decrypt` of an envelope entry by the signer needs a
    narrower method than the general one; the hand-over in 5b when no browser is open; guests
    (§25, §32); agents' reader entries next to `self`.
+
+## 34. A last look before a group event leaves (2026-12-23, found on the iPhone, then in the web)
+
+Between the decision (clear or encrypted, who gets a key) and the publish, uploads and the signer can take
+minutes. So the decision is asked again with the event signed, right before it leaves:
+
+- **Clear:** the group is still known and still clear. Otherwise nothing is published; the next try encrypts
+  the event, and a file that went up in clear for it is encrypted and uploaded again, never reused.
+- **Encrypted:** the members and their devices are still the ones the key was made for. Asked before each
+  envelope (8571) and before the 8572. Otherwise the next try makes it again, with a new key when someone is out.
+- The same for what is sent outside the outbox (a button's press).
+
+Web: chat `fb279cc` (`stillClear` and `publish`'s `last` in `sync.ts`, `still` in `enc/runtime.ts`).
+
+Known limits:
+
+- **A file already up in clear stays on the file server.** When a group becomes private after a file finished
+  uploading in clear and before its post left, the post never points at that file, but the file is not deleted:
+  the server keeps one copy per content, so the same file can be in another post of that person. Nothing
+  points at it from this post, and its address (its sha256) can't be guessed without having the file.
+- **Events already signed when they are queued are not asked again.** For groups these are the key events of
+  event threads and hosts groups (web: `enc/threads.ts`), made for the people named at that moment.
+- **The look is at what the device knows.** A change the relay has not delivered yet is not seen.

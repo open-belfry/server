@@ -58,6 +58,9 @@ Secrets *(built: the names have no extension, like every other secret)*: `infra/
 
 Other belfries use `PUSH_GATEWAY_URL` (default `https://push.belfry.sh`); empty = no push.
 
+The same gateway signs event tickets for Apple Wallet and Google Wallet (`/v1/wallet…`,
+[wallet.md](wallet.md) §2).
+
 ## 3. Devices and settings on each belfry (`services/onboarding`, `push.py`)
 
 Every call is NIP-98 by the person (member, guest or agent with an active pass). *(built)* Push

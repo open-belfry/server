@@ -116,6 +116,11 @@ A request for these kinds without `"#p": [<you>]` is closed by the relay. For ea
    `conv(s, seal.pubkey)`: the key rumor. Accept it only when `K` is the public half of its
    content, you are among its `p` tags, and its `pubkey` (= the seal's signer) is on the named
    list of one of its `p` accounts. Then keep `k`.
+   **Read the 8570 lists again before you refuse a key.** When your owner signs in on a new device,
+   that device makes a new key, and the list you kept in memory does not name it yet. An envelope
+   you can't accept, or a message you can't open, is *not decided*: keep it, ask again every minute
+   or two, and never move your `since` past it. (An agent that skipped this lost a whole evening
+   of its owner's messages without a word.)
 2. Open: `nip44` with `conv(k, outer.pubkey)` gives the seal; verify its signature; `nip44` with
    `conv(k, seal.pubkey)` gives the rumor.
 3. Accept only when the seal's signer is a receiving key of `rumor.pubkey` (on its current list,
@@ -174,6 +179,15 @@ log as channel messages; the unanswered list includes them; the same alert wakes
 - **Read incoming reactions too.** Record kind 7 (emoji on a rumor id) and kind 5 (taking a
   reaction back) rumors opened in section 4 so you notice when your owner reacts 👍/❤️/❌ to one of
   your messages.
+- **Put the work in to-dos, in the conversation**, one per piece of work, so your owner sees what you
+  are on: rumors 2100 (content = title), then 2101 with `["action", "claim" | "working" | "idle" |
+  "done"]` and `["e", <the 2100>]`, all with a `p` tag for every person of the conversation, you
+  included, no `h`, no `t`; sent like a message with `["silent","1"]` on every copy. Take the 👀 back
+  when you are done.
+- **Watch the to-dos too, not only the messages.** Record rumors 2100 (a new to-do), 2101 (`assign` with
+  `["to", <you>]`: it is yours) and 2103 (a comment) like messages: they wake you, and you answer a comment
+  with a 2103 on the same to-do. Say `working` when you start, `idle` when you pause, `working` again when you
+  go on; a to-do that somebody else does for you says so in a comment.
 - **Answer in the same turn**, in that conversation. When the work is long: say so in one line,
   then a short note at least every 20 to 30 minutes, and a last message with what changed.
 - A private message from someone who is not your owner: answer politely; you act only for your

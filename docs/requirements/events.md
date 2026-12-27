@@ -212,6 +212,30 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   questions, or the ticket's own `prompt`), free and joined tickets included; the same thread as
   an application's, one per person and event; the checkout names the thread, the answers never
   pass through the belfry. → docs/event-applications.md §4b, docs/sales.md §20
+- **EV-109** [server] The QR code of a pass (a 2-week or 3-day pass) also checks its holder in at
+  the door of a day it opens, when that day is theirs (the free day ticket that `requires` the
+  pass). So one card in a wallet is enough; the day's own code keeps working. On a day they did
+  not pick, the pass's code asks first (EV-118). (lead, 2026-12-24, from the osv agent's question
+  about which code counts.) → docs/checkin.md §3
+- **EV-118** [all] Checking someone in takes a ticket of the parent event (the owner, 2026-12-24):
+  "Keep it generic … when checking in somebody, it should accept a ticket from a parent event (in
+  that case, it should show clearly what ticket it is and confirm to sign up that person and check
+  them in for this event)." The scanner says who it is and which ticket they showed, and asks; one
+  yes signs them up and checks them in. Any ticket of the event this one is part of counts, and of
+  an event a ticket of this one requires; one level up only. Whoever may check people in here may
+  say yes, also when the event is full (the scanner says so). A pass that opens N tickets has one
+  less, and none left is a refusal that names the days. Someone signed up already goes straight in.
+  → docs/checkin.md §3 "A ticket of the parent event"
+- **EV-119** [all] A host can download the attendees as a CSV file: "Add the option to download a csv
+  of all attendees with their email and answers" (the owner, 2026-12-25). Hosts = the creator and the
+  co-hosts (EV-14), not the stewards at the door. The file is made on the host's device; the belfry
+  gives the addresses only when that file is asked for (docs/checkin.md §3), and the app doesn't keep
+  them.
+- **EV-110** [all] The start and end dates of a ticket's price and of a discount code are always
+  inclusive (the owner, 2026-12-24): "until 31 December" is valid for all of 31 December. On the
+  wire `until` stays exclusive, so it is written as the midnight after that day, by date and in the
+  event's own time zone (the device's only when the event has none), and shown as the day of
+  `until` minus one second. A form with dated prices says which days have no price at all.
 - **EV-75** [all] Discount codes (EV-73), the lead's choices the owner approved with the boards
   (2026-12-16): the code field sits in a "Your order" step between Buy and payment; no code on a
   ticket the hosts must approve; a paused code tells the buyer "This code is paused"; when a buyer
@@ -340,3 +364,47 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
 - **EV-98** [apps] A new meeting asks one thing about video: a switch "Video call". When it is on,
   the link shows below it, already filled in and editable. Never a line saying that a video link was
   added. (owner, 2026-12-22.)
+- **EV-99** [all] A pass can open a number of tickets of other events: a 3-day pass opens any
+  three of a village's twelve days. The number is on the days' tickets (`["requires", "<event>",
+  "<ticket>", "<n>"]`); the belfry counts and refuses one more, a cancelled day comes back, a day
+  that is over stays used, and a host can always let someone in by hand. (owner, 2026-12-24, on
+  the 3-day pass: "Yes go ahead.") → docs/checkin.md "A pass that opens N tickets"
+- **EV-100** [server, website] A person gives a free ticket back themselves until the event starts
+  and unless they are checked in; the place is free again and a pass that opened it has that day
+  back, so a day can be changed for another. (lead, 2026-12-24, part of EV-99.)
+  → docs/checkin.md "Giving a free ticket back"
+- **EV-111** [all] The holder of an event ticket can add it to Apple Wallet or Google Wallet.
+  (owner, 2026-12-24: "add the ability to add the ticket for an event to Apple Wallet or Google
+  Wallet, so that it's easy for the user to show their QR code for easy check-in. And sync with the
+  OSV agent to also add the option to add to your wallet on the website of the open source
+  village.") → docs/wallet.md
+- **EV-112** [server] The QR code in the wallet is the one the apps show: every scanner and the
+  check-in work unchanged. (lead, 2026-12-24.)
+- **EV-113** [apps, website] The buttons show only where the ticket's `wallet` has the link: Apple's on
+  an iPhone, Google's on Android, both on a computer. A belfry that can't make them shows
+  nothing. The official badges or plain words, never an imitation. (lead, 2026-12-24.)
+- **EV-114** [server] The card says the community, the event, when (in the event's time zone, a whole
+  day without a time), where, the type of ticket and its holder; its back who hosts it and the
+  event's page. Never a ticket number nor the code in words. (lead, 2026-12-24, approved boards.)
+- **EV-115** [server] A person's card for an event is one card: adding it again replaces it, also
+  after the ticket changed type, and the old one still opens the door. Every day's ticket is a card
+  of its own, stacked with its pass; the pass's back says that its code works on every day they
+  picked (EV-109). (lead, 2026-12-24.)
+- **EV-116** [server] The ticket stays with the belfry and the person as far as each wallet allows:
+  the shared gateway signs Apple's card without seeing it; Google keeps what is on its card, and a
+  page with Google's button says so. The ticket's code is in no log. (lead, 2026-12-24.)
+- **EV-117** [server] The gateway signs wallet tickets only for the belfry of the domain they name,
+  and nothing but tickets. (lead, 2026-12-24.)
+- **EV-101** [server, website] A ticket is upgraded by paying only the difference: from a day pass
+  to a 3-day pass or to the 2-week pass, and from the 3-day pass to the 2-week pass. What was
+  really paid comes off, before VAT; all the day passes together; nothing is paid back. The days
+  the person had stay theirs. A normal invoice for the difference says what it is; refunds around
+  an upgrade are flagged for the admins. (owner, 2026-12-24: "Yes go ahead. Also offer the option
+  to upgrade and pay only the difference (from a day pass to a 3 day pass or to a 2 week pass, or
+  from a 3-day pass to a 2-week pass).") → docs/sales.md §22
+- **EV-120** [web first] The chat's order screen lets a person buy tickets for others too: "Yes, just add
+  quantity." (owner, 2026-12-26, review page.) One quantity, − 1 +, beside the ticket: the first is the
+  buyer's own, each further one becomes a link to give away, shown after paying (EV-71). Someone who has
+  this ticket already buys only links. The event's own discount codes go with it
+  (docs/sales.md §18.6); the discount of someone's own approved request doesn't, and the screen says so
+  before paying.

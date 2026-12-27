@@ -1547,11 +1547,13 @@ def _usable(
     key: str = "",
     verified_email: str = "",
     author: bool = False,
+    ignore: set[str] | tuple = (),
 ) -> str | None:
     """Why the code can't be used for product PID by KEY (whose account has VERIFIED_EMAIL
     proven, if any), or None. A personal code (an offer's) works only for the requester's key or
     an account proven with the requester's address (AUTHOR: the checkout named the offer and
-    proved its author). An event ticket (PID "ticket:<d>") takes only a code made for it."""
+    proved its author). IGNORE: orders whose use does not count (they give way to this one). An
+    event ticket (PID "ticket:<d>") takes only a code made for it."""
     if c is None or c.get("revoked") or c.get("event"):
         return "unknown_code"  # an event's code (evcodes.py) never goes this way
     if (c.get("bound_key") or c.get("bound_email")) and not author:
@@ -1568,7 +1570,7 @@ def _usable(
         return "unknown_code"  # a code for any product is for passes, never for tickets
     if c.get("expires") and dt.date.fromisoformat(c["expires"]) < today():
         return "unknown_code"
-    if len(c["used"]) >= int(c["uses"]):
+    if len([x for x in c["used"] if x not in ignore]) >= int(c["uses"]):
         return "code_used"
     return None
 
@@ -1744,7 +1746,9 @@ def _partner_by_email(svc: Services, email: str, but: int) -> int | None:
     return None
 
 
-_confirm_lock = threading.Lock()
+# One confirmation at a time. It is taken BEFORE any order's lock, never while one is held
+# (``moved`` takes the orders' locks inside it); re-entrant for ``confirm_order``, which does both
+_confirm_lock = threading.RLock()
 
 
 def _has_pass(svc: Services, partner_id: int) -> bool:
@@ -1756,13 +1760,44 @@ def _has_pass(svc: Services, partner_id: int) -> bool:
     return any(r.get("tier") != "guest" for r in rows)
 
 
+def _proven(svc: Services, partner_id: int, pending: str, name: str) -> dict[str, Any]:
+    """The address is this contact's own from now on."""
+    from . import core, usernames
+
+    svc.odoo.write(
+        "res.partner",
+        [partner_id],
+        {
+            "email": pending,
+            "belfry_pending_email": False,
+            "belfry_email_verified_at": core.now_utc_str(),
+        },
+    )
+    log.info("sales: partner %s proved their address", partner_id)
+    # now it may have a username of its own: its name, as for every member
+    try:
+        from . import community
+
+        found = None
+        if _has_pass(svc, partner_id):
+            found = community.member_token(svc, partner_id)
+        if found:
+            number = (
+                svc.odoo.read_one("res.partner", partner_id, ["belfry_member_number"]) or {}
+            ).get("belfry_member_number") or ""
+            usernames.give_default(svc, found[1], name, str(number), mine=found[0])
+    except Exception:  # noqa: BLE001 — the address is proven; the name can come later
+        log.exception("sales: no username for partner %s", partner_id)
+    return {"state": "confirmed", "partner": partner_id}
+
+
 def confirm(svc: Services, partner_id: int, address: str) -> dict[str, Any]:
     """ADDRESS was proven for the contact (the link mailed to it, or a code mailed to it). It
     becomes the contact's ``email`` only if it is the contact's pending address, nothing else
     ever does; when another account has it already, the passes move there and the temporary
-    account closes. ``{"state": "confirmed" | "moved" | "already" | "mismatch", "partner"}``."""
-    from . import core, usernames
-
+    account closes. A contact with this address and no active pass (last year's guest) gets its
+    account back for it, with the key it had. ``{"state": "confirmed" | "moved" | "already" |
+    "mismatch", "partner"}``."""
     address = (address or "").strip().lower()
     with _confirm_lock:
         row = (
@@ -1776,34 +1811,33 @@ def confirm(svc: Services, partner_id: int, address: str) -> dict[str, Any]:
             return {"state": "mismatch", "partner": partner_id}
         other = _partner_by_email(svc, pending, partner_id)
         if other is None:
-            svc.odoo.write(
-                "res.partner",
-                [partner_id],
-                {
-                    "email": pending,
-                    "belfry_pending_email": False,
-                    "belfry_email_verified_at": core.now_utc_str(),
-                },
-            )
-            log.info("sales: partner %s proved their address", partner_id)
-            # now it may have a username of its own: its name, as for every member
-            try:
-                from . import community
+            return _proven(svc, partner_id, pending, row.get("name") or "")
+        from . import apps, ticketsales
 
-                found = None
-                if _has_pass(svc, partner_id):
-                    found = community.member_token(svc, partner_id)
-                if found:
-                    number = (
-                        svc.odoo.read_one("res.partner", partner_id, ["belfry_member_number"]) or {}
-                    ).get("belfry_member_number") or ""
-                    usernames.give_default(
-                        svc, found[1], row.get("name") or "", str(number), mine=found[0]
-                    )
-            except Exception:  # noqa: BLE001 — the address is proven; the name can come later
-                log.exception("sales: no username for partner %s", partner_id)
-            return {"state": "confirmed", "partner": partner_id}
-        moved = _move_passes(svc, partner_id, other)
+        lapsed = apps.signin_member(svc, pending)  # an admin signs in without a pass
+        admin = bool(lapsed and lapsed["partner"] == other)
+        key = (
+            ticketsales._pubkey_of(svc, other)
+            or ticketsales.revive(svc, other, admin=admin)
+            or (lapsed["pubkey"] if admin else "")
+        )
+        if not key:
+            # a contact without a pass whose account does not open again (they held their own
+            # key; an admin took them out): the account they bought with stays, and is that
+            # person's from now on. One address, one contact: the old one keeps its history,
+            # not the address
+            if ticketsales.taken_out(svc, other):
+                for o in store(svc).orders():  # a steward sees who it is
+                    if partner_id in (o.get("partner_id"), o.get("account")):
+                        with _order_lock(o["id"]):
+                            o = store(svc).order(o["id"]) or o
+                            flags = _flag(o, "address_of_removed")
+                            store(svc).update(o["id"], address_of=other, flags=flags)
+            svc.odoo.write(
+                "res.partner", [other], {"email": False, "belfry_email_moved_to": partner_id}
+            )
+            return _proven(svc, partner_id, pending, row.get("name") or "")
+        moved = _move_passes(svc, partner_id, other, key)
         log.info("sales: partner %s's passes moved to an existing account (%d)", partner_id, moved)
         return {"state": "moved", "partner": other}
 
@@ -1854,26 +1888,39 @@ def cancel_by_owner(svc: Services, oid: str) -> None:
     cancel(svc, oid, "the address's owner said it wasn't them")
 
 
-def _move_passes(svc: Services, temp: int, other: int) -> int:
+def _move_passes(svc: Services, temp: int, other: int, pubkey: str) -> int:
     """The temporary contact's passes open again on OTHER's account; the temporary ones close
     (its key leaves the relays, its signer account is suspended). The tokens the pass came
-    with go along (nothing is minted twice)."""
+    with go along (nothing is minted twice). PUBKEY: OTHER's key; an event's guest pass becomes one
+    of theirs, so the account that is left can sign in whatever it had before."""
     from . import core
 
     rows = svc.odoo.search_read(
         "belfry.pass",
         [["partner_id", "=", temp], ["state", "=", "active"]],
-        ["tier", "date_start", "date_end", "sale_order", "cashu_token", "cashu_amount"],
+        [
+            "tier",
+            "date_start",
+            "date_end",
+            "sale_order",
+            "cashu_token",
+            "cashu_amount",
+            "guest_channel",
+            "event_email",
+        ],
     )
     st = store(svc)
     n = 0
-    for r in rows:
-        sold = st.order(r["sale_order"]) if r.get("sale_order") else None
-        if sold and sold.get("ticket"):
-            # an event ticket's guest pass: the ticket goes to OTHER's own key, no new pass
-            from . import ticketsales
+    from . import ticketsales
 
-            ticketsales.moved(svc, sold, temp, other)
+    # every event ticket they hold goes to OTHER's own key, with every order of theirs
+    ticketsales.moved(svc, temp, other, pubkey)
+    for r in rows:
+        if str(r.get("guest_channel") or "").startswith("ev-") and r.get("tier") == "guest":
+            # an event's guest pass: its ticket has moved
+            until = r.get("date_end") or today().isoformat()
+            mail = r.get("event_email") or ""
+            ticketsales.event_pass(svc, other, pubkey, r["guest_channel"], until, mail)
             core.revoke_pass(svc, r["id"], "moved to the account of the same address")
             n += 1
             continue
@@ -1970,7 +2017,8 @@ URL_PATH = re.compile(r"^/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$")
 
 def _own_url(svc: Services, url: Any) -> str | None:
     """RETURN_URL rebuilt from its parts when it is https on the belfry's own domain (the apex
-    or a subdomain), with no user info, port, query or fragment; else None."""
+    or a subdomain) or on the app for all communities while it is accepted (multiapp.py), with
+    no user info, port, query or fragment; else None."""
     from urllib.parse import quote
 
     if not isinstance(url, str) or len(url) > 500:
@@ -1989,11 +2037,14 @@ def _own_url(svc: Services, url: Any) -> str | None:
     if u.params or not re.fullmatch(r"[a-z0-9.-]+", host):
         return None
     from . import domains as _names
+    from . import multiapp
 
     # the belfry's domain or an older name of it (docs/domains.md: an address kept from before
-    # a move still leads here)
+    # a move still leads here); or the app for all communities, that host alone, while the
+    # admins accept it (docs/multi-app.md)
     mine = [domain, *_names.also(svc.settings)]
-    if not any(host == d or host.endswith("." + d) for d in mine) or ".." in host:
+    own = any(host == d or host.endswith("." + d) for d in mine)
+    if not (own or (host == multiapp.host(svc.settings) and multiapp.enabled(svc))) or ".." in host:
         return None
     path = quote(u.path or "/", safe="/-._~!$&'()*+,;=:@%")
     if not URL_PATH.match(path) or path.startswith("//"):
@@ -2057,6 +2108,13 @@ def answer(
         out["items"] = gifts.items_answer(o)
         if o["state"] in ("paid", "active"):
             out["invites"] = gifts.invites_answer(svc, o)
+    if o.get("upgrade"):
+        from . import upgrades
+
+        # what it starts from and the sums before VAT (upgrades.py, docs/sales.md §22)
+        out["upgrade"] = upgrades.shown(
+            svc, o["upgrade"], settings(svc)["currency"], o.get("vat_rate") or 0
+        )
     if o.get("discount"):
         # an event's discount code (evcodes.py): what it took off, VAT included
         d = o["discount"]
@@ -2203,12 +2261,14 @@ def checkout(
     ip: str = "",
     thread_key: str = "",
     site: dict[str, Any] | None = None,
+    keyed: bool = False,
 ) -> tuple[dict[str, Any], int]:
     """POST /checkout. Returns (the order's answer, HTTP status). Refused checkouts count per
     IP on their own (FAILS_PER_IP_HOUR), apart from the orders made. THREAD_KEY: the request's
     ``X-Thread-Key`` (proves the author of the offer the body names). SITE: the account of the
     website session that signed (KEY is then that account's own key): the order goes on it,
-    for its proven address, with no confirmation by mail and never a ``bunker_url``."""
+    for its proven address, with no confirmation by mail and never a ``bunker_url``. KEYED: the call
+    had a ``client_id``, so a repeat of it was answered before coming here."""
     from .holder_invites import ApiError
 
     st = store(svc)
@@ -2218,7 +2278,7 @@ def checkout(
     try:
         if site is not None:
             data = site_form(site, data)
-        out, status = _checkout(svc, key, data, ip, thread_key)
+        out, status = _checkout(svc, key, data, ip, thread_key, keyed)
         if site is not None:
             out.pop("bunker_url", None)
         return out, status
@@ -2226,6 +2286,12 @@ def checkout(
         if exc.status != 429 and exc.error not in ("unsupported", "cannot_sell", "accounting"):
             st.hit(fails, 10**9, 3600)  # recorded, never refused here
         raise
+
+
+def _upgrade_stands(svc: Services, o: dict[str, Any], wanted: Any) -> bool:
+    from . import upgrades
+
+    return upgrades.still(svc, o, wanted)
 
 
 def _offer_author(svc: Services, f: dict[str, Any], thread_key: str) -> bool:
@@ -2272,12 +2338,26 @@ def _offer_code(svc: Services, key: str, fid: Any, thread_key: str, pid: str = "
 
 
 def _checkout(
-    svc: Services, key: str, data: dict[str, Any], ip: str = "", thread_key: str = ""
+    svc: Services,
+    key: str,
+    data: dict[str, Any],
+    ip: str = "",
+    thread_key: str = "",
+    keyed: bool = False,
 ) -> tuple[dict[str, Any], int]:
     from .holder_invites import ApiError
 
     if not own(svc):
         raise ApiError(409, "unsupported", "Selling needs the belfry's own register.")
+    upgrade = data.get("upgrade")  # pay the difference to a better ticket (upgrades.py)
+    if upgrade not in (None, False, True) or (
+        upgrade
+        and (data.get("ticket") is None or data.get("items") or data.get("invite") is not None)
+    ):
+        raise ApiError(
+            422, "invalid", 'upgrade: true, with a "ticket", no "items" and no "invite".'
+        )
+    upgrade = bool(upgrade)
     if data.get("invite") is not None:
         # a pass someone paid for and gave away (gifts.py, docs/sales.md §16): nothing to pay
         from . import gifts
@@ -2377,8 +2457,13 @@ def _checkout(
             and (o["state"] != "active" or o["created"] >= recent)
             and (o.get("items") or []) == items_key
             and gifts_only(o) == gift_only
+            # the same passes to give away bought again on purpose: a new order. A repeat of
+            # one call never gets here (its client_id is answered first: retries.py)
+            and not (gift_only and keyed and o["state"] in ("paid", "active"))
+            and bool(o.get("upgrade")) == upgrade
             # with an event's code, a retry is one with the same code (docs/sales.md §18.6)
             and (not (event_code or o.get("event_code")) or (o.get("code") or "") == code)
+            and (not upgrade or o["state"] in ("paid", "active") or _upgrade_stands(svc, o, wanted))
         ):
             if (
                 o["state"] in ("pending", "invoiced")
@@ -2432,13 +2517,20 @@ def _checkout(
     sells = can_sell
     proven = acct["email"] if acct and acct["verified"] else ""
     auto = False
+    giving_way: set[str] = set()  # their open upgrade orders this one may replace
+    if upgrade:
+        from . import upgrades
+
+        who = ticketsales._pubkey_of(svc, tester) if tester is not None else key
+        giving_way = {x["id"] for x in upgrades.open_orders(svc, who) if upgrades.gives_way(x)}
     if not code and not gift_only:
         # no code typed, no offer named: the best unused grant of the buyer's own approved
         # offers (docs/stays.md §2). Only the author's: their key or their proven address.
         # Never for passes to give away only: no discount on them, nothing of the buyer's own.
         from . import stays
 
-        code = stays.own_grant(svc, key, pid, proven)
+        more = {"ignore": giving_way} if giving_way else {}
+        code = stays.own_grant(svc, key, pid, proven, **more)
         auto = by_offer = bool(code)
         if code and gifts_wanted:
             # their own approved request covers this ticket: never together with extras
@@ -2447,6 +2539,7 @@ def _checkout(
                 "items_with_code",
                 "Your approved request covers this ticket: buy the passes to give away apart.",
             )
+    up = None  # the upgrade's plan (upgrades.py)
     if wanted is not None:
         # the switch, who may have it, and whether tickets can be invoiced at all. An approved
         # offer at 100% goes through while the switch is off: nothing is sold
@@ -2455,9 +2548,26 @@ def _checkout(
             c
             and c.get("offer")
             and int(c["percent"]) == 100
-            and _usable(c, pid, key, proven, by_offer) in (None, "code_used")
+            and _usable(c, pid, key, proven, by_offer, giving_way) in (None, "code_used")
         )
-        ticketsales.check(svc, wanted, key, env, tester, owner, switch=not given, own=not gift_only)
+        ticketsales.check(
+            svc,
+            wanted,
+            key,
+            env,
+            tester,
+            owner,
+            switch=not given,
+            own=not gift_only,
+            upgrade=upgrade,
+        )
+        if upgrade:
+            if owner and not owner["verified"]:
+                # a buyer's address that is not proven may belong to another account, where
+                # what they hold goes once it is (sales.confirm)
+                raise ApiError(409, "not_verified", "Confirm your e-mail address first.")
+            up = upgrades.wanted(svc, wanted, who if owner else "", env)
+            p = {**p, "name": upgrades.title(up)}
         # with Odoo connected and no product picked for tickets, Belfry finds or makes one now
         # (outside the lock: Odoo can be slow)
         ticketsales.prepare(svc, env)
@@ -2471,6 +2581,7 @@ def _checkout(
 
     ev_units: list = []
     ev_rel = None
+    up_rec = None
     if event_code:
         # refused in the contract's order (§18.5); each refusal counts toward the key's limit
         from .holder_invites import ApiError as _ApiError
@@ -2542,6 +2653,14 @@ def _checkout(
             if pr is None:
                 raise ApiError(409, "not_on_sale", "This product is not on sale.")
             lft = left(svc, p)
+        replaced: list[dict[str, Any]] = []
+        if up is not None:
+            # one ticket is credited by one open order: an unpaid card one gives way to this
+            # one, one with an invoice stands (409 upgrade_pending)
+            replaced = upgrades.to_replace(svc, up)
+            giving_way = {ro["id"] for ro in replaced}
+            if lft is not None and env == "live":
+                lft += sum(1 for ro in replaced if ro["product"] == pid)  # the place it held
         if lft is not None and lft <= 0:
             raise ApiError(409, "sold_out", "Sold out.")
         oid = "o_" + "".join(
@@ -2552,7 +2671,7 @@ def _checkout(
         with st.tx() as db:
             if code and not event_code:
                 c = st.code(code, db)
-                why = _usable(c, pid, key, proven, by_offer)
+                why = _usable(c, pid, key, proven, by_offer, giving_way)
                 if why and auto and not (wanted is not None and given):
                     # their own grant was taken by another order of theirs meanwhile: this
                     # one goes on without it (never a second use, never a refusal for that)
@@ -2584,8 +2703,7 @@ def _checkout(
             )
             total = gifts.total_of(order_lines)
         discount = None
-        replaced: list[dict[str, Any]] = []
-        if wanted is not None and not by_offer:
+        if wanted is not None and not by_offer and up is None:
             # an open unpaid order of this key, ticket and address with another code, or none,
             # gives way to this one while nothing of it went out to be paid: no invoice, no
             # transfer reference, no card session (docs/sales.md §18.6)
@@ -2616,6 +2734,24 @@ def _checkout(
             )
             total = evcodes.total_of(order_lines)
             discount = evcodes.summary(code, order_lines)
+        if up is not None:
+            # the ticket's price now, less a code, less what was paid (all before VAT); one
+            # line, for the difference (docs/sales.md §22)
+            after, said = None, ""
+            if event_code:
+                less = cents(wanted.t.amount) - offs[0]
+                after, said = ticketsales.amounts_at(wanted.t, less)[:2], f"code {code}"
+            elif percent:
+                full = ticketsales.amounts(wanted.t)[:2]
+                after = tuple(_round(Decimal(x) * (100 - percent) / 100) for x in full)
+                said = f"{percent}% off"
+            up_rec = upgrades.record(
+                svc, up, upgrades.Books(svc), after, said, kind=billing["kind"]
+            )
+            up_rec["instead_of"] = upgrades.instead_of(up_rec, replaced)
+            pr["amount"] = up_rec["unit"]
+            order_lines = [upgrades.line(up, up_rec, billing["kind"])]
+            total = order_lines[0]["total"]
         if total["gross"] > 0 and env == "test" and not sells(svc, "test"):
             # never a fall back to production
             _give_back(svc, {"id": oid, "code": code})
@@ -2654,6 +2790,8 @@ def _checkout(
             not event_code or (owner.get("email") or "").lower() == email.lower()
         )
         gate = total["gross"] == 0 and (not code or event_code) and not proven_here
+        if up is not None:
+            gate = False  # the account that signed holds a ticket here already
         if gate:  # its link is mailed to an address nobody proved (docs/public-forms.md)
             from . import formguard
 
@@ -2722,7 +2860,9 @@ def _checkout(
             o.update(ticketsales.order_fields(wanted))
         if discount is not None:
             o.update(event_code=True, discount=discount)
-        if order_lines:
+        if up_rec is not None:
+            o.update(upgrade=up_rec, lines=order_lines)
+        elif order_lines:
             # several lines: the buyer's own ticket and the passes to give away (lines_of)
             o.update(
                 lines=order_lines,
@@ -2732,7 +2872,11 @@ def _checkout(
             if gift_only:
                 o["own"] = False  # nothing for the buyer: never admitted, takes no place
         for ro in replaced:
-            _end(svc, ro["id"], "replaced by a new order")  # no call out under the lock
+            was, _ended = _end(svc, ro["id"], "replaced by a new order")  # no call out here
+            if up is not None and was["state"] not in ("cancelled", "expired"):
+                # paid in this very moment: its credit is used, this order is not made
+                _give_back(svc, {"id": oid, "code": code})
+                raise upgrades.pending(was)
         if discount is not None:
             # the code's use and the order in one transaction, under the checkout's lock
             with st.tx() as db:
@@ -3249,7 +3393,7 @@ def confirm_order(svc: Services, oid: str) -> dict[str, Any]:
     """A free order's address was confirmed by its link: the pass opens. If the address is an
     account's already, the pass goes on that account."""
     st = store(svc)
-    with _order_lock(oid):
+    with _confirm_lock, _order_lock(oid):
         o = st.order(oid)
         if o is None or o["state"] != "confirm":
             return o or {}
@@ -4414,6 +4558,7 @@ def register(app: FastAPI) -> None:
         s, key, data, site = await _buyer(request)
         # client_id (docs/retries.md): a repeat is answered with the first answer; one that
         # carried a session runs again and finds its own order (a used invitation included)
+        keyed = "client_id" in data
         await retries.begin(request, key, data)
         out, status = await run_in_threadpool(
             checkout,
@@ -4423,6 +4568,7 @@ def register(app: FastAPI) -> None:
             client_ip(request),
             request.headers.get("x-thread-key") or "",
             site,
+            keyed,
         )
         return JSONResponse(out, status_code=status, headers=NO_STORE)
 
@@ -4448,7 +4594,11 @@ def register(app: FastAPI) -> None:
             raise ApiError(404, "not_found", "No such order.")
         if o["state"] in OPEN:
             o = await run_in_threadpool(_refresh, s, o)
-        return JSONResponse(answer(s, o, key, site is not None), headers=NO_STORE)
+        from . import wallet
+
+        # the buyer's own ticket once they are admitted: its QR's link, its wallets
+        own = await run_in_threadpool(wallet.of_order, s, o)
+        return JSONResponse({**answer(s, o, key, site is not None), **own}, headers=NO_STORE)
 
     @app.get(API + "/checkout/{oid}/invoice.pdf")
     async def api_checkout_invoice(oid: str, request: Request) -> Any:

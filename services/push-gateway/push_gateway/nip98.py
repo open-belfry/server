@@ -1,7 +1,7 @@
 """NIP-98 HTTP authorization: ``Authorization: Nostr <base64 kind-27235 event>``.
 
 Any key may sign (there is no list of belfries): the event must be valid and signed, at most 60
-seconds off, name ``POST`` and this gateway's URL, carry the body's SHA-256 in ``payload``, and be
+seconds off, name ``POST`` and the URL asked, carry the body's SHA-256 in ``payload``, and be
 used once (its id is remembered while it could still be replayed).
 """
 

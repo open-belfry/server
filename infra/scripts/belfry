@@ -105,6 +105,13 @@
 #   BELFRY_APNS_KEY_FILE             a file: the APNs .p8 key (copied to the secret apns_key)
 #   BELFRY_FCM_SERVICE_ACCOUNT_FILE  a file: the Firebase service account JSON (secret
 #                                    fcm_service_account)
+#   BELFRY_PASS_SIGNING_KEY_FILE, BELFRY_PASS_SIGNING_CERT_FILE   event tickets in Apple Wallet
+#                                    (docs/wallet.md), on the gateway only: the RSA key and its
+#                                    Pass Type ID certificate followed by Apple's intermediate, PEM
+#   BELFRY_GOOGLE_WALLET_ISSUER_ID, BELFRY_GOOGLE_WALLET_SERVICE_ACCOUNT_FILE   the same for
+#                                    Google Wallet: the issuer id and a service account of its own
+#   BELFRY_WALLET_BLOCKED_KEYS       belfry keys (hex, spaces between) the gateway signs no
+#                                    ticket for; empty: none
 #   BELFRY_ENV_<NAME>=<value>        any other infra/.env setting, e.g. BELFRY_ENV_ACCOUNTING_JOURNAL=7
 # Secrets are written to infra/secrets/ and never printed; status shows only whether they are set.
 # Changes are recorded in the changelog (/changelog) with who started them: BELFRY_BY names who
@@ -432,6 +439,31 @@ cmd_config() {
     python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("type")=="service_account" and d.get("private_key") and d.get("project_id") else 1)' "$BELFRY_FCM_SERVICE_ACCOUNT_FILE" \
       || die "BELFRY_FCM_SERVICE_ACCOUNT_FILE is not a Firebase service account (JSON with type service_account)"
     secret_set fcm_service_account "$(cat "$BELFRY_FCM_SERVICE_ACCOUNT_FILE")"; changed=1
+  fi
+  # event tickets in Apple Wallet and Google Wallet (docs/wallet.md): the gateway's too
+  if [[ -n "${BELFRY_PASS_SIGNING_KEY_FILE:-}" ]]; then
+    [[ -r "$BELFRY_PASS_SIGNING_KEY_FILE" ]] || die "cannot read $BELFRY_PASS_SIGNING_KEY_FILE (as $(id -un))"
+    grep -qE -- "-----BEGIN (RSA )?PRIVATE KEY-----" "$BELFRY_PASS_SIGNING_KEY_FILE" || die "BELFRY_PASS_SIGNING_KEY_FILE is not a PEM private key without a password"
+    secret_set pass_signing_key "$(cat "$BELFRY_PASS_SIGNING_KEY_FILE")"; changed=1
+  fi
+  if [[ -n "${BELFRY_PASS_SIGNING_CERT_FILE:-}" ]]; then
+    [[ -r "$BELFRY_PASS_SIGNING_CERT_FILE" ]] || die "cannot read $BELFRY_PASS_SIGNING_CERT_FILE (as $(id -un))"
+    [[ "$(grep -c -- "-----BEGIN CERTIFICATE-----" "$BELFRY_PASS_SIGNING_CERT_FILE")" -ge 2 ]] || die "BELFRY_PASS_SIGNING_CERT_FILE holds the pass certificate followed by Apple's intermediate (WWDR), both PEM"
+    secret_set pass_signing_cert "$(cat "$BELFRY_PASS_SIGNING_CERT_FILE")"; changed=1
+  fi
+  if [[ -n "${BELFRY_GOOGLE_WALLET_ISSUER_ID:-}" ]]; then
+    [[ "$BELFRY_GOOGLE_WALLET_ISSUER_ID" =~ ^[0-9]{6,25}$ ]] || die "BELFRY_GOOGLE_WALLET_ISSUER_ID is a number (Google Pay & Wallet Console)"
+    pairs+=(GOOGLE_WALLET_ISSUER_ID "$BELFRY_GOOGLE_WALLET_ISSUER_ID")
+  fi
+  if [[ -n "${BELFRY_GOOGLE_WALLET_SERVICE_ACCOUNT_FILE:-}" ]]; then
+    [[ -r "$BELFRY_GOOGLE_WALLET_SERVICE_ACCOUNT_FILE" ]] || die "cannot read $BELFRY_GOOGLE_WALLET_SERVICE_ACCOUNT_FILE (as $(id -un))"
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get("type")=="service_account" and d.get("private_key") and d.get("client_email") else 1)' "$BELFRY_GOOGLE_WALLET_SERVICE_ACCOUNT_FILE" \
+      || die "BELFRY_GOOGLE_WALLET_SERVICE_ACCOUNT_FILE is not a Google service account (JSON with type service_account)"
+    secret_set google_wallet_service_account "$(cat "$BELFRY_GOOGLE_WALLET_SERVICE_ACCOUNT_FILE")"; changed=1
+  fi
+  if [[ -n "${BELFRY_WALLET_BLOCKED_KEYS+set}" ]]; then
+    [[ "$BELFRY_WALLET_BLOCKED_KEYS" =~ ^([0-9a-f]{64}( |$))*$ ]] || die "BELFRY_WALLET_BLOCKED_KEYS: hex public keys, one space between"
+    pairs+=(WALLET_BLOCKED_KEYS "$BELFRY_WALLET_BLOCKED_KEYS")
   fi
   local name
   while IFS= read -r name; do
@@ -781,7 +813,9 @@ cmd_apply() {
     docker pull -q "$relay_image" >/dev/null \
       || die "The community relay's image $relay_image (RELAY_IMAGE in $ENV_FILE) could not be downloaded. The services keep running as they are. Check the network and the name, then run belfry apply again."
   fi
+  multi_app_origin  # a wrong address would keep the proxy from loading at all
   shipped_apps
+  multi_app_site
   also_env  # the signer's list of the belfry's own hosts, before it starts
   write_domains || say "  warning: the domain redirects could not be written"  # before the proxy starts or reloads
   # the signer's token and master key, on a belfry installed before they existed
@@ -794,7 +828,8 @@ cmd_apply() {
   missing=$(compose --profile app config --format json 2>/dev/null | python3 -c '
 import json, os, sys
 c = json.load(sys.stdin)
-skip = {"apns_key", "fcm_service_account"}  # optional: an empty file below
+skip = {"apns_key", "fcm_service_account", "pass_signing_key", "pass_signing_cert",
+        "google_wallet_service_account"}  # optional: an empty file below
 print(" ".join(sorted(k for k, v in (c.get("secrets") or {}).items()
                       if k not in skip and (v or {}).get("file") and not os.path.exists(v["file"]))))' || true)
   if [[ -n "$missing" ]]; then
@@ -803,7 +838,7 @@ print(" ".join(sorted(k for k, v in (c.get("secrets") or {}).items()
   fi
   # secrets added after this belfry was installed: an empty file, so Compose can mount it
   local sec
-  for sec in apns_key fcm_service_account; do
+  for sec in apns_key fcm_service_account pass_signing_key pass_signing_cert google_wallet_service_account; do
     [[ -e "$SECRETS/$sec" ]] || (umask 027; : > "$SECRETS/$sec")
   done
   say "Starting the stack"
@@ -932,6 +967,7 @@ print(next((a["username"] for a in r.json().get("accounts", []) if a.get("userna
   printf '  push         through %s\n' "$gw"
   if push_gateway; then
     printf '  push gateway on: APNs key %s (id %s, team %s), FCM account %s\n' "$(secret_state apns_key)" "$(env_get APNS_KEY_ID)" "$(env_get APNS_TEAM_ID)" "$(secret_state fcm_service_account)"
+    printf '  wallet       Apple pass key %s, certificate %s; Google issuer %s, account %s\n' "$(secret_state pass_signing_key)" "$(secret_state pass_signing_cert)" "$(env_get GOOGLE_WALLET_ISSUER_ID)" "$(secret_state google_wallet_service_account)"
   fi
   printf '  accounting   %s (key %s)\n' "$(env_get ACCOUNTING_ODOO_URL || true)" "$(secret_state accounting_odoo_api_key)"
   printf '  sales        %s\n' "$(compose --profile app exec -T onboarding python -m belfry_onboarding sales-status 2>/dev/null | tail -n1 || echo 'not known (is the stack running?)')"
@@ -1397,7 +1433,7 @@ APPS_DIR="$INFRA/data/apps"
 # (the pages served there, and its shortcuts to the other apps)
 APP_RESERVED=" api admin auth login logout register dashboard settings keys oauth static assets health well-known _routes 
  me git drop follow help proposals changelog monitor invite theme brand skills status apply feedback rules privacy terms refunds 
- connect door claim pass groups calendar programme vote people market photos wallet apps shop events "
+ connect door claim pass groups calendar programme vote people market photos wallet apps shop events multi "
 reload_proxy() {
   compose exec -T proxy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 \
     || compose restart proxy >/dev/null
@@ -1432,7 +1468,7 @@ app_route() {
     "	@fresh path /$name/ /$name/index.html /$name/sw.js" \
     "	header @fresh Cache-Control \"no-cache\"" \
     "	root * /srv/apps" \
-    "	try_files {path} /$name/index.html" \
+    "	try_files {path} {path}/ /$name/index.html" \
     "	file_server" \
     "}"
 }
@@ -1488,11 +1524,53 @@ app_put() {  # NAME SRC: copy SRC into place and write its route (no proxy reloa
   chmod 644 "$APPS_DIR/_routes/$name.caddy"
   rm -f "$APPS_DIR/_removed/$name"
 }
+# The app for all of a person's communities (docs/multi-app.md): shipped like the chat, but it is
+# no app of this community. Only the belfry with MULTI_APP_HOST=1 has it, at app.<domain>: a copy
+# as built (no community's name or stylesheet), no address under <domain>, not on the Apps page.
+MULTI_APP=multi
+multi_app_host() { [[ "$(env_get MULTI_APP_HOST)" == 1 && -n "$(env_get BELFRY_DOMAIN)" ]]; }
+multi_app_origin() {
+  local o; o=$(env_get MULTI_APP_ORIGIN)
+  [[ -n "$o" ]] || return 0
+  [[ "$o" =~ ^https://([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$ ]] && return 0
+  say "  warning: MULTI_APP_ORIGIN in infra/.env is not https://<host>: using the default"
+  env_set MULTI_APP_ORIGIN ""
+}
+multi_app_files() {  # SRC: the shipped build
+  local src=$1 dir="$APPS_DIR/$MULTI_APP" have
+  multi_app_host || return 0
+  if [[ -d "$dir" ]]; then
+    have=$(cat "$dir/.build" 2>/dev/null || true)
+    [[ -n "$have" && "$have" == "$(cat "$src/.build" 2>/dev/null)" ]] && return 0
+  fi
+  say "Installing the app for all communities at https://app.$(env_get BELFRY_DOMAIN)/"
+  rm -rf "${APPS_DIR:?}/.$MULTI_APP.new" "${APPS_DIR:?}/.$MULTI_APP.old"
+  cp -R "$src/." "$APPS_DIR/.$MULTI_APP.new/"
+  chmod -R u=rwX,go=rX "$APPS_DIR/.$MULTI_APP.new"
+  if [[ -d "$dir" ]]; then mv "$dir" "$APPS_DIR/.$MULTI_APP.old"; fi
+  mv "$APPS_DIR/.$MULTI_APP.new" "$dir"
+}
+multi_app_site() {  # the proxy's site for it, or none: no site, no certificate
+  local dir="$APPS_DIR/_multi"
+  if multi_app_host && [[ -f "$APPS_DIR/$MULTI_APP/index.html" ]]; then
+    mkdir -p "$dir"; chmod 755 "$dir" 2>/dev/null || true
+    printf '%s\n' \
+      "# app.<domain>: written by 'belfry apply' (MULTI_APP_HOST=1); do not edit." \
+      "app.{\$BELFRY_DOMAIN} {" \
+      "	import multi_app" \
+      "}" > "$dir/app.caddy.new"
+    chmod 644 "$dir/app.caddy.new"
+    mv "$dir/app.caddy.new" "$dir/app.caddy"
+  else
+    rm -f "$dir/app.caddy"
+  fi
+}
 shipped_apps() {
   local src name have
   for src in "$SHIPPED_APPS"/*/; do
     [[ -f "$src/index.html" ]] || continue
     name=$(basename "$src")
+    if [[ "$name" == "$MULTI_APP" ]]; then multi_app_files "$src"; continue; fi
     [[ -e "$APPS_DIR/_removed/$name" ]] && continue
     if [[ -d "$APPS_DIR/$name" ]]; then
       have=$(cat "$APPS_DIR/$name/.build" 2>/dev/null || true)

@@ -230,6 +230,10 @@ def _receipt(svc: Services, oid: str, address: str) -> Mail | None:
         lines.append(
             f"Paid: {_money(o['total']['gross'])}" + (f" (invoice {inv})." if inv else ".")
         )
+    elif (o.get("upgrade") or {}).get("credit"):
+        lines.append("Nothing to pay: what you paid already covers it.")
+    elif o.get("upgrade") and not o.get("discount"):
+        lines.append("Nothing to pay: your approved request covered it.")
     elif o.get("discount"):
         lines.append("Nothing to pay: your code covered it.")
     if sales.booked(o) or not o["total"]["gross"] or pinv.get("number"):
@@ -276,9 +280,24 @@ def _receipt(svc: Services, oid: str, address: str) -> Mail | None:
             )
     if o.get("ticket") and not sales.gifts_only(o):  # an event ticket: no pass, the event
         lines.append("Sign in with your address to see the event and your ticket.")
+        lines += _wallet_line(svc, o)
         return f"Your {o['product_name']}" + (": receipt" if own else ""), lines, None, files
     lines.append("Sign in with your address to see your pass in the apps.")
     return f"Your {o['product_name']}" + (": receipt" if own else ""), lines, None, files
+
+
+def _wallet_line(svc: Services, o: dict[str, Any]) -> list[Any]:
+    """The buyer's ticket for their phone's wallet (wallet.py), in the receipt to an address
+    that is proven theirs: the links are the ticket itself."""
+    from . import events, wallet
+
+    try:
+        ev = events.load(svc, str(o.get("event") or ""))
+    except Exception as exc:  # noqa: BLE001 — the receipt goes out without them
+        log.info("sales: no wallet links in a receipt: %s", type(exc).__name__)
+        return []
+    pubkey = str(o.get("ticket_pubkey") or "")
+    return wallet.mail_line(svc, ev, pubkey) if ev and pubkey else []
 
 
 def _rate(o: dict[str, Any]) -> str:
@@ -291,8 +310,8 @@ def _rate(o: dict[str, Any]) -> str:
 def discount_lines(o: dict[str, Any]) -> list[str]:
     """An event's discount code on an order (docs/sales.md §18.7), VAT included."""
     d = o.get("discount") or {}
-    if not d.get("gross"):
-        return []
+    if not d.get("gross") or o.get("upgrade"):
+        return []  # an upgrade's one line says it (upgrades.line)
     return [f"Discount (code {d['code']}): −{_money(int(d['gross']))}"]
 
 

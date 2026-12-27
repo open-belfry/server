@@ -432,7 +432,8 @@ def check_ticket(svc: Services, key: str, data: dict[str, Any], ip: str = "?") -
     """``POST /codes/check`` with a ``ticket``: an event code, or an older mailed one (an
     approved offer's, a grant), in one shape. The ticket's own refusals come first, as at the
     checkout, so a page never offers a code where the checkout refuses the ticket. Only the
-    code's refusals count toward the limits (per key and per IP)."""
+    code's refusals count toward the limits (per key and per IP). ``"own": false``: only passes
+    to give away are bought, so nothing about the buyer is checked (as gifts.py's orders)."""
     from . import testers
     from .holder_invites import ApiError
 
@@ -442,6 +443,9 @@ def check_ticket(svc: Services, key: str, data: dict[str, Any], ip: str = "?") -
         raise ApiError(422, "invalid", 'Send "ticket", "code" and a whole "count".')
     if not 1 <= n <= COUNT_MAX:
         raise ApiError(422, "invalid", f"count: 1 to {COUNT_MAX}.")
+    own = data.get("own", True)
+    if not isinstance(own, bool):
+        raise ApiError(422, "invalid", "own: true or false.")
     refusals_ok(svc, key, ip)
     # the ticket first, in the checkout's order: find (over, free, not on sale, needs an
     # application…), then the switch, members only, one ticket per person
@@ -461,12 +465,17 @@ def check_ticket(svc: Services, key: str, data: dict[str, Any], ip: str = "?") -
         and int(c.get("percent") or 0) == 100
         and sales._usable(c, "ticket:" + w.t.d, key, proven) in (None, "code_used")
     )
-    ticketsales.check(svc, w, key, env, tester, owner, switch=not given)
+    if not own and c is not None and not is_event_code(c):
+        # as the checkout: an offer's or a grant's discount never goes with passes to give away
+        raise ApiError(
+            422, "items_with_code", "Passes to give away can't go with a code or a request."
+        )
+    ticketsales.check(svc, w, key, env, tester, owner, switch=not given, own=own)
     amount = sales.cents(w.t.amount)
     try:
         if is_event_code(c):
             units = [(w, False)] * n
-            rel = check(svc, c, units, grant=own_grant(svc, key, "ticket:" + w.t.d, proven))
+            rel = check(svc, c, units, grant=own and own_grant(svc, key, "ticket:" + w.t.d, proven))
             offs = plan(c, rel, units)
             first = next(x for x in offs if x)
             tl, _vl = room(c)
