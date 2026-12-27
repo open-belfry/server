@@ -115,9 +115,10 @@ What the three types mean (one table, the same function everywhere):
 - An edit is a state others may have changed since: one that waited more than a day on a device that was
   closed meanwhile is dropped, not sent with a new date (docs/encrypted.md §16.6, as a 2101); a new 2110
   goes whatever its age.
-- **Two people editing offline**: the newest wins on every device. The one whose edit lost sees
-  it in the log as "replaced by Ana's edit" and, on their device, the notice of MSG rules ("Changed
-  by somebody since your edit": send yours again or leave it).
+- **Two people editing the same record**: the newest version wins on every device, and the history keeps
+  the other. Nothing on the wire says which version an edit started from, so an app can't tell an edit
+  that lost from an ordinary later one, and gives no notice of it afterwards. When a record changes while
+  somebody has it open for editing, the app says so and Save waits for their choice.
 - **Remove / restore**: a kind 1010 like any edit, the complete tag set plus `["removed", "1"]`;
   a later 1010 without that tag restores it. No kind of its own. Anyone who may add may remove; a
   removed record stays in the history and counts for nothing.
@@ -136,7 +137,7 @@ What the three types mean (one table, the same function everywhere):
 | Place | Carried as | Who can read the amounts |
 |---|---|---|
 | Channel (open) | 2110 / 1010 / 2103 in clear on the groups relay, `["h", …]` | every member of the belfry, and the belfry. The switch says so (§5). |
-| Group (closed, not private) | the same, in clear | the belfry and whoever the relay lets read the group |
+| Group (closed, not private) | the same, in clear | every member of the belfry, and the belfry: "closed" limits who can join and write, not who can read (the groups relay hides only `private` groups from others; read in its code, 2026-12-27) |
 | Private group | rumors inside 8572 (docs/encrypted.md §6: "every event of the group") | only its people; the belfry reads none of it |
 | Private conversation (2 or more people) | rumors inside 8572, one copy per person, `p` = the conversation's people, no `h` (as §30b) | only its people |
 | Notes to myself | not offered (nobody to share with) | |
@@ -191,9 +192,9 @@ notifies as a to-do's does.
   marked "Added by someone who isn't a steward"; a steward can remove it. Dropping it would show
   different balances on two devices that heard of a role change at different moments. (lead's agent,
   2026-12-27; the owner's answer covers people outside the place, not this case.)
-- The switch's screen says who can read the amounts (UI-89 words): in an open channel "Every
-  member of <belfry> can read these amounts"; in a group "The people of this group and your belfry
-  can read these amounts"; private: "Only the people here can read these amounts".
+- The switch's screen says who can read the amounts (UI-89 words): in a channel and in a group that isn't
+  private "Every member of <belfry> can read these amounts"; in a private group "Only the people in
+  <group> can read these amounts"; in a conversation "Only you and Lina can read these amounts".
 
 ## 6. Balances and settling: one pure function
 
@@ -204,7 +205,8 @@ notifies as a to-do's does.
 largest creditor the smaller of the two amounts; ties by ascending pubkey. At most one payment
 fewer than the people with a balance; deterministic, so every device shows the same list.
 **Settle** on a row records the transfer (type transfer, payer = from, share = to, amount, today),
-which the payer or the payee may send. Paying is done outside Belfry; the screen says
+offered to the payer and the payee when they may add here (§5), and asked once more before it is
+recorded. Paying is done outside Belfry; the screen says
 "Belfry keeps the record; it moves no money."
 
 Shared cases, for all platforms: `docs/expenses-vectors.json`: which records count, which version, the
@@ -226,6 +228,7 @@ like the header's other icons (owner, 2026-12-27). A currency with no short sign
   docs/encrypted.md); at most 4.
 - `date` is a calendar day as typed by whoever records it, shown the same everywhere (a dinner on
   27 December is on 27 December in any time zone). `created_at` orders versions only.
+- Typing an amount: one that can mean two things is refused, not guessed ("1.250" in a currency with cents).
 - Amounts shown with the reader's locale for the number and the currency's own decimals
   ("€42.50", "42,50 €", "¥1200").
 

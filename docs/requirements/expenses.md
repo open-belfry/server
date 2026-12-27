@@ -64,8 +64,8 @@ contributed and owe to each other."
 - **EXP-35** [apps] Where only stewards may add, a record another person of the place sent from another
   app still counts, marked, so every device shows the same totals; a steward can remove it. (to
   confirm) → §5
-- **EXP-34** [apps] The switch says who can read the amounts, in UI-89's words; in an open channel
-  every member of the belfry can. → §5
+- **EXP-34** [apps] The switch says who can read the amounts, in UI-89's words: every member of the
+  belfry in a channel and in any group that isn't private, a closed one included. → §5
 
 ## Privacy and the rest
 - **EXP-40** [all] In a private group or conversation every record, edit, removal, comment and
