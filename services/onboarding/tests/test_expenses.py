@@ -1,0 +1,174 @@
+"""Shared expenses (docs/expenses.md) against docs/expenses-vectors.json. The cases were made by the
+web chat's module; what follows works each one out again on its own, so the two check each other."""
+
+from __future__ import annotations
+
+import json
+import pathlib
+
+import pytest
+
+from belfry_onboarding import expenses
+
+V = json.loads(
+    (pathlib.Path(__file__).parents[3] / "docs" / "expenses-vectors.json").read_text("utf-8")
+)
+
+
+def place_ok(e, people):
+    if e["created_at"] > e.get("outer", e["created_at"]) + 300:  # dated ahead of its 8572
+        return False
+    hs = [t for t in e["tags"] if t[0] == "h"]
+    if people is None:
+        return len(hs) == 1
+    ps = {t[1] for t in e["tags"] if t[0] == "p"}
+    return not hs and ps == set(people) and e["pubkey"] in people
+
+
+def counts(e, people=None):
+    rec = expenses.read(e) if place_ok(e, people) else None
+    if rec and people and not {*rec["payers"], *rec["shares"]} <= set(people):
+        return None
+    return rec
+
+
+def rows(parts):
+    return {p["who"]: p["amount"] for p in parts}
+
+
+def current(events):
+    """{id: the version that counts} by docs/expenses.md §2."""
+    out = {}
+    for e in events:
+        if e["kind"] == 2110 and counts(e):
+            edits = [
+                x
+                for x in events
+                if x["kind"] == 1010
+                and ["e", e["id"]] in x["tags"]
+                and x["created_at"] >= e["created_at"]
+                and counts(x)
+            ]
+            top = max((x["created_at"] for x in edits), default=0)
+            last = min(
+                (x for x in edits if x["created_at"] == top), key=lambda x: x["id"], default=e
+            )
+            out[e["id"]] = {**counts(last), "id": last["id"]}
+            if last is e:
+                out[e["id"]]["removed"] = False
+    return out
+
+
+def test_the_currencies_are_the_same_everywhere():
+    assert expenses.UNITS == V["units"]
+
+
+@pytest.mark.parametrize("c", V["read"], ids=lambda c: c["name"])
+def test_which_records_count(c):
+    rec = counts(c["event"], c["people"])
+    if "dropped" in c:
+        assert rec is None
+        return
+    v = c["version"]
+    for k in ("type", "title", "amount", "unit", "date", "removed"):
+        assert rec[k] == v[k]
+    assert rec["payers"] == rows(v["payers"]) and rec["shares"] == rows(v["shares"])
+
+
+@pytest.mark.parametrize("c", V["histories"], ids=lambda c: c["name"])
+def test_which_version_counts(c):
+    got = current(c["events"])
+    assert {r["id"] for r in c["records"]} == set(got)
+    for r in c["records"]:
+        now = got[r["id"]]
+        assert now["id"] == r["now"]["id"] and now["removed"] == r["now"]["removed"]
+        assert now["amount"] == r["now"]["amount"] and now["title"] == r["now"]["title"]
+
+
+@pytest.mark.parametrize("c", V["splits"], ids=lambda c: c["name"])
+def test_the_odd_cents(c):
+    weights = {p["who"]: p["weight"] for p in c["people"]}
+    total = sum(weights.values())
+    if c["shares"] is None:
+        assert not weights or min(weights.values()) < 1 or c["amount"] < len(weights)
+        return
+    # hand out cent by cent: always to the one furthest below their exact part
+    got = {k: c["amount"] * w // total for k, w in weights.items()}
+    order = sorted(weights, key=lambda k: (-(c["amount"] * weights[k] % total), k != c["first"], k))
+    for k in order[: c["amount"] - sum(got.values())]:
+        got[k] += 1
+    assert rows(c["shares"]) == got and sum(got.values()) == c["amount"]
+
+
+def pay(balance):
+    left, out = dict(balance), []
+    while any(left.values()):
+        frm = min(left, key=lambda k: (left[k], k))
+        to = min(left, key=lambda k: (-left[k], k))
+        n = min(-left[frm], left[to])
+        out.append({"from": frm, "to": to, "amount": n})
+        left[frm] += n
+        left[to] -= n
+    return out
+
+
+@pytest.mark.parametrize("c", V["accounts"], ids=lambda c: c["name"])
+def test_balances(c):
+    got: dict[str, dict[str, int]] = {}
+    for rec in current(c["events"]).values():
+        for k, n in expenses.effect(rec).items():
+            unit = got.setdefault(rec["unit"], {})
+            unit[k] = unit.get(k, 0) + n
+    got = {u: {k: n for k, n in b.items() if n} for u, b in got.items()}
+    got = {u: b for u, b in got.items() if b}
+    assert got == c["balances"]
+    assert all(sum(b.values()) == 0 for b in got.values())
+    assert {u: pay(b) for u, b in got.items()} == c["settle"]
+
+
+@pytest.mark.parametrize("c", V["settles"], ids=lambda c: c["name"])
+def test_who_pays_whom(c):
+    assert pay(c["balances"]) == c["payments"]
+    assert len(c["payments"]) <= max(0, len(c["balances"]) - 1)
+
+
+@pytest.mark.parametrize("c", V["write"], ids=lambda c: c["name"])
+def test_what_an_app_writes_counts(c):
+    e = {"content": c["content"], "tags": c["tags"], "pubkey": "a" * 64}
+    rec = expenses.read(e)
+    assert (
+        rec
+        and rec["amount"] == c["draft"]["amount"]
+        and rec["shares"] == rows(c["draft"]["shares"])
+    )
+
+
+def test_the_setting():
+    assert expenses.setting_tag({"who": "stewards", "unit": "eur"}) == [
+        "expenses",
+        "stewards",
+        "eur",
+    ]
+    for bad in (
+        None,
+        "eur",
+        {},
+        {"who": "all", "unit": "eur"},
+        {"who": "off"},
+        {"who": ["off"], "unit": "eur"},
+        {"who": "off", "unit": "EUR"},
+        {"who": "off", "unit": "zzz"},
+    ):
+        assert expenses.setting_tag(bad) is None
+
+
+def test_what_people_are_told():
+    dinner = next(c["event"] for c in V["read"] if c["name"] == "an equal expense")
+    lines = expenses.told(dinner, "Ana")
+    assert dinner["pubkey"] not in lines
+    assert sorted(lines.values()) == [
+        "Ana added 🍕 Dinner, €42.50 · you owe €14.16",
+        "Ana added 🍕 Dinner, €42.50 · you owe €14.17",
+    ]
+    assert expenses.money(4250, "kwd") == "KWD 4.250" and expenses.money(5, "jpy") == "JPY 5"
+    assert expenses.told({**dinner, "tags": dinner["tags"][1:]}, "Ana") == {}

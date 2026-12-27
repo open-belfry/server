@@ -437,6 +437,40 @@ def test_group_meta_keeps_the_other_tags(rsvc, cw):
         )
 
 
+def test_group_meta_turns_expenses_on_and_keeps_them(rsvc, cw):
+    """docs/expenses.md §5: one tag, who may add and the currency; every later change keeps it."""
+    ada = member(rsvc, "ada@belfry.test", "Ada")
+    bea = member(rsvc, "bea@belfry.test", "Bea")
+    cy = member(rsvc, "cy@belfry.test", "Cy")
+    cw.put(ada, 9007, [["h", "pod-garden"]])
+    cw.put(cw.gkey, 39000, [["d", "pod-garden"], ["name", "Garden"], ["closed"]])
+    cw.put(cw.gkey, 9000, [["h", "pod-garden"], ["p", pk(bea), "admin"]])
+    cw.put(cw.gkey, 9000, [["h", "pod-garden"], ["p", pk(cy)]])
+    on = {"channel": "pod-garden", "expenses": {"who": "stewards", "unit": "eur"}}
+    with TestClient(create_app(rsvc)) as c:
+        assert meta_post(c, cy, on).status_code == 403
+        r = meta_post(c, bea, on)
+        assert r.status_code == 200, r.text
+        assert r.json()["expenses"] == {"who": "stewards", "unit": "eur"}
+        tags = cw.grp.events[-1]["tags"]
+        assert ["expenses", "stewards", "eur"] in tags and ["name", "Garden"] in tags
+        # the relay mirrors a 9002 as the group's 39000 (this fake one doesn't)
+        cw.put(cw.gkey, 39000, [["d", "pod-garden"], *(t for t in tags if t[0] != "h")])
+        assert meta_post(c, bea, {"channel": "pod-garden", "about": "New"}).status_code == 200
+        assert ["expenses", "stewards", "eur"] in cw.grp.events[-1]["tags"]
+        r = meta_post(c, bea, {**on, "expenses": {"who": "off", "unit": "gbp"}})
+        tags = cw.grp.events[-1]["tags"]
+        assert [t for t in tags if t[0] == "expenses"] == [["expenses", "off", "gbp"]]
+        n = len(cw.grp.events)
+        for bad in ("everyone", {"who": "everyone"}, {"who": "all", "unit": "eur"}):
+            assert meta_post(c, bea, {**on, "expenses": bad}).status_code == 422
+        assert len(cw.grp.events) == n
+
+
+def test_a_channel_with_only_expenses_is_not_empty():
+    assert 2110 in checkin.CONTENT_KINDS
+
+
 def test_peek_records_nothing(rsvc, cw):
     ada = member(rsvc, "ada@belfry.test", "Ada")
     bea = member(rsvc, "bea@belfry.test", "Bea")

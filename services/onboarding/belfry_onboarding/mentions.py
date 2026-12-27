@@ -108,7 +108,7 @@ def _tag(e: dict[str, Any], k: str) -> str:
     return next((t[1] for t in e.get("tags", []) if t and t[0] == k and len(t) > 1), "")
 
 
-TODO_COMMENT = 2103  # a comment on a to-do: tags e = the to-do, h = the channel
+TODO_COMMENT = 2103  # a comment on a to-do (or, with k 2110, an expense): e = it, h = the channel
 TOKEN = None  # compiled on first use (_parts)
 SNIPPET = 280  # characters of a message a digest shows
 
@@ -294,7 +294,10 @@ def link(svc: Services, e: dict[str, Any]) -> str:
     base = f"https://chat.{svc.settings.nip05_domain}/#/c/{channel}"
     if e.get("kind") == TODO_COMMENT:  # the to-do's own screen, else its channel
         todo = _tag(e, "e")
-        return f"{base}/todo/{todo}" if todo else base
+        screen = "expense" if _tag(e, "k") == "2110" else "todo"
+        return f"{base}/{screen}/{todo}" if todo else base
+    if e.get("kind") == 2110:
+        return f"{base}/expense/{e['id']}"
     return f"{base}/thread/{root}" if root else f"{base}/m/{e['id']}"
 
 
@@ -341,7 +344,10 @@ def digest(
         for e in items:
             who = names.get(e["pubkey"]) or "Someone"
             url = link(svc, e)
-            where = " in a comment on a to-do" if e.get("kind") == TODO_COMMENT else ""
+            where = ""
+            if e.get("kind") == TODO_COMMENT:
+                on = "an expense" if _tag(e, "k") == "2110" else "a to-do"
+                where = f" in a comment on {on}"
             h.append(
                 f'<div style="border-left:3px solid {color};padding:2px 0 2px 10px;'
                 f'margin:0 0 12px;"><div><b>{E(who)}</b>{where} · '

@@ -66,6 +66,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from . import expenses
 from .core import Services, m2o_id
 from .nip46check import nip44_encrypt, sign_event
 
@@ -609,6 +610,8 @@ class Watcher:
             return self.message(e)
         if e.get("kind") == TODO_COMMENT:
             return self.comment(e)
+        if e.get("kind") == expenses.EXPENSE:
+            return self.expense(e)
         if e.get("kind") == 1985:
             return self.pin(e)
         return []
@@ -709,7 +712,19 @@ class Watcher:
         if not tagged:
             return []
         rcpt = {k: v for k, v in self._recipients(h, e["pubkey"]).items() if k in tagged}
-        return self._send_group(e, h, rcpt, {k: "mention" for k in rcpt}, e, " on a to-do")
+        where = " on an expense" if _tag(e, "k") == str(expenses.EXPENSE) else " on a to-do"
+        return self._send_group(e, h, rcpt, {k: "mention" for k in rcpt}, e, where)
+
+    def expense(self, e: dict[str, Any]) -> list[tuple[str, str]]:
+        """A new shared expense, income or transfer (kind 2110, docs/expenses.md §3): the people
+        in it, never its author, get a ``mention`` that says what it changes for them. An edit
+        (1010) tells nobody. In a private group the record is inside an 8572 (``encrypted``)."""
+        h = _tag(e, "h")
+        lines = expenses.told(e, self.names({e["pubkey"]}).get(e["pubkey"]) or "Someone")
+        if not h or not lines:
+            return []
+        rcpt = {k: v for k, v in self._recipients(h, e["pubkey"]).items() if k in lines}
+        return self._send_group(e, h, rcpt, {k: "mention" for k in rcpt}, e, lines=lines)
 
     def pin(self, e: dict[str, Any]) -> list[tuple[str, str]]:
         from . import apps
@@ -811,10 +826,11 @@ class Watcher:
         kinds: dict[str, str],
         shown: dict[str, Any],
         where: str = "",
+        lines: dict[str, str] | None = None,
     ) -> list[tuple[str, str]]:
         """Send one notification per device; SHOWN is the message whose text is shown (the
         event itself, or the pinned message). WHERE follows the author's name in the body
-        (" on a to-do" for a comment on one)."""
+        (" on a to-do" for a comment on one). LINES: each person's own body instead."""
         from . import followers, mentions
         from .nostr import to_hex_pubkey
 
@@ -844,7 +860,7 @@ class Watcher:
                 "domain": domain,
                 "type": t,
                 "title": title,
-                "body": f"{who}{where}: {text}",
+                "body": lines[k] if lines else f"{who}{where}: {text}",
                 "channel": h,
                 "event": shown["id"],
                 "from": shown["pubkey"],
@@ -983,8 +999,9 @@ class Runner:
         since = int(time.time()) - MAX_AGE
         out = [
             {"kinds": [9, 1111], "since": since, "limit": 200},
-            # comments on to-dos, only those that name someone (CH-101)
-            {"kinds": [TODO_COMMENT], "since": since, "limit": 200},
+            # comments on to-dos and expenses, only those that name someone (CH-101), and new
+            # expenses, only for the people in them (docs/expenses.md §3)
+            {"kinds": [TODO_COMMENT, expenses.EXPENSE], "since": since, "limit": 200},
             {"kinds": [1985], "#L": [PIN_NS], "since": since, "limit": 50},
         ]
         if _format3(self.svc):  # private groups' encrypted events (docs/encrypted.md §10)

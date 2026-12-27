@@ -1,13 +1,15 @@
-# Expenses: shared costs, who paid what, who owes whom (DRAFT, 2026-12-27)
+# Expenses: shared costs, who paid what, who owes whom
 
-**State: draft for the owner. Nothing here is built, and the new kind below is a proposal to be
-decided with him (N-00) before anything is designed in.** Rules: docs/requirements/expenses.md
+**State (2026-12-27): the owner approved the new kind and gave the go to build** ("New kind ok. Just
+need to document it. Go ahead and implement."). Built on branches `expenses`, not deployed: the
+server's part (§10), the shared cases (`docs/expenses-vectors.json`, the same file as the web chat's
+`vectors/expenses.json`) and the skill. The apps: web first, then iPhone and Android. Rules: docs/requirements/expenses.md
 (EXP). Written by `belfry-expenses` on the owner's request of 2026-12-27.
 
 What it is: next to to-dos, any channel, group or private conversation can keep a shared account
 of money: **expenses** (someone paid for others), **income** (someone received money that belongs
 to several people) and **transfers** (someone paid someone back). Each device works out the
-balances and the fewest payments that settle them. **Belfry moves no money**: it keeps the record
+balances and a short list of payments that settles them. **Belfry moves no money**: it keeps the record
 and says so on the screen.
 
 ## 0. Standards first: what exists
@@ -28,7 +30,7 @@ and says so on the screen.
 | Splitwise's API (the most used format for shared expenses) | each expense lists per person a `paid_share` and an `owed_share`; both sum to the cost | yes: our two lists below are exactly that, in minor units instead of decimal strings |
 | ISO 4217 | currency codes and their number of decimals (EUR 2, JPY 0, KWD 3) | yes |
 
-**Recommendation (to decide with the owner):** ONE new Belfry kind (2110) next to the to-dos, built
+**Decided (owner, 2026-12-27: "New kind ok"):** ONE new Belfry kind (2110) next to the to-dos, built
 from the standard parts above, carried exactly where to-dos are carried (in clear in a channel,
 inside an 8572 in a private group or conversation), with Belfry's existing edit kind 1010 for
 edits and removal, the to-do comment kind 2103 for comments, and NIP-78 for the switch in a private
@@ -71,43 +73,61 @@ What the three types mean (one table, the same function everywhere):
 
 "Settle" in the app records a transfer (§6). Nothing else is special about it.
 
-**Valid record** (anything else is dropped, never "repaired"; vectors pin every case):
-- `amount`: digits only, 1 to 12 of them, > 0; `unit`: 3 lower-case letters in the ISO 4217 table
-  of the vectors.
-- sum of `payer` amounts = `amount` = sum of `share` amounts; every amount digits only, > 0.
-- each pubkey at most once among payers and once among shares (the same person may be both).
-- payers and shares: at most 100 people each.
-- `date`: a real calendar day.
-- `weight`: digits 1–6 for `parts`; "1" for `equal`; "" for `amounts`. Only the editor uses it:
-  **readers never recompute the shares**, they take the amounts as written, so every device shows
-  the same numbers whatever its rounding.
-- in a private conversation, every pubkey is a person of the conversation.
+**Valid record** (anything else is dropped, never "repaired"; the shared cases pin every one):
+- exactly one `type`, `amount`, `unit` and `date`; `amount`: 1 to 12 digits, no zero in front;
+  `unit`: in the table of ISO 4217 codes of the shared cases; `date`: a real calendar day.
+- sum of `payer` amounts = `amount` = sum of `share` amounts; every amount written as `amount` is.
+- each pubkey at most once among payers and once among shares (the same person may be both); at most
+  100 of each.
+- in a private conversation: no `h`, its `p` exactly the conversation's people, its author and every
+  payer and share one of them.
+- `split` and `weight` (1 to 999 for `parts`; "1" for `equal`; none for `amounts`) only reopen the
+  editor: missing or odd, the record still counts and reads as `amounts`. **Readers never recompute
+  the shares**, they take the amounts as written, so every device shows the same numbers.
+- a title may be missing: apps then say "Expense", "Income" or "Transfer".
 
 ### Splitting (the editor's job, fixed so the vectors can check it)
 
 - **equally**: amount ÷ n each, rounded down; the cents left over go one each, first to the payer
   if they are in the split, then to the others in ascending order of their pubkey. (For an income:
-  to the person who received it first.) Rule chosen: the one who paid covers the odd cent.
+  to the person who received it first.) The one who paid covers the odd cent.
 - **in parts**: each person a weight (1 by default: "×2" for a couple); share = amount × weight ÷
   total, rounded down; left-over cents to the largest remainders, ties as above.
 - **in amounts**: typed per person. The app shows what is left to place ("€3.20 left") and Add
   stays locked until it is zero: amounts that don't add up are never sent.
+- An amount too small to give everybody at least one cent can't be split: Add stays locked.
 
 ## 2. Editing, removing, comments, history
 
 - **Edit**: kind 1010 (Belfry's edit kind, N-13), `["e", <the 2110's id>]`, carrying the
   **complete** new tag set and content (not a patch). Anyone who may add an expense here may edit
   any record (trust by default, as CH-106); the activity log is the safeguard.
-- **Which version counts**: the newest `created_at` among the 2110 and its valid 1010s; the same
-  second → the lowest id (NIP-01). An invalid edit is ignored (the previous version stays).
+- **Which version counts**: the newest valid 1010 dated no earlier than the 2110; two in the same
+  second → the lowest id (NIP-01); without one, the 2110. An invalid edit is ignored (the previous
+  version stays). An app dates an edit at least one second after the version it changes.
+- **Dates inside an 8572**: the relay holds only the outer 8572 to its clock. A 2110, 1010, 2103 or 30078
+  whose own `created_at` is more than 300 seconds later than that of the 8572 it came in (in a private
+  conversation, the copy that arrived) is dropped, never corrected: one dated years ahead would
+  otherwise beat every later edit for good. In the clear nothing is dropped for its date: the next edit is
+  dated after the one it changes, so it can always replace it.
+- **A 1010 is judged by the kind of the event its `e` names**: a message (14, 15, 9, 1111): its author only;
+  a to-do (CH-106) or an expense: anybody of the place who may.
+- An edit is a state others may have changed since: one that waited more than a day on a device that was
+  closed meanwhile is dropped, not sent with a new date (docs/encrypted.md §16.6, as a 2101); a new 2110
+  goes whatever its age.
 - **Two people editing offline**: the newest wins on every device. The one whose edit lost sees
   it in the log as "replaced by Ana's edit" and, on their device, the notice of MSG rules ("Changed
   by somebody since your edit": send yours again or leave it).
 - **Remove / restore**: a kind 1010 like any edit, the complete tag set plus `["removed", "1"]`;
   a later 1010 without that tag restores it. No kind of its own. Anyone who may add may remove; a
   removed record stays in the history and counts for nothing.
-- **Comments**: kind 2103 with `["e", <2110 id>]` and the place's tags, as on a to-do; the same
+- **Comments**: kind 2103 with `["e", <2110 id>]`, `["k", "2110"]` and the place's tags, as on a to-do; the same
   comment box and reactions (CH-134).
+- **Never a deletion**: no app sends a kind 5 or 9005 for a record, and it isn't offered as a message to
+  delete: it would change the balances with no trace. (A kind 5 sent by another client can still take
+  its own author's event off the relay.)
+- **Links** (as CH-135): `#/c/<channel>/expense/<2110 id>`; in a private conversation
+  `#/dm/expense/<2110 id>`.
 - **History** on an expense's screen: made, each edit (who, when, what changed: amount, payer,
   split, date, title, photo), removed, restored, comments.
 
@@ -123,9 +143,11 @@ What the three types mean (one table, the same function everywhere):
 
 One account per place, as one to-do list per place. A new trip = a new group.
 
-Push: the 2110 itself is a normal copy (people in it are told "Ana added 🍕 Dinner · you owe
-€14.17"); 1010 and 2103 are `["silent","1"]` like the to-do actions, except a comment, which
-notifies like a to-do comment.
+Who is told: only the people in a new record, never its author, as a mention: "Ana added 🍕 Dinner,
+€42.50 · you owe €14.17". In a channel or open group the belfry words it; in a private conversation
+the copies to those people are ordinary ones and all others carry `["silent","1"]`; in a private group
+it is the group's usual "New message". An edit, a removal and the setting tell nobody; a comment
+notifies as a to-do's does.
 
 ## 4. People in an account
 
@@ -146,21 +168,27 @@ notifies like a to-do comment.
   `unit`, so changing the setting touches only new records; an account that then holds two
   currencies shows a balance for each, never converted.
 - **Channel and group**: on the group's kind 9002, `["expenses", "stewards" | "everyone", "<unit>"]`;
-  `["expenses", "off"]` or no tag at all = off (the default). Read like `archived`: of the 9007 /
+  `["expenses", "off", "<unit>"]` or no tag at all = off (the default). Read like `archived`: of the 9007 /
   9002 / 39000, the latest that carries the tag wins; every 9002 keeps it (N-35). Set by the
-  place's stewards. A private group's 9002 is in clear: the relay sees that expenses are on, never
+  place's stewards; a steward by role through `POST /api/v1/group-meta` with `"expenses": {"who":
+  "stewards" | "everyone" | "off", "unit": "eur"}`. A private group's 9002 is in clear: the relay sees that expenses are on, never
   any amount.
 - **Private conversation**: no stewards. Any person of it turns it on or off for all; once on,
   everyone in it may add. Wire: NIP-78, a rumor of kind 30078 with `["d", "belfry:expenses"]`,
   `["expenses", "everyone" | "off", "<unit>"]` and the conversation's `p` set; whoever wrote it, the
   newest wins (same second: lowest id). Shown as a line ("Ana turned on expenses").
 - **Turning it off** hides the + entry and the header icon for new records; the account stays
-  readable from the conversation's menu and nothing is deleted.
-- **The relay doesn't enforce who may add.** Proposal: apps hide the ways to add for whoever may
-  not, and a record by somebody who may not, at the time it is shown, still counts (so every
-  device shows the same totals) with a small mark "Added by someone who can't add expenses here",
-  and a steward can remove it (logged). Judging and dropping instead would let two devices that
-  know a role change at different moments show different balances.
+  readable from the place's menu and nothing is deleted.
+- **Only people of the place can add, from any app or through their agent** (owner, 2026-12-27: "Only
+  people in the group can add expenses but they can use their agent or any app."). A group's relay
+  takes events from its people only; in a private conversation a record by anybody else is dropped
+  (§1). An agent writes with its own key and has to be in the place itself; it may add what its person
+  may.
+- **"Stewards" is kept by the apps, not by the relay**: they offer adding, changing and removing to
+  stewards only. A record that somebody else of the place sent anyway, from another app, counts and is
+  marked "Added by someone who isn't a steward"; a steward can remove it. Dropping it would show
+  different balances on two devices that heard of a role change at different moments. (lead's agent,
+  2026-12-27; the owner's answer covers people outside the place, not this case.)
 - The switch's screen says who can read the amounts (UI-89 words): in an open channel "Every
   member of <belfry> can read these amounts"; in a group "The people of this group and your belfry
   can read these amounts"; private: "Only the people here can read these amounts".
@@ -177,9 +205,10 @@ fewer than the people with a balance; deterministic, so every device shows the s
 which the payer or the payee may send. Paying is done outside Belfry; the screen says
 "Belfry keeps the record; it moves no money."
 
-Shared cases (to write in step 5, all platforms): `vectors/expenses.json`: valid / dropped
-records, the three split rules with their left-over cents, edits and same-second ties, remove /
-restore, a currency changed on the way, settle plans.
+Shared cases, for all platforms: `docs/expenses-vectors.json`: which records count, which version, the
+splits with their left-over cents, balances in two currencies, settle plans, the setting, whose copy
+is silent, what an app writes. Made by the web chat's `src/core/expenses.ts`
+(`tools/vectors/gen-expenses.mjs`); the server's tests work them out again in Python on their own.
 
 ## 6b. The icon
 
@@ -190,7 +219,8 @@ like the header's other icons (owner, 2026-12-27). A currency with no short sign
 
 - Recorded on the device at once, shown at once, sent from the outbox; ticks as for messages
   (UI-71…80). Offline edits: §2.
-- Receipt photos: imeta on the 2110, uploaded first, encrypted where the place is (AES-256-GCM,
+- Receipt photos: the place the photo was taken (EXIF) is stripped before the upload; imeta on the 2110,
+  uploaded first, encrypted where the place is (AES-256-GCM,
   docs/encrypted.md); at most 4.
 - `date` is a calendar day as typed by whoever records it, shown the same everywhere (a dinner on
   27 December is on 27 December in any time zone). `created_at` orders versions only.
@@ -201,10 +231,12 @@ like the header's other icons (owner, 2026-12-27). A currency with no short sign
 
 - Belfry apps that don't know 2110: in a channel they don't ask for it and show nothing; inside an
   8572 they drop the unknown rumor quietly (as checked for personal to-dos, §30). People on an
-  older app see no expenses; nothing breaks.
+  older app see no expenses; nothing breaks. (Read in the web chat's code of 2026-12-27: it drops them; the
+  phones are not checked.) The first build that knows expenses reads the conversations once again, so
+  that records which came while the app was older appear.
 - Other Nostr clients that do show unknown kinds show the `alt` text.
 
-## 9. The skill `skills/belfry-expenses` (written in step 5)
+## 9. The skill `skills/belfry-expenses` (served at `/skills/expenses.md`)
 
 An agent adds, edits and removes an expense, an income, a transfer, with the events above; finds
 people as in belfry-todos (members, names matched without case or accents, a first name only when
@@ -213,3 +245,12 @@ setting; **never guesses an amount, the payer or the split**: when one is
 not clear it asks the person who asked; reads the account before adding so it never records twice;
 then says in the conversation what it recorded ("Recorded: 🍕 Dinner, €42.50, paid by Ana, split
 equally between Ana, Tom and Lina: €14.17 · €14.17 · €14.16").
+
+## 10. What the belfry does (built, 2026-12-27)
+
+- `POST /group-meta` takes `expenses` (§5) and keeps the tag on every later change; the answer carries it
+  when it was sent.
+- Push: a new 2110 tells the people in it (§3); a comment's notification and e-mail digest open the expense.
+- A channel that holds only expenses is not "empty" and can't be deleted as such.
+- The relay monitor names the kind; belfry.json lists the skill. `belfry_onboarding/expenses.py`.
+- Nothing changes on the relays or the signer: they carry and sign any kind.

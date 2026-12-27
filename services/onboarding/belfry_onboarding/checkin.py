@@ -60,7 +60,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import events
+from . import events, expenses
 from .core import Services
 
 ROLE_NS = "belfry/group-role"
@@ -672,11 +672,11 @@ def current_meta(svc: Services, group: str) -> list[list[str]] | None:
 
 def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]:
     """``{"channel", "name"?, "about"?, "picture"?, "closed"?, "prompt"?, "vouches"?,
-    "tags"?, "archived"?}``: a new 9002 by the groups key, every other tag of the metadata kept
-    (zooid replaces the whole metadata with each 9002). For admins by role, whose own 9002 the
-    relay refuses. ``archived`` (true / false) archives or unarchives the group (docs/archive.md):
-    while it is archived only ``{"channel", "archived": false}`` passes, anything else is
-    ``409 archived``; ``general`` is never archived (``409 always_open``)."""
+    "tags"?, "expenses"?, "archived"?}``: a new 9002 by the groups key, every other tag of the
+    metadata kept (zooid replaces the whole metadata with each 9002). For admins by role, whose
+    own 9002 the relay refuses. ``archived`` (true / false) archives or unarchives the group
+    (docs/archive.md): while it is archived only ``{"channel", "archived": false}`` passes,
+    anything else is ``409 archived``; ``general`` is never archived (``409 always_open``)."""
     from .holder_invites import ApiError
 
     group = str(data.get("channel") or "").strip()
@@ -689,6 +689,7 @@ def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
     eventthreads.refuse_managed(svc, group)
     st = group_state(svc, group)
     editable = ("name", "about", "picture", "closed", "private", "prompt", "vouches", "tags")
+    editable = (*editable, "expenses")
     others = [k for k in editable if k in data]
     if not runs(svc, st, caller):
         # a closed group's settings are its own stewards'; a belfry admin who is none of them
@@ -756,6 +757,13 @@ def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
     if "tags" in data:  # the group's own hashtags, NIP-12's `t` (CH-123)
         words = clean_group_tags(data["tags"])
         tags = [t for t in tags if t[0] != "t"] + [["t", w] for w in words]
+    if "expenses" in data:  # who may add shared expenses, in which currency (docs/expenses.md §5)
+        tag = expenses.setting_tag(data["expenses"])
+        if tag is None:
+            raise ApiError(
+                422, "invalid", 'expenses: {"who": "stewards" | "everyone" | "off", "unit": "eur"}.'
+            )
+        tags = [t for t in tags if t[0] != "expenses"] + [tag]
     if ARCHIVED in data:
         # always said, "0" too: the latest 9002 that says anything about it wins
         put(ARCHIVED, "1" if data[ARCHIVED] else "0")
@@ -774,6 +782,8 @@ def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
     words = [t[1] for t in tags if t[0] == "t" and len(t) > 1]
     if words or "tags" in data:
         answer["tags"] = words
+    if "expenses" in data:
+        answer["expenses"] = {"who": tag[1], "unit": tag[2]}
     return answer
 
 
@@ -783,7 +793,7 @@ DELETE_PATH = "/api/group-delete"
 POWERS_PATH = "/api/group-powers"
 # what people post in a group: an empty group has none of these (its own metadata, roles, web
 # setting, labels and reactions don't count)
-CONTENT_KINDS = [9, 10, 11, 12, 20, 1063, 1068, 1111, 9802, 30023, 31922, 31923]
+CONTENT_KINDS = [9, 10, 11, 12, 20, 1063, 1068, 1111, 2110, 9802, 30023, 31922, 31923]
 
 
 def is_empty(svc: Services, group: str) -> bool:

@@ -1,8 +1,8 @@
 # Expenses (EXP)
 
 Shared costs in any channel, group or private conversation: expenses, income, transfers, splits,
-balances, who pays whom. Contract: docs/expenses.md. **Draft of 2026-12-27: every rule is "(to
-confirm)" until the owner gives the go**, except where his words of 2026-12-27 are quoted.
+balances, who pays whom. Contract: docs/expenses.md. The owner gave the go to build on 2026-12-27 ("Go
+ahead and implement."); rules marked "(to confirm)" are the agent's own reading, his to change.
 
 The owner's request (2026-12-27): "a new type like todo but "expenses" to provide the equivalent
 of a tricount feature to help any group share expenses and keep track of how much each has
@@ -57,9 +57,13 @@ contributed and owe to each other."
   conversation participants need to turn it on for all." (owner, 2026-12-27) In a private
   conversation everyone in it may then add. → §5
 - **EXP-32** [all] Whoever may add may edit and remove any record; every change is in its history,
-  and a removed record can be restored. Trust by default, as CH-106. (to confirm) → §2
-- **EXP-33** [apps] A record by somebody who may not add still counts, marked, so every device
-  shows the same totals; a steward can remove it. (to confirm) → §5
+  and a removed record can be restored. Trust by default, as CH-106. (in the contract he gave the go for) → §2
+- **EXP-33** [all] Only people of the place can add, from any app or through their agent: "Only people in
+  the group can add expenses but they can use their agent or any app." (owner, 2026-12-27) A record by
+  anybody else is dropped. → §5
+- **EXP-35** [apps] Where only stewards may add, a record another person of the place sent from another
+  app still counts, marked, so every device shows the same totals; a steward can remove it. (to
+  confirm) → §5
 - **EXP-34** [apps] The switch says who can read the amounts, in UI-89's words; in an open channel
   every member of the belfry can. → §5
 

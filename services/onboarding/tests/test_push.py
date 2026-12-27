@@ -797,6 +797,44 @@ def test_a_comment_on_a_to_do_tells_only_the_people_it_mentions(scene):
     )
 
 
+def test_a_new_expense_tells_the_people_in_it_what_they_owe(scene):
+    """docs/expenses.md §3: the people in it, never its author, nobody else; an edit: nobody."""
+    rsvc, keys, devkeys, _relay, gw, w = scene
+    ada, bob, cy, dee = (pk(keys[n]) for n in ("Ada", "Bob", "Cy", "Dee"))
+    # Cy hears everything of the channel, but isn't in the expense; Dee is in it, not in #garden
+    push.set_settings(
+        rsvc, rsvc.odoo.push_devices([cy])[0]["partner_id"], {"channels": {"garden": "all"}}
+    )
+    tags = [
+        ["h", "garden"],
+        ["type", "expense"],
+        ["amount", "3000"],
+        ["unit", "eur"],
+        ["date", "2026-12-27"],
+        ["payer", ada, "3000"],
+        *(["share", k, "1000", "1"] for k in (ada, bob, dee)),
+        ["split", "equal"],
+    ]
+    e = ev(keys["Ada"], 2110, tags, "🍕 Dinner")
+    assert w.handle(e, "groups") == [(bob, "mention")]
+    got = opened(gw, devkeys, "Bob")
+    assert got["body"] == "Ada added 🍕 Dinner, €30.00 · you owe €10.00"
+    assert got["url"].endswith(f"/#/c/garden/expense/{e['id']}")
+    n = len(gw.sent)
+    wrong = [t if t[0] != "amount" else ["amount", "3001"] for t in tags]
+    assert w.handle(ev(keys["Ada"], 2110, wrong, "Lunch"), "groups") == []
+    assert w.handle(ev(keys["Ada"], 1010, [["e", e["id"]], *tags], "Lunch"), "groups") == []
+    assert len(gw.sent) == n
+    # a comment on it that names somebody opens the expense
+    c = ev(
+        keys["Ada"], 2103, [["h", "garden"], ["e", e["id"]], ["k", "2110"], ["p", bob]], "see this"
+    )
+    assert w.handle(c, "groups") == [(bob, "mention")]
+    got = opened(gw, devkeys, "Bob")
+    assert got["body"] == "Ada on an expense: see this"
+    assert got["url"].endswith(f"/#/c/garden/expense/{e['id']}")
+
+
 def test_the_groups_subscription_asks_for_to_do_comments(scene):
     rsvc, *_rest, w = scene
     kinds = [k for f in push.Runner(rsvc, w).groups_filters(True) for k in f["kinds"]]
