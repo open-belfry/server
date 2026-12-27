@@ -278,8 +278,21 @@ like the header's other icons (owner, 2026-12-27). A currency with no short sign
   - *The version that knows expenses has to read again*: 2110 on the groups relay from the beginning once
     (its reading mark has moved past them), and the 8572s of conversations once (as was done for to-dos,
     DM/DirectMessages.swift:278-283).
-- **Android as released**: asked, not answered yet.
-- `k` is not looked at by the released iPhone app: only the `e` keeps an expense's 1010 off messages and to-dos.
+- **Android** (belfry-android, 2026-12-27, released 0.29.7 = `fc51db76`; read, not run):
+  - *2110*: in a channel or open group never asked for (engine/Session.kt:4694); in a private group kept in
+    the store; in a private conversation dropped (dm/DirectMessages.kt:1218). No feed line, no unread, no
+    last line; a conversation that has only expenses isn't in the list.
+  - *1010 and 2103*: change no message and no to-do. **The Log tab words them wrongly too**: "edited a message"
+    and "commented on a to-do", with up to 200 characters of the content (model/ChannelLog.kt:66, :75). In a
+    private group a 2110 reads "kind 2110" there, without its content.
+  - No place found that crashes. An 8572 whose key is missing looks like a waiting message, before its kind
+    can be known.
+  - *Push*: shows the belfry's words; a tap on `#/c/<id>/expense/<id>` opens the app at its home.
+  - *The version that knows expenses has to read again*, as on the iPhone: clear 2110s from the start once, and
+    the 8572s of conversations once (dm/DirectMessages.kt:1198). A private group's are there already.
+- The phones' versions that know expenses word all of this rightly in the Log; it isn't changed before (the
+  lead, 2026-12-27).
+- `k` is not looked at by the released phone apps: only the `e` keeps an expense's 1010 off messages and to-dos.
   So its `e` always names the 2110, never a message or a to-do.
 - **Pushes, on any app**: in a channel or open group the belfry writes the words itself ("Ana added …"), so an
   older app shows a full sentence. In a private group or conversation the belfry can't read what came: the
