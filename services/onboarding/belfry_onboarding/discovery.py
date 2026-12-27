@@ -48,6 +48,7 @@ SKILLS = {
     "theme": "belfry-theme",
     "app": "belfry-app",
     "todos": "belfry-todos",
+    "expenses": "belfry-expenses",
     "notes": "belfry-notes",
     "watch": "belfry-watch",
     "messages": "belfry-messages",
@@ -252,6 +253,8 @@ def document(settings: Any) -> dict[str, Any]:
         # docs/encrypted.md §12: the format apps write in encrypted conversations (1 = the
         # letterbox keys of docs/sealed.md, 3 = a key per conversation); they read both
         "encrypted": {"format": 3 if getattr(settings, "encrypted_format", 1) == 3 else 1},
+        # docs/expenses.md §5: apps offer to turn expenses on only where this is true
+        **({"expenses": True} if getattr(settings, "expenses", False) else {}),
         # docs/outside-messages.md: members are reachable from any Nostr client (NIP-17,
         # NIP-04) on these relays; left out when the belfry has it off
         "outside": _outside(settings),
@@ -309,6 +312,8 @@ def document(settings: Any) -> dict[str, Any]:
             **{
                 role: f"{pages.skills_base(settings)}/skills/{pages.skill_name(name)}.md"
                 for role, name in SKILLS.items()
+                # docs/expenses.md §9: an agent hears of expenses only where the belfry has them
+                if role != "expenses" or getattr(settings, "expenses", False)
             },
             # an agent asking to join by itself (agentrequests.py): Markdown on belfry.<domain>
             **({"join_as_agent": f"{console}/agents.md"} if console else {}),

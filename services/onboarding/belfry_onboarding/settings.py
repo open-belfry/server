@@ -198,6 +198,19 @@ class Settings(BaseSettings):
     # docs/encrypted.md §12: the format apps write in encrypted conversations, given in
     # belfry.json "encrypted": 1 (docs/sealed.md) or 3 (a key per conversation). One way.
     encrypted_format: int = Field(default=1, alias="ENCRYPTED_FORMAT")
+    # docs/expenses.md §5: apps may offer to turn expenses on here (belfry.json "expenses": true);
+    # off until the belfry's own chat and the released phone apps show them
+    expenses: bool = Field(default=False, alias="EXPENSES")
+
+    @field_validator("expenses", mode="before")
+    @classmethod
+    def _on_or_off(cls, v: object) -> bool:
+        """Text from the environment: anything but a clear yes is off, never a service that
+        does not start."""
+        text = str(v if v is not None else "").strip().lower()
+        if text not in ("", "0", "1", "true", "false", "yes", "no", "on", "off"):
+            log.warning("EXPENSES is not 1 or 0: expenses stay off here")
+        return text in ("1", "true", "yes", "on")
 
     @field_validator("encrypted_format", mode="before")
     @classmethod

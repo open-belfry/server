@@ -151,7 +151,8 @@ its key; every device can fetch both.
 
 The rumor is unchanged: the real event, unsigned, `pubkey` = the account. In a people
 conversation kinds 14, 15, 7, 5, 1301 as today. In Notes to myself (the conversation of one
-person) also the to-do kinds 2100–2103: personal to-dos (§30). In a private group **every** event of the
+person) also the to-do kinds 2100–2103: personal to-dos (§30). In a conversation of two or more also
+to-dos (§30b) and expenses (§30c). In a private group **every** event of the
 group: messages, replies, reactions, edits, deletions, files, to-dos, events, polls, pins,
 labels (9, 1111, 7, 1010, 5, 2100–2103, 31923, 1068, 1018, 1985, …).
 
@@ -179,6 +180,13 @@ signature; compute the rumor's id. Accept only when
   (or it is that account's own key, §2);
 - the rumor's people equal the key's `p` tags (people) / its `h` equals the key's (group), and
   in a group the outer event's `pubkey` equals `rumor.pubkey`.
+
+**Dated ahead** (belfry-encryption and the lead, 2026-12-27): the relay holds only the outer 8572 to its
+clock, so a rumor that sets a state (2101, a 1010 on a to-do or an expense, 2110, 31925, 30078) and whose
+`created_at` is more than 300 seconds later than that of the 8572 it came in (in a people conversation: the
+copy that arrived) is dropped, never corrected. Dated years ahead it would beat every later change for good.
+Both dates come from the same device and a late one has a later outer date, so an honest rumor never fails.
+Expenses have it from the start; the apps add it for the other kinds with their next work on this part.
 
 The author's lists may not be loaded yet: keep the event and retry; never mark it seen on that
 failure. Bad signature or a copy that does not open with the right `k`: drop.
@@ -391,10 +399,11 @@ Where this section and an earlier one differ, this one counts.
    **What waited when it closed**, after the same account signs in again (2026-12-26, all apps), by the
    age since it was written: messages of every sort under a day old go, sealed anew ("N messages you
    wrote before are being sent now"); older ones stay as not sent, with Try again. Reactions (7),
-   deletions (5), edits of one's own message (1010) and things made (2100, 2103, 1068, 9007) go
+   deletions (5), edits of one's own message (a 1010 whose `e` is a 14, 15, 9 or 1111 of one's own) and
+   things made (2100, 2103, 2110, 1068, 9007) go
    whatever their age; with a waiting 9007 ALL its own waiting 9002s and 9000s / 9001s go too, in
    order: nobody else can have changed a group that doesn't exist yet, and with only the first it could
-   arrive open although its maker had closed it. Anything that sets a state (2101, 31925, votes, 30078, 9002, membership) and
+   arrive open although its maker had closed it. Anything that sets a state (2101, a 1010 on a to-do or an expense, 31925, votes, 30078, 9002, membership) and
    every other kind older than a day is dropped with a log record: sent with today's date it would
    beat what others did meanwhile.
 7. **Writing.** Device keys and one-time keys write 8571–8575 and the device-signed 30078 on an
@@ -932,6 +941,15 @@ conversation:
   Rulings: `p` is exactly the conversation's people (missing or extra → dropped; a people
   conversation is defined by its `p` set); unclaim / unassign clear the assignee only when it is
   that person; apps compare kept / dropped, not the drop reason's words.
+
+### 30c. Expenses in any private conversation (2026-12-27)
+
+docs/expenses.md. In any people conversation of two or more: 2110 (a record), 1010 whose `e` is a 2110 (its
+edits, removal), 2103 with `["k", "2110"]` (a comment) and 30078 with `["d", "belfry:expenses"]` (the
+switch and the currency; a rumor by an account, not the device-signed 30078 of the relay). The rule of
+§30b: `p` exactly the conversation's people, no `h`, the author one of them, else dropped. Outer
+`["silent","1"]` on every copy but those of a new 2110 to the other people in it: the relay can tell whom
+a new record concerns, never what it says. Dates: the rule of §6 (dated ahead), here for all four kinds.
 
 ## 31. An agent the belfry runs (2026-12-17)
 

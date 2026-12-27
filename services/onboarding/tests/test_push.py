@@ -797,6 +797,86 @@ def test_a_comment_on_a_to_do_tells_only_the_people_it_mentions(scene):
     )
 
 
+def test_a_new_expense_tells_the_people_in_it_what_they_owe(scene):
+    """docs/expenses.md §3: the people in it, never its author, nobody else; an edit: nobody."""
+    rsvc, keys, devkeys, relay, gw, w = scene
+    relay.append(ev(keys["Ada"], 9002, [["h", "garden"], ["expenses", "stewards", "eur"]], at=2))
+    ada, bob, cy, dee = (pk(keys[n]) for n in ("Ada", "Bob", "Cy", "Dee"))
+    # Cy hears everything of the channel, but isn't in the expense; Dee is in it, not in #garden
+    push.set_settings(
+        rsvc, rsvc.odoo.push_devices([cy])[0]["partner_id"], {"channels": {"garden": "all"}}
+    )
+    tags = [
+        ["h", "garden"],
+        ["type", "expense"],
+        ["amount", "3000"],
+        ["unit", "eur"],
+        ["date", "2026-12-27"],
+        ["payer", ada, "3000"],
+        *(["share", k, "1000", "1"] for k in (ada, bob, dee)),
+        ["split", "equal"],
+    ]
+    e = ev(keys["Ada"], 2110, tags, "🍕 Dinner")
+    assert w.handle(e, "groups") == [(bob, "mention")]
+    got = opened(gw, devkeys, "Bob")
+    assert got["body"] == "Ada added 🍕 Dinner, €30.00 · you owe €10.00"
+    assert got["url"].endswith(f"/#/c/garden/expense/{e['id']}")
+    n = len(gw.sent)
+    wrong = [t if t[0] != "amount" else ["amount", "3001"] for t in tags]
+    assert w.handle(ev(keys["Ada"], 2110, wrong, "Lunch"), "groups") == []
+    assert w.handle(ev(keys["Ada"], 1010, [["e", e["id"]], *tags], "Lunch"), "groups") == []
+    assert len(gw.sent) == n
+    # a comment on it that names somebody opens the expense
+    c = ev(
+        keys["Ada"], 2103, [["h", "garden"], ["e", e["id"]], ["k", "2110"], ["p", bob]], "see this"
+    )
+    assert w.handle(c, "groups") == [(bob, "mention")]
+    got = opened(gw, devkeys, "Bob")
+    assert got["body"] == "Ada on an expense: see this"
+    assert got["url"].endswith(f"/#/c/garden/expense/{e['id']}")
+
+
+def test_a_new_expense_tells_nobody_where_expenses_are_off(scene, monkeypatch):
+    """docs/expenses.md §3: only where the group's setting is on; asked once a minute per group."""
+    _rsvc, keys, _devkeys, relay, gw, w = scene
+    bob, cy = pk(keys["Bob"]), pk(keys["Cy"])
+    ahead = [0.0]
+    w.clock = lambda: time.time() + ahead[0]
+    asked = []
+    query = w.groups_query
+
+    def counted(filters):
+        if [9007, 9002] in [f.get("kinds") for f in filters]:
+            asked.append(filters)
+        return query(filters)
+
+    def silent(_filters):
+        raise TimeoutError
+
+    def add(title):  # by Cy, no steward: where expenses are on it counts, so Bob is told
+        tags = [["h", "garden"], ["type", "expense"], ["amount", "3000"], ["unit", "eur"]]
+        tags += [["date", "2026-12-27"], ["payer", cy, "3000"], ["share", bob, "3000", "1"]]
+        return w.handle(ev(keys["Cy"], 2110, tags, title), "groups")
+
+    def switch(who, at):
+        relay.append(ev(keys["Ada"], 9002, [["h", "garden"], ["expenses", who, "eur"]], at=at))
+        ahead[0] += push.CACHE_SECONDS + 1
+
+    monkeypatch.setattr(w, "groups_query", counted)
+    assert add("never set") == [] and add("a series") == [] and len(asked) == 1
+    switch("stewards", 2)
+    assert add("on") == [(bob, "mention")] and add("more") == [(bob, "mention")]
+    assert len(asked) == 2
+    switch("off", 3)
+    assert add("off") == [] and len(asked) == 3
+    switch("everyone", 4)
+    monkeypatch.setattr(w, "groups_query", silent)
+    assert add("the relay is silent") == []
+    monkeypatch.setattr(w, "groups_query", counted)
+    assert add("it answers again") == [(bob, "mention")]
+    assert len(gw.sent) == 3
+
+
 def test_the_groups_subscription_asks_for_to_do_comments(scene):
     rsvc, *_rest, w = scene
     kinds = [k for f in push.Runner(rsvc, w).groups_filters(True) for k in f["kinds"]]

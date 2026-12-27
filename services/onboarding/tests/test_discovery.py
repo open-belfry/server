@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from coincurve import PrivateKey
 
 from belfry_onboarding.nostr import hex_to_npub
@@ -40,6 +41,31 @@ def test_discovery_document(services, client, monkeypatch):
         {"name": "Chat", "url": "https://chat.belfry.test", "description": "Messages"}
     ]
     assert doc["skills"]["steward"] == BASE + "/skills/steward.md"
+
+
+def test_expenses_are_named_only_where_the_belfry_has_them(services):
+    """docs/expenses.md §5: absent = apps don't offer to turn them on; off by default."""
+    from belfry_onboarding import discovery
+
+    off = discovery.document(services.settings)
+    assert "expenses" not in off and "expenses" not in off["skills"] and "todos" in off["skills"]
+    services.settings.expenses = True
+    on = discovery.document(services.settings)
+    assert on["expenses"] is True and on["skills"]["expenses"].endswith("/skills/expenses.md")
+
+
+@pytest.mark.parametrize(
+    ("text", "on"),
+    [(None, False), ("", False), ("0", False), ("1", True), (" 1 ", True), ("maybe", False)],
+)
+def test_the_expenses_setting_is_text(monkeypatch, text, on):
+    """Docker passes text, an empty one too: nothing written there stops the service."""
+    from belfry_onboarding.settings import Settings
+
+    monkeypatch.delenv("EXPENSES", raising=False)
+    if text is not None:
+        monkeypatch.setenv("EXPENSES", text)
+    assert Settings(HOOK_TOKEN="x", _env_file=None).expenses is on
 
 
 def test_bunker_links_are_named_only_where_they_can_work(services):

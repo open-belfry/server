@@ -60,7 +60,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import events
+from . import events, expenses
 from .core import Services
 
 ROLE_NS = "belfry/group-role"
@@ -348,6 +348,18 @@ def is_archived(svc: Services, group: str) -> bool:
         if v is not None:
             value = v
     return value == "1"
+
+
+def expenses_on(svc: Services, group: str) -> bool:
+    """Whether GROUP has expenses on (docs/expenses.md §5). 503 ``relay`` when it can't be asked."""
+    from .holder_invites import ApiError
+
+    try:
+        found = events.groups(svc, expenses.setting_asked(group))
+    except Exception as exc:  # noqa: BLE001 — the relay not answering
+        raise ApiError(503, "relay", "The group could not be reached. Try again.") from exc
+    tag = expenses.setting(found, group)
+    return tag is not None and tag[1] != "off"
 
 
 def refuse_archived(svc: Services, group: str) -> None:
@@ -672,11 +684,11 @@ def current_meta(svc: Services, group: str) -> list[list[str]] | None:
 
 def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]:
     """``{"channel", "name"?, "about"?, "picture"?, "closed"?, "prompt"?, "vouches"?,
-    "tags"?, "archived"?}``: a new 9002 by the groups key, every other tag of the metadata kept
-    (zooid replaces the whole metadata with each 9002). For admins by role, whose own 9002 the
-    relay refuses. ``archived`` (true / false) archives or unarchives the group (docs/archive.md):
-    while it is archived only ``{"channel", "archived": false}`` passes, anything else is
-    ``409 archived``; ``general`` is never archived (``409 always_open``)."""
+    "tags"?, "expenses"?, "archived"?}``: a new 9002 by the groups key, every other tag of the
+    metadata kept (zooid replaces the whole metadata with each 9002). For admins by role, whose
+    own 9002 the relay refuses. ``archived`` (true / false) archives or unarchives the group
+    (docs/archive.md): while it is archived only ``{"channel", "archived": false}`` passes,
+    anything else is ``409 archived``; ``general`` is never archived (``409 always_open``)."""
     from .holder_invites import ApiError
 
     group = str(data.get("channel") or "").strip()
@@ -689,6 +701,7 @@ def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
     eventthreads.refuse_managed(svc, group)
     st = group_state(svc, group)
     editable = ("name", "about", "picture", "closed", "private", "prompt", "vouches", "tags")
+    editable = (*editable, "expenses")
     others = [k for k in editable if k in data]
     if not runs(svc, st, caller):
         # a closed group's settings are its own stewards'; a belfry admin who is none of them
@@ -756,6 +769,17 @@ def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
     if "tags" in data:  # the group's own hashtags, NIP-12's `t` (CH-123)
         words = clean_group_tags(data["tags"])
         tags = [t for t in tags if t[0] != "t"] + [["t", w] for w in words]
+    if "expenses" in data:  # who may add shared expenses, in which currency (docs/expenses.md §5)
+        tag = expenses.setting_tag(data["expenses"])
+        if tag is None:
+            raise ApiError(
+                422, "invalid", 'expenses: {"who": "stewards" | "everyone" | "off", "unit": "eur"}.'
+            )
+        # where they are on already, the currency and who may add can still change
+        here = getattr(svc.settings, "expenses", False)
+        if tag[1] != "off" and not here and not expenses_on(svc, group):
+            raise ApiError(409, "expenses_off", "This belfry doesn't have expenses yet.")
+        tags = [t for t in tags if t[0] != "expenses"] + [tag]
     if ARCHIVED in data:
         # always said, "0" too: the latest 9002 that says anything about it wins
         put(ARCHIVED, "1" if data[ARCHIVED] else "0")
@@ -774,6 +798,8 @@ def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
     words = [t[1] for t in tags if t[0] == "t" and len(t) > 1]
     if words or "tags" in data:
         answer["tags"] = words
+    if "expenses" in data:
+        answer["expenses"] = {"who": tag[1], "unit": tag[2]}
     return answer
 
 
@@ -782,8 +808,10 @@ def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
 DELETE_PATH = "/api/group-delete"
 POWERS_PATH = "/api/group-powers"
 # what people post in a group: an empty group has none of these (its own metadata, roles, web
-# setting, labels and reactions don't count)
-CONTENT_KINDS = [9, 10, 11, 12, 20, 1063, 1068, 1111, 9802, 30023, 31922, 31923]
+# setting, labels and reactions don't count). 2100 a to-do, 2110 an expense; 8572 anything written
+# in a private group: the belfry can't tell what it is, so such a group is never empty
+CONTENT_KINDS = [9, 10, 11, 12, 20, 1063, 1068, 1111, 2100, 2110, 8572, 9802]
+CONTENT_KINDS += [30023, 31922, 31923]
 
 
 def is_empty(svc: Services, group: str) -> bool:

@@ -78,8 +78,8 @@ def test_every_kind_has_a_name_an_icon_a_meaning_and_a_fixed_https_link():
 
 
 def test_the_table_covers_what_a_belfry_writes():
-    for kind in (0, 1, 5, 7, 9, 1059, 1111, 1985, 2100, 2101, 2103, 8570, 8571, 8572, 8573, 8576,
-                 8577, 9000, 9021, 22242, 28572, 30023, 30078, 31923, 39000):  # fmt: skip
+    for kind in (0, 1, 5, 7, 9, 1059, 1111, 1985, 2100, 2101, 2103, 2110, 8570, 8571, 8572, 8573,
+                 8576, 8577, 9000, 9021, 22242, 28572, 30023, 30078, 31923, 39000):  # fmt: skip
         assert kind in monitor.KINDS or kind == 8576, kind
 
 

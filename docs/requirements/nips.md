@@ -44,6 +44,7 @@ contract is. Rule for everyone:
 | N-19 | NIP-99 kind 30402 | ticket types; `price`, `price_at`, `vat`, `requires` tags | docs/checkin.md |
 | N-20 | NIP-40 | expiration (drop-box links) | |
 | N-21 | kinds 2100–2103 | to-dos (tasklist): claim / assign / unassign, `due`, `description`, `q` = source message; charter = to-dos of group `charter` with `["each","1"]` | docs/charter.md, Android SPEC 19.40 |
+| N-24 | kind 2110 (Belfry; `amount` + `unit` as NIP-60, `alt` NIP-31) | shared expenses, income, transfers; edits and removal 1010, comments 2103 with `k` 2110; approved by the owner 2026-12-27 | docs/expenses.md |
 | N-22 | nsite (kind 35128) | the community's website; proposals publish it | skills/belfry-homepage |
 | N-23 | Nostr Mail kind 1301 | e-mail as RFC 2822 in gift wraps; 7679 delivery reports (no NIP) | docs/mail.md |
 
@@ -57,6 +58,7 @@ contract is. Rule for everyone:
 | N-33 | `["preview", url, title, description, site]`, `["preview","none"]`, imeta `purpose preview` | sender-built link previews | docs/link-previews-v2.md |
 | N-34 | `["to"\|"cc", address, name]`, `["mail-draft","1"]`, `["draft", id]` | e-mail threads | docs/one-shape.md §4 |
 | N-35 | `["archived","1"\|"0"]`, `["private"]`, `["vouches","N"]`, `prompt` on 9002 | group state; every 9002 keeps all settings | docs/archive.md |
+| N-37 | `["expenses", "stewards"\|"everyone"\|"off", unit]` on 9002 | who may add expenses, and the currency | docs/expenses.md §5 |
 | N-36 | `["guest", date]`, `["unsaved","1"]`, `["reading","1"]`, `["invited-by", key]`, `["agent","1"]`, `["card","1"]` on 9000s | guests, agents, cards | docs/guests.md |
 
 ## NIP-32 labels (kind 1985), `L` spaces
@@ -76,7 +78,8 @@ contract is. Rule for everyone:
   self), `belfry:profile` (tags, place, headline, links: writers keep unknown keys),
   `belfry:inbox:<channel>` (one per channel, never a shared d: CH-25), `belfry:web:<channel>`
   (public page, `accepts`, `posts`), `seen:<channel>` (presence, every 6 h at most),
-  `drop:<token>` (drop-box links), `belfry:device:reads` (device says it reads format 3).
+  `drop:<token>` (drop-box links), `belfry:device:reads` (device says it reads format 3),
+  `belfry:expenses` (the switch and currency of a private conversation, only inside an 8572: docs/expenses.md §5).
 - **N-51** Version-1 sealed only (still read): `belfry:sealed` (anchor),
   `belfry:device:<device pubkey>` (device names).
 
