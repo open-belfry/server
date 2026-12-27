@@ -47,9 +47,11 @@ def test_expenses_are_named_only_where_the_belfry_has_them(services):
     """docs/expenses.md §5: absent = apps don't offer to turn them on; off by default."""
     from belfry_onboarding import discovery
 
-    assert "expenses" not in discovery.document(services.settings)
+    off = discovery.document(services.settings)
+    assert "expenses" not in off and "expenses" not in off["skills"] and "todos" in off["skills"]
     services.settings.expenses = True
-    assert discovery.document(services.settings)["expenses"] is True
+    on = discovery.document(services.settings)
+    assert on["expenses"] is True and on["skills"]["expenses"].endswith("/skills/expenses.md")
 
 
 @pytest.mark.parametrize(

@@ -101,7 +101,8 @@ What the three types mean (one table, the same function everywhere):
 
 - **Edit**: kind 1010 (Belfry's edit kind, N-13), `["e", <the 2110's id>]`, carrying the
   **complete** new tag set and content (not a patch). Anyone who may add an expense here may edit
-  any record (trust by default, as CH-106); the activity log is the safeguard.
+  any record (trust by default, as CH-106); the activity log is the safeguard. Where only stewards may
+  add, others may remove their own repayment, not change it (§5).
 - **Which version counts**: the newest valid 1010 dated no earlier than the 2110; two in the same
   second → the lowest id (NIP-01); without one, the 2110. An invalid edit is ignored (the previous
   version stays). An app dates an edit at least one second after the version it changes.
@@ -120,7 +121,7 @@ What the three types mean (one table, the same function everywhere):
   that lost from an ordinary later one, and gives no notice of it afterwards. When a record changes while
   somebody has it open for editing, the app says so and Save waits for their choice.
 - **Remove / restore**: a kind 1010 like any edit, the complete tag set plus `["removed", "1"]`;
-  a later 1010 without that tag restores it. No kind of its own. Anyone who may add may remove; a
+  a later 1010 without that tag restores it. No kind of its own. Anyone who may add may remove (and §5, "One's own repayment"); a
   removed record stays in the history and counts for nothing.
 - **Comments**: kind 2103 with `["e", <2110 id>]`, `["k", "2110"]` and the place's tags, as on a to-do; the same
   comment box and reactions (CH-134).
@@ -206,10 +207,24 @@ notifies as a to-do's does.
   (§1). An agent writes with its own key and has to be in the place itself; it may add what its person
   may.
 - **"Stewards" is kept by the apps, not by the relay**: they offer adding, changing and removing to
-  stewards only. A record that somebody else of the place sent anyway, from another app, counts and is
-  marked "Added by someone who isn't a steward"; a steward can remove it. Dropping it would show
-  different balances on two devices that heard of a role change at different moments. (lead's agent,
-  2026-12-27; the owner's answer covers people outside the place, not this case.)
+  stewards only, but for one's own repayment (next point). A record that somebody else of the place sent
+  anyway, from another app, **counts, is marked** "Added by someone who isn't a steward", **and a steward can
+  remove it** (owner, 2026-12-27). Dropping it would show different balances on two devices that heard of a
+  role change at different moments. The mark goes by the setting that stood when the record was added, and by
+  its author, not by who changed it later: the history shows that.
+- **One's own repayment** (owner, 2026-12-27): where only stewards may add, a person who is no steward may
+  still record a repayment they made or received themselves, only their own: a **transfer** with its author as
+  the payer or the one share. An agent's counts as its person's: one of the two is that person. In detail
+  (the agent's reading of that yes):
+  - The apps offer it as **Settle** on the payments that person makes or receives, with the amount the account
+    works out (§6); the + stays for those who may add. The rule itself doesn't look at the amount: a part
+    paid back, sent from another app or by an agent, is as good.
+  - It is not marked. It is one's own only while it is a transfer with them in it, both as it was added and
+    as it is now: a transfer changed into something else, or the other way round, is marked.
+  - Whoever recorded it may **remove** it, and **put it back** when it was they who removed it, not a steward.
+    Changing it is for stewards; so is anything about it for the other side of the payment.
+  - While expenses are off, or in an archived place, none of this is offered.
+  - Shared cases: `offers` (Settle) and `rights` (the mark, change, remove).
 - The switch's screen says who can read the amounts (UI-89 words): in a channel and in a group that isn't
   private "Every member of <belfry> can read these amounts"; in a private group "Only the people in
   <group> can read these amounts"; in a conversation "Only you and Lina can read these amounts".
@@ -223,13 +238,13 @@ notifies as a to-do's does.
 largest creditor the smaller of the two amounts; ties by ascending pubkey. At most one payment
 fewer than the people with a balance; deterministic, so every device shows the same list.
 **Settle** on a row records the transfer (type transfer, payer = from, share = to, amount, today),
-offered to the payer and the payee when they may add here (§5), and asked once more before it is
-recorded. Paying is done outside Belfry; the screen says
+offered to the payer and the payee while expenses are on, whether they are stewards or not (§5), and asked
+once more before it is recorded. Paying is done outside Belfry; the screen says
 "Belfry keeps the record; it moves no money."
 
 Shared cases, for all platforms: `docs/expenses-vectors.json`: which records count, which version, the
 splits with their left-over cents, balances in two currencies, settle plans, the setting, whose copy
-is silent, what an app writes. Made by the web chat's `src/core/expenses.ts`
+is silent, what an app writes, whose own repayment it is and what that lets them do. Made by the web chat's `src/core/expenses.ts`
 (`tools/vectors/gen-expenses.mjs`); the server's tests work them out again in Python on their own.
 
 ## 6b. The icon
@@ -303,6 +318,9 @@ like the header's other icons (owner, 2026-12-27). A currency with no short sign
 
 ## 9. The skill `skills/belfry-expenses` (served at `/skills/expenses.md`)
 
+belfry.json lists it only where the belfry has the flag (§5); its address answers everywhere, for a place
+that had expenses on before.
+
 An agent adds, edits and removes an expense, an income, a transfer, with the events above; finds
 people as in belfry-todos (members, names matched without case or accents, a first name only when
 one person has it); takes the currency from the place's
@@ -318,5 +336,5 @@ equally between Ana, Tom and Lina: €14.17 · €14.17 · €14.16").
 - Push: a new 2110 tells the people in it (§3); a comment's notification and e-mail digest open the expense.
 - A channel that holds only expenses is not "empty" and can't be deleted as such; since the same change
   neither can one with only to-dos (2100), nor a private group with anything written in it (8572).
-- The relay monitor names the kind; belfry.json lists the skill. `belfry_onboarding/expenses.py`.
+- The relay monitor names the kind; belfry.json lists the skill where the flag is on. `belfry_onboarding/expenses.py`.
 - Nothing changes on the relays or the signer: they carry and sign any kind.

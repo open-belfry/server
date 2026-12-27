@@ -30,8 +30,11 @@ Then check:
    `{"kinds": [9002, 9007], "#h": ["<group id>"]}` and `{"kinds": [39000], "#d": ["<group id>"]}`. No tag
    or `off`: don't add; say that a steward turns it on in the place's Settings, or, when belfry.json has no
    `"expenses": true`, that this belfry doesn't have expenses yet. `stewards`: only when the
-   person you act for is one. In a private conversation: the newest kind 30078 message of the
-   conversation with `["d", "belfry:expenses"]`; any of its people may turn it on in its Settings, not you.
+   person you act for is one (can't tell? ask them), except for **their own repayment**: a transfer that
+   person made or received themselves. For anything else say that only stewards add here. The relay doesn't
+   stop you: what you send anyway counts, and everybody sees it marked "Added by someone who isn't a steward".
+   In a private conversation: the newest kind 30078 message of the conversation with
+   `["d", "belfry:expenses"]`; any of its people may turn it on in its Settings, not you.
 2. **Everybody in it is in this place.** Payers and shares are people of the channel, group or
    conversation, found as in `/skills/todos.md` ("Assign it to the person who does it"): the full name
    first, then a first name when exactly one person has it. Two people with the name: ask. Not in the
@@ -66,16 +69,33 @@ Content = the title, at most 200 characters, an emoji in front if it fits: `🍕
   Round down; the cents left over go to the largest remainders, ties as above.
 - **In amounts** (`["split", "amounts"]`): the amounts you were given; no fourth value. If they don't add
   up to the total, ask.
-- **Income**: `payer` = who received the money, `share` = whom it belongs to.
-- **Transfer**: one `payer` (who gave), one `share` (who received), both the whole amount, `split` `amounts`.
+- **Income**: the same tags with `["type", "income"]`: `payer` = who received the money, `share` = whom it belongs to.
+- **Transfer**: one `payer` (who gave), one `share` (who received), both the whole amount; the title may be
+  empty. Ben paid Ana back €20:
+
+```
+["type", "transfer"]
+["amount", "2000"]
+["unit", "eur"]
+["date", "2026-12-27"]
+["payer", "<Ben's key>", "2000"]
+["share", "<Ana's key>", "2000"]
+["split", "amounts"]
+["alt", "Transfer of EUR 20.00"]
+["h", "<group id>"]
+```
+
 - **The receipt**: an `imeta` tag, uploaded first, as a picture on a message; encrypted where the place is.
 
 ## Change, remove, restore: kind 1010
-Any record may be changed by whoever may add here; the history shows who did. Send a kind 1010 with
+Any record may be changed by whoever may add here; the history shows who did. Where only stewards add and
+your person is none: only remove a repayment of theirs that you or they recorded, and put it back only if you
+or they removed it; for a correction, remove it and record it again. Send a kind 1010 with
 `["e", "<the 2110's id>"]` (the first event's id, also after other changes) and **the whole record again**:
 the content and every tag above, with what changed. A tag left out is gone.
 
-- Start from the version that counts now (below), and date yours at least one second after it.
+- Start from the version that counts now (below), and date yours at least one second after it. If that would
+  be minutes ahead of now, send nothing: it was last changed on a device whose clock is ahead; try later.
 - A new amount means new shares: work the split out again. If it was in amounts, ask for the new ones.
 - **Remove**: the same record plus `["removed", "1"]`. **Restore**: the same without it. Never delete the
   events (kind 5). Remove only what you were asked to, and say which one: title, amount, day.

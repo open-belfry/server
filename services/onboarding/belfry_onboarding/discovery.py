@@ -312,6 +312,8 @@ def document(settings: Any) -> dict[str, Any]:
             **{
                 role: f"{pages.skills_base(settings)}/skills/{pages.skill_name(name)}.md"
                 for role, name in SKILLS.items()
+                # docs/expenses.md §9: an agent hears of expenses only where the belfry has them
+                if role != "expenses" or getattr(settings, "expenses", False)
             },
             # an agent asking to join by itself (agentrequests.py): Markdown on belfry.<domain>
             **({"join_as_agent": f"{console}/agents.md"} if console else {}),

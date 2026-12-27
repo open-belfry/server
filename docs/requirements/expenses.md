@@ -62,8 +62,11 @@ contributed and owe to each other."
   the group can add expenses but they can use their agent or any app." (owner, 2026-12-27) A record by
   anybody else is dropped. → §5
 - **EXP-35** [apps] Where only stewards may add, a record another person of the place sent from another
-  app still counts, marked, so every device shows the same totals; a steward can remove it. (to
-  confirm) → §5
+  app still counts, marked, so every device shows the same totals; a steward can remove it. (owner,
+  2026-12-27: "Yes to expenses", said to this rule) → §5
+- **EXP-37** [all] Where only stewards may add, a person who is no steward may still record a repayment
+  they made or received themselves, only their own (owner, 2026-12-27: "Yes to expenses", said to this
+  rule). It isn't marked; they may remove it, not change it (the agent's reading). → §5
 - **EXP-36** [all] An app offers to turn expenses on only at a belfry whose belfry.json says
   `"expenses": true`; a place that has them on keeps them whatever it says. (the lead, 2026-12-27) → §5
 - **EXP-34** [apps] The switch says who can read the amounts, in UI-89's words: every member of the

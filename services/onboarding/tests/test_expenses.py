@@ -176,6 +176,38 @@ def test_whose_copy_is_silent(c):
     assert c["copies"] == {k: k not in told for k in c["copies"]}
 
 
+def own(rec, who):
+    return rec["type"] == "transfer" and bool({*rec["payers"], *rec["shares"]} & set(who))
+
+
+@pytest.mark.parametrize("c", V["offers"], ids=lambda c: c["name"])
+def test_who_may_settle(c):
+    on = bool(c["setting"] and c["setting"]["on"])
+    assert c["settle"] == (on and bool(set(c["payment"].values()) & set(c["who"])))
+
+
+@pytest.mark.parametrize("c", V["rights"], ids=lambda c: c["name"])
+def test_ones_own_repayment_where_only_stewards_add(c):
+    added = next(e for e in c["events"] if e["kind"] == 2110)
+    now = current(c["events"])[added["id"]]
+    last = next(e for e in c["events"] if e["id"] == now["id"])
+    s, author, viewer = c["setting"], c["author"], c["viewer"]
+    assert added["pubkey"] in author["who"]
+
+    def theirs(who):
+        return own(counts(added), who) and own(now, who)
+
+    everyone = s["who"] == "everyone"
+    assert c["marked"] == (
+        s["on"] and not everyone and not author["steward"] and not theirs(author["who"])
+    )
+    may = s["on"] and (everyone or viewer["steward"])
+    assert c["change"] == may
+    mine = added["pubkey"] in viewer["who"] and theirs(viewer["who"])
+    back = not now["removed"] or last["pubkey"] in viewer["who"]
+    assert c["remove"] == (may or (s["on"] and mine and back))
+
+
 def test_the_setting():
     assert expenses.setting_tag({"who": "stewards", "unit": "eur"}) == [
         "expenses",
@@ -205,3 +237,24 @@ def test_what_people_are_told():
     ]
     assert expenses.money(4250, "kwd") == "KWD 4.250" and expenses.money(5, "jpy") == "JPY 5"
     assert expenses.told({**dinner, "tags": dinner["tags"][1:]}, "Ana") == {}
+
+
+def test_the_records_in_the_skill_count():
+    """What an agent copies from skills/belfry-expenses is a record every app counts."""
+    text = (
+        pathlib.Path(__file__).parents[3] / "skills" / "belfry-expenses" / "SKILL.md"
+    ).read_text("utf-8")
+    keys = {"Ana": "a" * 64, "Ben": "b" * 64, "Chloé": "c" * 64}
+    got = []
+    for block in text.split("```")[1::2]:
+        rows = [x[: x.index("]") + 1] for x in block.splitlines() if x.startswith("[")]
+        tags = [json.loads(x) for x in rows]
+        for t in tags:
+            t[:] = [next((k for n, k in keys.items() if v == f"<{n}'s key>"), v) for v in t]
+        rec = expenses.read({"tags": tags, "content": "", "pubkey": keys["Ana"]})
+        assert rec, block
+        got.append((rec["type"], expenses.effect(rec)))
+    assert got == [
+        ("expense", {keys["Ana"]: 2833, keys["Ben"]: -1417, keys["Chloé"]: -1416}),
+        ("transfer", {keys["Ben"]: 2000, keys["Ana"]: -2000}),
+    ]
