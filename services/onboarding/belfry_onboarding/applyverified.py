@@ -533,9 +533,30 @@ def login_verify(svc: Services, key: str, body: dict[str, Any], agent: str = "")
 
 
 # ── the answer, for the browser that waits ──────────────────────────────────────────────────
-def status(svc: Services, key: str, client: str = "") -> dict[str, Any]:
+# The session's answer, for a phone that lost it on the way and asks again: in memory only, for a
+# few minutes. The bunker address in it opens nothing but for the applicant key that signs both
+# calls (guests._sign_in_as), so it tells nobody else anything.
+GIVEN_SECONDS = 900
+_given: dict[tuple[int, str], tuple[float, dict[str, Any]]] = {}
+
+
+def _give(svc: Services, key: str, opened: dict[str, Any]) -> None:
+    now = time.monotonic()
+    for k in [k for k, (at, _) in _given.items() if now - at > GIVEN_SECONDS]:
+        del _given[k]
+    _given[(id(svc.odoo), key)] = (now, dict(opened))
+
+
+def _given_again(svc: Services, key: str) -> dict[str, Any] | None:
+    at, opened = _given.get((id(svc.odoo), key), (0.0, {}))
+    return dict(opened) if opened and time.monotonic() - at <= GIVEN_SECONDS else None
+
+
+def status(svc: Services, key: str, client: str = "", peek: bool = False) -> dict[str, Any]:
     """One register lookup while the request waits; the session is made on the first call after
-    the acceptance, once."""
+    the acceptance, once; asked again within a few minutes, the same answer.
+    PEEK: only the state, for an app that asks while another community is on screen: no session is
+    made and none is given; ``ready`` says that the next ordinary question brings one."""
     from . import guests, joinrequests, membership
 
     rows = svc.odoo.search_read(
@@ -568,9 +589,16 @@ def status(svc: Services, key: str, client: str = "") -> dict[str, Any]:
     pid = row.get("member_partner")
     if state != "accepted" or not pid:
         return {"state": "none"}
+    if peek:
+        at = svc.odoo.read_one("belfry.application", row["id"], ["session_at"]) or {}
+        ready = not at.get("session_at") or _given_again(svc, key) is not None
+        return {"state": "approved", "ready": ready}
     with _lock:
         row = svc.odoo.read_one("belfry.application", row["id"], ["session_at", "nip05"]) or {}
-        if row.get("session_at"):  # fetched before, or its answer was lost: they log in
+        if row.get("session_at"):
+            again = _given_again(svc, key)
+            if again:  # the answer may have been lost on the way: the same one
+                return {"state": "approved", **again}
             return {"state": "approved", "signed_in": False, "nip05": row.get("nip05") or ""}
         nip05 = ""
         try:
@@ -588,6 +616,7 @@ def status(svc: Services, key: str, client: str = "") -> dict[str, Any]:
         )
     if not opened:
         return {"state": "approved", "signed_in": False, "nip05": nip05}
+    _give(svc, key, opened)
     log.info("apply: request %s: session for key %s…", rows[0]["id"], key[:8])
     return {"state": "approved", **opened}
 
@@ -725,7 +754,8 @@ def register(app: FastAPI) -> None:
     @app.post("/api/apply/status")
     async def apply_status(request: Request) -> JSONResponse:
         s, key, body = await signed(request, "/api/apply/status")
-        out = await run_in_threadpool(status, s, key, str(body.get("client") or ""))
+        peek = body.get("peek") is True
+        out = await run_in_threadpool(status, s, key, str(body.get("client") or ""), peek)
         return JSONResponse(out, headers=NO_STORE)
 
     @app.post("/api/login/start")

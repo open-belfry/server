@@ -501,7 +501,7 @@ def test_an_admin_by_role_answers_a_request_to_a_closed_channel(rsvc, cw, keycas
         assert r.status_code == 409 and r.json()["error"] == "event"
 
 
-def test_group_meta_makes_a_group_private_and_public_again(rsvc, cw):
+def test_group_meta_makes_a_group_private_and_never_public_again(rsvc, cw):
     ada = member(rsvc, "ada@belfry.test", "Ada")
     cw.put(ada, 9007, [["h", "pod-garden"]])
     cw.put(cw.gkey, 39000, [["d", "pod-garden"], ["name", "Garden"], ["open"], ["public"]])
@@ -514,3 +514,11 @@ def test_group_meta_makes_a_group_private_and_public_again(rsvc, cw):
         assert ["public"] not in e["tags"] and ["open"] not in e["tags"]
         assert ["name", "Garden"] in e["tags"]
         assert meta_post(c, ada, {"channel": "pod-garden", "private": "yes"}).status_code == 422
+        cw.put(cw.gkey, 39000, [["d", "pod-garden"], ["name", "Garden"], ["closed"], ["private"]])
+        n = len(cw.grp.events)
+        r = meta_post(c, ada, {"channel": "pod-garden", "closed": False, "private": False})
+        assert r.status_code == 409 and r.json()["error"] == "always_private"  # ENC-114
+        assert len(cw.grp.events) == n
+        # its other settings go on, and saying again that it is private changes nothing
+        r = meta_post(c, ada, {"channel": "pod-garden", "name": "Our garden", "private": True})
+        assert r.status_code == 200 and r.json()["private"] is True

@@ -65,6 +65,9 @@ import httpx
 from .keycast import USER_STATUSES, ClientKeyTaken
 
 log = logging.getLogger(__name__)
+# httpx tells every request at INFO, address included: here that is a member's whole key each time
+# (a key is named by its first 8 characters only in the logs), and most of the log
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 TOKEN_PREFIX = "acct:"
 

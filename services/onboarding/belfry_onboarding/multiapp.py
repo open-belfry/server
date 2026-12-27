@@ -1,10 +1,12 @@
 """One web app for all of a person's communities (app.openbelfry.org): a belfry accepts it, or
 not (docs/multi-app.md).
 
-The app is a static page on one origin that is not this belfry's. An admin turns it on on the
-console's Apps page; the choice is the register parameter ``belfry.multi_app``, which holds the
-exact origin, or nothing. The only origin that can be accepted is the setting ``MULTI_APP_ORIGIN``
-(settings.py), so nothing a page or a request says can put another one there.
+The app is a static page on one origin that is not this belfry's. Every belfry accepts
+https://app.openbelfry.org until one of its admins removes it on the console's Apps page (the
+owner, 2026-12-27); the choice is the register parameter ``belfry.multi_app``: the exact origin,
+:data:`OFF`, or nothing while nobody chose. The only origin that can be accepted is the setting
+``MULTI_APP_ORIGIN`` (settings.py), so nothing a page or a request says can put another one there;
+another address than the project's own is accepted only when an admin adds it.
 
 On: that origin may read the answers of ``/api/*`` as the belfry's own chat does (discovery.py),
 never with cookies, and a chat session made from it is named :data:`NAME`. Off: every API request
@@ -27,9 +29,12 @@ from typing import Any
 
 from starlette.concurrency import run_in_threadpool
 
+from .settings import MULTI_APP_ORIGIN
+
 log = logging.getLogger(__name__)
 
 PARAM = "belfry.multi_app"
+OFF = "off"  # an admin removed it: that stays, whatever the default
 # while sessions are left to end: when the switch was turned off (unix seconds), else ""
 ENDING = "belfry.multi_app.ending"
 TITLE = "All communities in one app"
@@ -60,13 +65,14 @@ def host(settings: Any) -> str:
 
 
 def _stored(svc: Any) -> str:
-    """The parameter, kept a few seconds; when the register can't be read, the last known."""
+    """The parameter, kept a few seconds; when the register can't be read, the last known, or
+    off: that nobody chose is known only from an answer."""
     reg = svc.odoo
     with _lock:
         same = _cache["register"] is reg and _cache["stored"] is not None
         if same and time.monotonic() - _cache["at"] < TTL:
             return str(_cache["stored"])
-        last = str(_cache["stored"]) if same else ""
+        last = str(_cache["stored"]) if same else OFF
     try:
         found = str(reg.param(PARAM, "") or "").strip()
     except Exception as exc:  # noqa: BLE001 — off unless it was known to be on
@@ -82,9 +88,10 @@ def _remember(reg: Any, stored: str) -> None:
 
 
 def enabled(svc: Any) -> bool:
-    """Whether this belfry accepts the app: the stored origin is exactly the setting's."""
+    """Whether this belfry accepts the app: the stored origin is exactly the setting's, or
+    nobody chose and the setting is the project's own address."""
     o = origin(svc.settings)
-    return bool(o) and _stored(svc) == o
+    return bool(o) and (_stored(svc) or MULTI_APP_ORIGIN) == o
 
 
 def is_it(settings: Any, sent: str | None) -> bool:
@@ -108,8 +115,8 @@ def turn(svc: Any, on: bool) -> int | None:
         return 0
     # what is left to do first: a restart between the two finds it
     svc.odoo.set_param(ENDING, str(int(time.time())))
-    svc.odoo.set_param(PARAM, "")
-    _remember(svc.odoo, "")
+    svc.odoo.set_param(PARAM, OFF)
+    _remember(svc.odoo, OFF)
     log.info("multi-app: turned off")
     counted: dict[str, int | None] = {"n": None}
     done = threading.Event()
@@ -224,10 +231,10 @@ def round_(svc: Any) -> str:
     an address the setting no longer names has not accepted the new one. Returns the mark of
     the switch-off that is still unfinished, "" when nothing is."""
     stored, o = _stored(svc), origin(svc.settings)
-    if stored and stored != o:
+    if stored not in ("", OFF, o):
         svc.odoo.set_param(ENDING, str(int(time.time())))
-        svc.odoo.set_param(PARAM, "")
-        _remember(svc.odoo, "")
+        svc.odoo.set_param(PARAM, OFF)
+        _remember(svc.odoo, OFF)
         log.info("multi-app: %s is no longer the app's address: turned off", stored)
     if enabled(svc):
         return ""

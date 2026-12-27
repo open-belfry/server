@@ -757,6 +757,9 @@ def register(app: FastAPI) -> None:
                 doc["agents_run_models"] = {k: held[k] for k in run if k in held}
         except Exception as exc:  # noqa: BLE001
             log.warning("belfry.json: agents_run unknown: %s", exc)
+        # /apply/status takes "peek": an older belfry would hand out the session instead
+        # (docs/membership.md)
+        doc["apply_peek"] = True
         # applications to an event are records with an encrypted thread here
         # (docs/event-applications.md §14): apps apply the thread way, never with a 9021
         try:

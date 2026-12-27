@@ -120,7 +120,9 @@ The New group form asks only the name, what it is working on, and who can join:
 Private: no Apply button, no card or list entry for someone who is not in it, nobody asks to
 join (a `9021` for a private group is not shown and not answered); an admin adds people (`9000`,
 or `POST /group-roles` role `member` for an admin by role). `POST /group-meta` takes
-`"private": true|false` next to `closed`. The question people answer and how requests are
+`"private": true|false` next to `closed`. A private group
+never becomes public again (ENC-114): `false` on one answers 409 `always_private`, and the apps offer a
+new group instead. The question people answer and how requests are
 accepted (by its stewards / when members vouch) are in the group's Settings, shown for Closed
 only; a new Closed group starts with no question and "by its stewards".
 

@@ -304,3 +304,16 @@ approved." (owner, 2026-12-23.) Contract: docs/member-keys.md. Not built.
   only. The address (IP) it was read from is not kept, the lookup is made on the belfry itself, never by
   an outside service, and other people never see it. (owner, 2026-12-25: "from which location, if
   possible"; how: lead. Not built.)
+- **ENC-114** [server, apps] A private group never becomes public: opening it to everyone always makes a new
+  group. The private one stays as it is, with its history, and can link to the new one; the belfry refuses
+  the change (409 `always_private`). A public group can still become private. (owner, 2026-12-27: "Yes,
+  always a new group".)
+- **ENC-115** [all] A conversation with a guest is to be end-to-end encrypted like any other: "It's just that
+  it has to happen over the public relay (and say so in the details of the encryption)". (owner, 2026-12-27.)
+  So there is no "not encrypted because of a guest" mark to design. NOT built: it needs the public relay
+  (SRV-78), and a way for a guest to learn which devices to encrypt for without publishing anyone's device
+  list (ENC-26, ENC-61). Until then such a conversation shows no lock, as today.
+- **ENC-116** [all] Nobody has to handle a belfry's key: "I shouldn't have to add the belfry key to my
+  devices." The belfry is the member's remote signer, and uses a member's key only for something signed by
+  an approved device of that member (ENC-105…107). (owner, 2026-12-27. What an app does when a community's
+  own key changes is still open.)

@@ -35,6 +35,11 @@ Nothing in this chapter is built unless a line says so; the contract will be `do
 - **CHG-4** [server] On the issues and proposals pages every named person shows with a small
   avatar that opens their profile. "Also show small avatars. Make them clickable to go to their
   profile." (owner, 2026-12-07, on the canvas) → boards issues/*, proposals/*
+  Built 2026-12-21: for a person whose profile is `listed` or `public` (website-accounts.md),
+  their picture when the belfry keeps it on its own Blossom, else the default drawn from their
+  key, beside the name, both linking to `https://chat.<domain>/u/<username>` (webthreads
+  `_faces`, `_person`); a `private` profile, a key with no account here, or an e-mail sender
+  from outside is the name alone.
 - **CHG-5** [all] Issues, proposals and their comments take tags (hashtags). A person writes a
   hashtag in the text, or adds or removes one through the interface; the interface does it by
   posting a reply that carries the change, so the timeline always shows who added or removed a
@@ -69,6 +74,10 @@ Nothing in this chapter is built unless a line says so; the contract will be `do
   proposal or any comment and expand and remember that for a given version. So if new version
   or edit of a comment it goes back to default expanded." (owner, 2026-12-07, on the canvas)
   → board proposals/one-phone-dark. Remembered on the device (lead, to confirm).
+  Built on the server 2026-12-21: the thread page's header names who took part and the
+  comment count, linking to the comments; the proposal and every comment fold, and the page
+  keeps each version's choice on the device, so a new version or an edit opens again
+  (webthreads.py). The apps' own cards are theirs to change.
 
 ## Proposals
 

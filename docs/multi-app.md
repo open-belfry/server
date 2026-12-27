@@ -3,8 +3,8 @@
 Asked by the owner on 2026-12-26 ("a new app on app.openbelfry.org that is basically the multi belfry
 version of chat.openbelfry.org like on the html demo"); "Looks good. Go ahead." the same day, on: each
 community keeps the member's key as today, and one page holds the sign-ins of all communities.
-Status: the SERVER part is built as written here (`multiapp.py`, tests/test_multi_app.py, 2026-12-26) and
-not deployed; the app itself is not built. Nothing public before the lead's review and the owner's word.
+Status: built (`multiapp.py`, tests/test_multi_app.py) and live at https://app.openbelfry.org since
+2026-12-26.
 
 ## 1. What it is
 
@@ -20,8 +20,10 @@ says so in one plain sentence where someone signs in.
 
 - Console → Apps → For this belfry: "All communities in one app", with the address and one sentence
   ("Members can use this community together with their others, on a page run by openbelfry.org. That page
-  then holds their sign-ins."). Add / Remove, for admins. **Off** until an admin adds it. Kept in the
-  register (param `belfry.multi_app`: the exact origin, or empty).
+  then holds their sign-ins."). Add / Remove, for admins. **On** from the start, until an admin removes it
+  (the owner, 2026-12-27: "Make all belfries accept by default the app.openbelfry.org"); a removal stays.
+  Kept in the register (param `belfry.multi_app`: the exact origin, `off`, or empty while nobody chose).
+  Only the project's own address is on by itself; another `MULTI_APP_ORIGIN` needs an admin.
 - One address can be accepted, the setting `MULTI_APP_ORIGIN` (default `https://app.openbelfry.org`;
   `https://<host>` and nothing after it, anything else and the app can't be added). The console never asks
   for an address. A belfry that accepted one address has not accepted another: when the setting changes, the

@@ -10,10 +10,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends git \
 RUN groupadd --gid 1000 belfry && useradd --uid 1000 --gid belfry --create-home belfry
 
 WORKDIR /app
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md constraints.txt ./
 COPY belfry_onboarding ./belfry_onboarding
 COPY content ./content
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir -c constraints.txt .
 
 USER belfry
 EXPOSE 8100

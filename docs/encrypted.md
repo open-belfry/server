@@ -378,12 +378,23 @@ Where this section and an earlier one differ, this one counts.
    thrown away and never listed again; what waited is sealed anew, or dropped with a word about it. "Closed" means hidden by the app: on a computer's disk it is not
    encrypted. (Asked of the owner on 2026-12-26:
    when `why` is `you` and the chain can't prove it, clear the device if it holds no conversation keys.)
+   **By which key the lists are judged** (all apps, 2026-12-26): only by a belfry key this device already
+   held when it saw itself listed, never by one that came with, or after, the answer. If the key in
+   belfry.json has changed since, the device closes and clears nothing: whoever could swap that key
+   could else sign both lists and wipe every device.
+   **A closed device keeps asking**, with its old device key, used for this one question only: at each
+   start and return to the front. So a removal by the person that is proved only later (the next list
+   was still on its way, or the belfry had closed the device first) still clears it: a stolen computer
+   must not stay "closed" because it asked a minute too early. The old key goes when the device is
+   cleared, or before a new session is stored.
    503 = the signer can't say just now: ask again, change nothing.
    **What waited when it closed**, after the same account signs in again (2026-12-26, all apps), by the
    age since it was written: messages of every sort under a day old go, sealed anew ("N messages you
    wrote before are being sent now"); older ones stay as not sent, with Try again. Reactions (7),
    deletions (5), edits of one's own message (1010) and things made (2100, 2103, 1068, 9007) go
-   whatever their age. Anything that sets a state (2101, 31925, votes, 30078, 9002, membership) and
+   whatever their age; with a waiting 9007 ALL its own waiting 9002s and 9000s / 9001s go too, in
+   order: nobody else can have changed a group that doesn't exist yet, and with only the first it could
+   arrive open although its maker had closed it. Anything that sets a state (2101, 31925, votes, 30078, 9002, membership) and
    every other kind older than a day is dropped with a log record: sent with today's date it would
    beat what others did meanwhile.
 7. **Writing.** Device keys and one-time keys write 8571–8575 and the device-signed 30078 on an
@@ -623,6 +634,40 @@ receive key envelopes there. Until that changes:
 - a guest's session does not run the encryption at all.
 Possible follow-up: the relay lets a guest's key read and write only kinds 8570–8575 (we run our
 own relay build now, §18.1).
+
+**A guest's word must be fresh** (2026-12-26, all apps): before anything private goes out the old,
+unencrypted way because the person is taken for a guest, their role was asked of the belfry
+(`/whois`) within the last minute; the same for every other person in the conversation who is taken for
+a guest. A key the answer leaves out is not a guest. No answer: the message waits, as for an unknown
+format; a receipt or a typing sign is not sent. Found in a
+trial: a tab in the background still took a new member for a guest and sent four notes unencrypted.
+
+If some unencrypted copies had already left when the answer turns to "member", the message is made
+again encrypted under the SAME id. For everybody it stays one message: shown once, notified once,
+and marked "Not encrypted" for good, whichever copy came first. An e-mail the belfry already has is
+never made again; outside keys are not asked about.
+
+Allowed for a sender instead (Android, from v0.29.7): a message of which any unencrypted copy has
+already left, the sender's own copy included, finishes the old way, is marked "Not encrypted" for
+good, and is not made again. If nothing has left, it is made encrypted under the same id. Every
+reader still handles both forms.
+
+**Reading: an unencrypted private message is never dropped** (2026-12-26, all apps; agreed with
+belfry-encryption). Kinds 14, 15 and 1301 that arrive the old way are always shown, after the usual
+check that the seal's signer is the message's author. The writer's device list and role are not
+looked at: guests have device lists too.
+- The conversation has a key and the message is dated after the first one: "Not encrypted" on it.
+- This device can't tell whether the conversation has a key: the same mark. A missing mark only ever
+  means "known to have no key". Can't tell: not all of this device's envelopes and encrypted messages
+  are read yet (every unencrypted message is marked), or some valid ones can't be opened here (marked
+  from the oldest of their dates on). Valid: for my account (its `p` tag)
+  and dated before this device was first on my list. (Not "signed by a listed device": people items
+  are signed by a one-time key, §4.) These kinds can't be backdated (§17.11), and a real key made
+  later carries an entry for this device, so a later one it can't open marks nothing.
+- The conversation is known to have no key: no mark on the messages; the conversation itself says
+  that it isn't end-to-end encrypted.
+- Reactions, take-backs and receipts the old way, dated after the first key, stay ignored (§17.2).
+- A message dated back to before the first key reads as old history: the limit of §17 item 6.
 
 ## 26. After the full review of the web build (2026-11-23)
 

@@ -736,6 +736,11 @@ def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
         # people" (docs/one-shape.md "Groups"): nobody asks to join, an admin adds people.
         if not isinstance(data["private"], bool):
             raise ApiError(422, "invalid", "private: true or false.")
+        if not data["private"] and any(t[0] == "private" for t in tags):
+            # ENC-114: people wrote there because it was private
+            raise ApiError(
+                409, "always_private", "A private group stays private. Make a new group instead."
+            )
         tags = [t for t in tags if t[0] not in ("private", "public")]
         tags.append(["private"] if data["private"] else ["public"])
     if "prompt" in data:
