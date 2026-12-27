@@ -102,6 +102,8 @@ def installed(apps_dir: str) -> list[dict[str, Any]]:
         return []
     out = []
     for d in sorted(root.iterdir()):
+        if d.name == "multi":
+            continue  # docs/multi-app.md: not an app of this community, on a host of its own
         if not d.is_dir() or not NAME.match(d.name) or not (d / "index.html").is_file():
             continue
         if not (root / "_routes" / f"{d.name}.caddy").is_file():

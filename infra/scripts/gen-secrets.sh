@@ -86,6 +86,9 @@ SECRETS = {
     "SMTP_PASSWORD": None,                     # put-secret.sh smtp_password
     "APNS_KEY": None,                          # the push gateway's APNs .p8 key (belfry config)
     "FCM_SERVICE_ACCOUNT": None,               # the push gateway's Firebase service account JSON
+    "PASS_SIGNING_KEY": None,                  # the gateway's key of Apple's pass certificate (wallet)
+    "PASS_SIGNING_CERT": None,                 # that certificate, then Apple's intermediate (PEM)
+    "GOOGLE_WALLET_SERVICE_ACCOUNT": None,     # the gateway's Google Wallet service account JSON
 }
 generated = {"KEYCAST_ADMIN_PUBKEY": admin["pubkey_hex"], "HOST_UID": uid, "HOST_GID": gid}
 line_re = re.compile(r"^([A-Z0-9_]+)=(\S*)(\s*#.*)?$")

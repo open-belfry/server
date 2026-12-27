@@ -191,6 +191,9 @@ Encryption rules are in encryption.md.
   e-mails are untouched. (Xavier to the iPhone agent, 2026-12-07: "Make sure that long messages
   are shortened with show more unless it's the first time we see it." Built on iPhone; web and
   Android to follow on his word.)
+  **Changed 2026-12-25** (owner, on his iPhone: "long messages are not by default collapsed. There
+  should be a show more."): a long message is shortened from the first time it is seen, on every
+  platform; opened with "Show more" it stays open until the app is closed.
 - **MSG-93** [apps] Scrolling a conversation up puts the keyboard away, in a thread as in a
   channel. (Xavier, 2026-12-07; built on iPhone.)
 
@@ -283,6 +286,13 @@ Encryption rules are in encryption.md.
   `GET` / `POST /api/v1/agents-run/<pubkey>` (`docs/belfry-agents.md` §13, §14). (Owner,
   2026-12-17: "An agent is like any other user. So yes. But use the agent name. And when
   opening the agent profile show its model and prompt with ability to edit if steward".)
+  The single lock holds for every conversation AND private group with such an agent among its
+  people: its device is on its list, so the belfry can open what is encrypted for it, whether or
+  not the agent answers there. While a
+  device hasn't read yet which agents the belfry runs, a conversation with any agent shows NO
+  lock and says that it isn't known yet: neither promise, nothing false. Between people nothing
+  changes. With several such agents, the sheet names them all. (Lead,
+  2026-12-25, after the iPhone and Android apps were found showing the double lock there.)
 - **MSG-111** [all] A line holding only `---` in a message is where it folds (owner,
   2026-12-20): when it comes before the place the app would fold anyway (MSG-92), what follows
   it shows only after "Show more"; the `---` line itself is not shown while folded. The
@@ -305,3 +315,58 @@ Encryption rules are in encryption.md.
   (owner, 2026-12-22: "For everyone with info where it explains who can approve"; "Open" is the
   lead's.) Reactions and links in the feed work as before. (owner,
   2026-12-22: "to avoid overwhelming the interface".)
+- **MSG-114** [agents] An agent answers for every private message from its owner at once: delivered
+  when its watcher has it, read when it has read it, 👀 while it is being looked at (taken back when
+  done), "writing…" the whole time it works on an answer, and a to-do in the conversation for each
+  piece of work, so its owner sees what it is doing. A message it can't open yet is kept and tried
+  again, never passed over. (owner, 2026-12-24: "Would be good if you could immediately acknowledge
+  you received the message and read it and then use the writing indicator whenever you are actually
+  working on it. You can also use the 👀 emoji as long as you remove it after", "Also make use of
+  todos in the conversation so that I know what you are currently working on".) → skills/belfry-messages
+  Added 2026-12-25: it says on each to-do when it starts, pauses and resumes (2101 `working` / `idle`), and it
+  listens to the comments on the to-dos it has and answers them there. (owner: "Make sure you share when you
+  start pause resume on any todo", "make sure you listen and react / response to comments on todos assigned
+  to you".)
+- **MSG-115** [apps] Nothing is missed by a break (lead, 2026-12-25; found in the web and Android by reading):
+  - An answer from a relay is complete only by the relay's own end of stored events (EOSE), on a signed-in
+    connection. Time that ran out, a CLOSED, or a library's own timer is "not known", never "nothing".
+  - The catch-up starts at the last read that finished, never at the newest message the app holds: a live
+    message can come before older ones, and a read can break off in the middle. Each stream has its own mark
+    (private messages, private groups, channels, the community relay), moved only by a complete read, paged
+    until an empty page (a relay cuts an answer at its own limit; several events can share a second).
+  - No mark yet: once from the beginning, the newest page first, going on where it broke off, never
+    starting over at each launch.
+  - A message found this way counts as unread only when it is newer than the person's own read mark in
+    that place: then they have not seen it. Older ones never count, and none makes a notification
+    (ONB-83 still holds for what another device shared and for what is older than this device's sign-in).
+  - A question asked again after the sign-in has a new subscription id, so a late end of the first
+    one is never taken for the end of the second.
+  - What was written offline is found too. The catch-up asks by date, so an event that reaches the relay
+    hours after its `created_at` is missed by everybody who had already caught up. An 8571 / 8572 that
+    leaves the outbox more than 5 minutes after its date is made again with the date of now, the same
+    inner message inside (its id and time stay, so nobody sees it twice and it stands where it was
+    written). Any other event that was never handed to a relay is signed when it goes out, dated then;
+    one that was handed over without an answer is sent again as it is, never made anew (it would
+    show twice).
+    Details (belfry-encryption's review, 2026-12-25):
+    - 8571 / 8572 more than 5 minutes late always take this way, also after a hand-over without an
+      answer: apps know a message by its inner id, so it never shows twice.
+    - Before an 8571 that waited goes out, the app catches up on that conversation or group. Is there a
+      newer key, or has the list or the group changed? Then its own key is dropped and the waiting
+      messages are encrypted under the current one. Only a key that is still the newest is dated anew:
+      otherwise it would undo a change that shut a removed device out.
+    - Unread goes by the outer date: a message written at 10, arriving at 14, is unread for somebody who
+      read at 12. It stands where it was written. The mark is always an outer date and is compared with
+      outer dates only, for every message, late or not; reading moves it to the newest outer date
+      read, never backwards. (An app from before this rule can set it from the inner date: a late
+      message may then show as unread once more on a newer app. Harmless.)
+    - Something that replaces an earlier version (a profile, settings, an event, a channel order) and
+      waited: the current version is read first. Changed by somebody or on another device since the
+      offline edit: it is not overwritten; the person is told and can send theirs again.
+    - The sending device was taken off the list meanwhile: its message is refused, and the app says
+      "Not sent", never "sent".
+- **MSG-116** [all] The menu of a private conversation has Search, Files, Notifications and Pinned messages
+  (both people see the same pins, encrypted like the messages), and "meetings if any": a meeting can be
+  added in a conversation between two people or in a group, and the people in it are invited from the start.
+  In a group, whoever makes it can only take people off, not add others. (owner, 2026-12-27, review page.
+  Not built; how a meeting in an encrypted conversation is written is to be worked out with the owner first.)

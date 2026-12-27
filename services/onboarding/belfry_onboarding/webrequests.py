@@ -723,6 +723,11 @@ def detail(
         url = ticket_url(svc, t["offer"])
         if url:
             out["me"]["ticket_url"] = url
+        if f and f["state"] == "accepted":
+            from . import wallet
+
+            if got := wallet.of_offer(svc, f):  # they took their ticket: for their phone
+                out["me"]["wallet"] = got
     return out
 
 

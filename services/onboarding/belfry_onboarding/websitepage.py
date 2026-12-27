@@ -1,9 +1,9 @@
 """The console's Website page for the belfry's admins (WEBSITE_VERSIONS, SRV-143,
-docs/website-versions.md): one line per version, the ones proposed since the last publish first,
-then the one online and the ones before it. A line opens its version beside the list (on a phone
-under the line): pictures, what a visitor sees differently, an address of its own, and Deploy or
-Roll back. "Propose a new version" opens in the same place and adds a line. Everybody else, and a belfry with the
-setting off, has the page as it was (console.website_html).
+docs/website-versions.md): one line per version. First "Propose a new version", then the ones
+proposed since the last publish, the one online and the ones before it. A line opens its version
+beside the list (on a phone under the line): pictures, what a visitor sees differently, an address
+of its own, and Deploy or Roll back; the first one opens the form there. Everybody else, and a
+belfry with the setting off, has the page as it was (console.website_html).
 
 Everything is a link or a form and works without script; the script (SCRIPT) only swaps the page's
 middle instead of loading it whole, and keeps the text for the agent in step with the form.
@@ -73,25 +73,25 @@ STYLE = """<style>
 .wrow{display:flex;align-items:center;gap:10px;padding-right:12px}
 .wrow > a.who{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:56px;padding:6px 0 6px 12px;box-sizing:border-box;
 color:var(--k-ink);text-decoration:none;font-size:14px;line-height:1.35}
-.wrow > a.who:focus-visible,.wrow .do:focus-visible,.wthumbs a:focus-visible{outline:2px solid var(--k-acc);outline-offset:-2px}
-.wrow .pic{width:62px;height:39px;border-radius:5px;flex:none;background:var(--k-sel);overflow:hidden;display:block}
-.wrow .pic img{width:100%;height:100%;object-fit:cover;object-position:top;display:block}
+.wrow > a.who:focus-visible,.wthumbs a:focus-visible{outline:2px solid var(--k-acc);outline-offset:-2px}
+.wrow .pic{width:62px;height:40px;border-radius:5px;flex:none;background:var(--k-sel);overflow:hidden;display:grid;place-items:center;color:var(--k-acc)}
+.wrow .pic img{width:62px;height:40px;object-fit:contain;display:block}
 .wrow .tx{flex:1;min-width:0}.wrow .tx b,.wrow .tx small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wrow .tx b{font-weight:600}.wrow .tx small{color:var(--k-mut);font-size:13px}
-.wrow .do{flex:none;min-width:84px;height:36px;padding:0 12px;box-sizing:border-box;border-radius:9px;display:inline-grid;place-items:center;
-font-weight:600;font-size:14px;text-decoration:none;border:1px solid var(--k-line2);background:var(--k-field);color:var(--k-ink)}
-.wrow .do.go{background:var(--k-acc);border-color:var(--k-acc);color:var(--k-on)}
 .wrow .now{flex:none;padding:4px 10px;border-radius:99px;background:var(--k-okb);color:var(--k-okt);font-size:13px;font-weight:600}
-.wrow .off{flex:none;font-size:13px;color:var(--k-mut)}
+.wrow .off,.wrow .new{flex:none;font-size:13px;color:var(--k-mut)}.wrow .new{font-weight:600;padding-right:10px}
 .wslim{padding:6px 12px 16px}
 .wopen{display:flex;flex-direction:column;gap:14px}
-.wopen .main{display:block;width:100%;aspect-ratio:16/10;border-radius:12px;background:var(--k-sel);overflow:hidden}
-.wopen .main img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
+/* a picture is always whole: --r its width by its height, --w its width (fit_of) */
+.wopen{--mh:min(440px,55vh)}
+.wopen .main{display:flex;justify-content:center}
+.wopen .main img{display:block;max-width:100%;max-height:var(--mh);border-radius:12px;box-shadow:0 0 0 1px var(--k-line2)}
+.wopen .main img.fit{width:min(100%,var(--w),calc(var(--mh)*var(--r)));height:auto;max-height:none;aspect-ratio:var(--r)}
 .wopen .nopic{display:grid;place-items:center;aspect-ratio:16/7;border-radius:12px;background:var(--k-sel);color:var(--k-mut);padding:0 16px;text-align:center}
 .wthumbs{display:flex;gap:8px;overflow-x:auto;padding:3px}
-.wthumbs a{flex:none;border-radius:7px;overflow:hidden;box-shadow:0 0 0 1px var(--k-line2);line-height:0}
+.wthumbs a{flex:none;border-radius:7px;overflow:hidden;box-shadow:0 0 0 1px var(--k-line2);line-height:0;min-width:44px;display:grid;place-items:center;background:var(--k-sel)}
 .wthumbs a[aria-current=true]{box-shadow:0 0 0 2px var(--k-acc)}
-.wthumbs img{display:block;width:84px;height:52px;object-fit:cover;object-position:top}
+.wthumbs img{display:block;height:56px;width:auto;max-width:120px;object-fit:contain}.wthumbs img.fit{width:min(120px,calc(56px*var(--r)))}
 .wopen h2,.wpub h2{margin:0;font:650 19px/1.3 var(--font-sans);color:var(--k-ink);overflow-wrap:anywhere}
 .wmeta{display:flex;flex-direction:column;gap:8px;font-size:14px;color:var(--k-mut)}
 .wmeta p{margin:0}.wmeta .said{color:var(--k-ink)}
@@ -126,12 +126,8 @@ font-weight:600;font-size:14px;text-decoration:none;border:1px solid var(--k-lin
 .wagent .say{white-space:pre-line;overflow-wrap:anywhere;padding:12px 14px;border-radius:10px;background:var(--k-field);border:1px solid var(--k-line2);font-size:14px;line-height:1.5}
 .wtip{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:12px 14px;border-radius:10px;background:var(--k-wnb);font-size:15px}
 .wtip > div{flex:1 1 220px}
-.wpub dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 16px;font-size:15px}
-.wpub dt{color:var(--k-mut)}.wpub dd{margin:0;overflow-wrap:anywhere}
-.wchk{display:flex;flex-direction:column;gap:16px}.wchk p{margin:0;font-size:14px;color:var(--k-mut)}
-.wpics{display:flex;gap:10px}.wpics figure{margin:0;flex:1 1 0;min-width:0}
-.wpics img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;object-position:top;border-radius:8px;background:var(--k-sel)}
-.wpics figcaption{font-size:13px;color:var(--k-mut);padding-top:4px;overflow-wrap:anywhere}
+.wwarn{padding:12px 14px;border-radius:10px;background:var(--k-wnb);color:var(--k-ink);font-size:14px;line-height:1.45}
+.wwarn p{margin:0}.wwarn b{color:var(--k-wnt)}.wwarn p + p{margin-top:4px;overflow-wrap:anywhere}
 .wask{border:1px solid var(--k-line2);border-radius:14px;background:var(--k-list);padding:20px;max-width:640px;box-sizing:border-box}
 @media (min-width:1080px){
 .wslim{display:none}
@@ -140,8 +136,8 @@ font-weight:600;font-size:14px;text-decoration:none;border:1px solid var(--k-lin
 .wleft,.wside{overflow-y:auto;padding-bottom:40px;box-sizing:border-box}
 }
 @media (max-width:1079.98px){
-.wcols{flex-direction:column-reverse;align-items:stretch}.wcols > *{flex:none}
-.wside.see,.wrow .do{display:none}
+.wcols{display:block}.wside{display:none}
+.wslim .wpub{padding:16px}
 }
 </style>"""
 
@@ -154,26 +150,25 @@ function swap(href,push){return fetch(href,{credentials:'same-origin'}).then(fun
 var l=document.querySelector('.wleft'),y=l?l.scrollTop:0;box().innerHTML=n.innerHTML;
 l=document.querySelector('.wleft');if(l)l.scrollTop=y;var s=document.querySelector('.wside');if(s)s.scrollTop=0;
 if(push)history.pushState({w:1},'',href);
-var o=document.querySelector(href.indexOf('new=1')>0?'.wpub':'.witem.open');if(o)o.scrollIntoView({block:'nearest'});say()})
+var o=document.querySelector('.witem.open');if(o)o.scrollIntoView({block:'nearest'});say()})
 .catch(function(){location.href=href})}
 document.addEventListener('click',function(e){
 if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
 var t=e.target.closest('.wthumbs a');
 if(t){e.preventDefault();var w=t.closest('.wopen'),i=w.querySelector('.main img'),s=t.querySelector('img');
-if(i){i.src=s.src;i.alt=s.alt;i.style.visibility=''}
+if(i){i.src=s.src;i.alt=s.alt;i.className=s.className;i.style.cssText=s.style.cssText}
 w.querySelectorAll('.wthumbs a').forEach(function(a){a.setAttribute('aria-current',a===t)});return}
 var a=e.target.closest('a[data-in]');if(a){e.preventDefault();swap(a.getAttribute('href'),true);return}
-var c=e.target.closest('[data-copy]');if(c){navigator.clipboard.writeText(document.getElementById('w-say').textContent)
+var c=e.target.closest('[data-copy]');if(c){navigator.clipboard.writeText(c.closest('.wpub').querySelector('.say').textContent)
 .then(function(){c.textContent='Copied';setTimeout(function(){c.textContent='Copy'},2000)})}});
 window.addEventListener('popstate',function(){swap(location.pathname+location.search,false)});
-function say(){var f=document.getElementById('w-form'),p=document.getElementById('w-place'),o=document.getElementById('w-say');if(!f||!p)return;
-var r=f.querySelector('input[name=where]:checked'),h=r.getAttribute('data-host'),v='/'+f.elements.path.value.trim().replace(/^\\/+/,'');
+function say(){document.querySelectorAll('.wpub').forEach(function(b){var f=b.querySelector('form.f'),p=b.querySelector('.place'),o=b.querySelector('.say'),
+r=f.querySelector('input[name=where]:checked'),h=r.getAttribute('data-host'),v='/'+f.elements.path.value.trim().replace(/^\\/+/,'');
 p.textContent='This version will be at '+h+(v==='/'?' and replace the whole site.':v);
-if(o)o.textContent=r.getAttribute('data-say').replace('{only}',v==='/'?'':'Change only '+v+', nothing else.\\n')}
-document.addEventListener('input',function(e){if(e.target.form&&e.target.form.id==='w-form')say()});
-document.addEventListener('change',function(e){if(e.target.form&&e.target.form.id==='w-form')say()});
-var cp=document.querySelector('[data-copy]');if(cp)cp.hidden=false;say();
-new MutationObserver(function(){var b=document.querySelector('[data-copy][hidden]');if(b)b.hidden=false}).observe(box(),{childList:true,subtree:true});
+if(o)o.textContent=r.getAttribute('data-say').replace('{only}',v==='/'?'':'Change only '+v+', nothing else.\\n')})}
+['input','change'].forEach(function(n){document.addEventListener(n,function(e){if(e.target.closest('.wpub form.f'))say()})});
+function cp(){document.querySelectorAll('[data-copy][hidden]').forEach(function(b){b.hidden=false})}cp();say();
+new MutationObserver(cp).observe(box(),{childList:true,subtree:true});
 })();</script>"""
 
 
@@ -230,7 +225,21 @@ def _hidden(**values: str) -> str:
 def _pictures(d: siteversions.Details) -> list[dict[str, str]]:
     if d.shots:
         return d.shots
-    return [{"url": d.shot}] if d.shot.startswith("https://") else []
+    return [_shot(d.shot)] if d.shot.startswith("https://") else []
+
+
+def _shot(url: str) -> dict[str, str]:
+    """The picture the belfry took itself: its size is known."""
+    return {"url": url, "dim": f"{siteshots.WIDTH}x{siteshots.HEIGHT}"}
+
+
+def fit_of(pic: dict[str, str]) -> str:
+    """The attributes that give a picture its place before it is loaded, from its ``dim``; without
+    one it is only kept within the limits."""
+    m = re.fullmatch(r"([1-9][0-9]{0,4})x([1-9][0-9]{0,4})", str(pic.get("dim") or ""))
+    if not m:
+        return ""
+    return f' class="fit" style="--r:{int(m[1]) / int(m[2]):.4f};--w:{m[1]}px"'
 
 
 def _capital(text: str) -> str:
@@ -321,7 +330,8 @@ class Line:
     code: str
     title: str
     at: int
-    by: str  # "Proposed by Ada"
+    by: str  # "Proposed by Ada", in the opened version
+    who: str  # "Ada", in the list
     state: str  # "new" | "live" | "old" | "same" | "gone" | "fixed" (can't be put online here)
     url: str
     pics: list[dict[str, str]] = field(default_factory=list)
@@ -362,6 +372,7 @@ def version_line(
         _capital(d.summary or named),
         v.at,
         by,
+        d.author or d.by,
         state,
         siteversions.url(svc, v),
         _pictures(d),
@@ -378,6 +389,7 @@ def proposal_line(svc: Services, p: siteproposals.Proposal) -> Line:
         _capital(p.title),
         p.at,
         f"Proposed by {p.by}",
+        p.by,
         "new",
         website.long_preview_url(svc, *p.site),
         [s for s in p.shots if s["url"].startswith("https://")],
@@ -393,15 +405,21 @@ def row_html(settings: Any, x: Line, is_open: bool, inner: str, more: str) -> st
     pic = f'<img src="{E(x.pics[0]["url"])}" alt="" loading="lazy" {GREY}>' if x.pics else ""
     end = ""
     if x.state == "live":
-        end = '<span class="now">Online now</span>'
-    elif x.do:
-        go = " go" if x.state == "new" else ""
-        end = f'<a class="do{go}" href="{href}" data-in aria-label="{E(x.do)}: {E(x.title)}">{x.do}</a>'
+        end = '<span class="now">Online</span>'
+    elif x.proposal:
+        end = '<span class="new">New</span>'
     elif x.state in ("same", "gone"):
         end = f'<span class="off">{"Same as now" if x.state == "same" else "Files gone"}</span>'
     slim = f'<div class="wslim">{inner}</div>' if is_open else ""
     return f"""<div class="witem{" open" if is_open else ""}"><div class="wrow"><a class="who" href="{href}" data-in aria-expanded="{"true" if is_open else "false"}">
-<span class="pic">{pic}</span><span class="tx"><b>{E(x.title)}</b><small>{E(when(settings, x.at))} · {E(x.by)}</small></span></a>{end}</div>{slim}</div>"""
+<span class="pic">{pic}</span><span class="tx"><b>{E(x.title)}</b><small>{E(when(settings, x.at))} · {E(x.who)}</small></span></a>{end}</div>{slim}</div>"""
+
+
+def add_html(is_open: bool, inner: str) -> str:
+    """The first line: where a version that is proposed shows up."""
+    slim = f'<div class="wslim">{inner}</div>' if is_open else ""
+    return f"""<div class="witem add{" open" if is_open else ""}"><div class="wrow"><a class="who" href="{PATH}?new=1" data-in aria-expanded="{"true" if is_open else "false"}">
+<span class="pic">{consoleui.svg(consoleui.PLUS, 22)}</span><span class="tx"><b>Propose a new version</b></span></a></div>{slim}</div>"""
 
 
 def open_html(settings: Any, x: Line, pic: int, extra: str = "") -> str:
@@ -409,11 +427,11 @@ def open_html(settings: Any, x: Line, pic: int, extra: str = "") -> str:
     if x.pics:
         i = pic if 0 <= pic < len(x.pics) else 0
         big = x.pics[i]
-        shown = f'<span class="main"><img src="{E(big["url"])}" alt="{E(big.get("alt") or website.DEFAULT_ALT)}" {GREY}></span>'
+        shown = f'<span class="main"><img src="{E(big["url"])}" alt="{E(big.get("alt") or website.DEFAULT_ALT)}"{fit_of(big)} {GREY}></span>'
         if len(x.pics) > 1:
             thumbs = "".join(
                 f'<a href="{PATH}?v={x.code}&amp;p={n}" aria-current="{"true" if n == i else "false"}">'
-                f'<img src="{E(p["url"])}" alt="{E(p.get("alt") or website.DEFAULT_ALT)}" loading="lazy"></a>'
+                f'<img src="{E(p["url"])}" alt="{E(p.get("alt") or website.DEFAULT_ALT)}"{fit_of(p)} loading="lazy"></a>'
                 for n, p in enumerate(x.pics)
             )
             shown += f'<div class="wthumbs">{thumbs}</div>'
@@ -450,6 +468,7 @@ class Draft:
     going: dict[str, str] = field(default_factory=dict)  # those files
     servers: list[str] = field(default_factory=list)
     shots: list[dict[str, str]] = field(default_factory=list)
+    made: int = 0  # when the site it names was published
 
 
 def _members_on(settings: Any) -> bool:
@@ -477,30 +496,31 @@ def agent_words(svc: Services) -> str:
     )
 
 
-def propose_html(svc: Services, d: Draft, csrf: str, has_agent: bool) -> str:
-    """The panel beside the list. Where has one choice: the members only website can't hold a
+def propose_html(svc: Services, d: Draft, csrf: str, has_agent: bool, n: str) -> str:
+    """The form, in the page twice (beside the list, and under its line on a phone): N keeps
+    their ids apart. Where has one choice: the members only website can't hold a
     version that waits (docs/website-versions.md, "Not built")."""
     host = website.domain(svc)
     say = agent_words(svc)
     path = "/" + d.path.strip().lstrip("/")
     only = "" if path == "/" else f"Change only {path}, nothing else.\n"
     place = f"{host} and replace the whole site." if path == "/" else host + path
-    err = consoleui.error(d.error, "w-err") if d.error else ""
-    bad = ' aria-invalid="true" aria-describedby="w-err"' if d.error else ""
+    err = consoleui.error(d.error, f"w-err{n}") if d.error else ""
+    bad = f' aria-invalid="true" aria-describedby="w-err{n}"' if d.error else ""
     tip = ""
     if not has_agent:
         tip = """<div class="wtip"><div><b>Pro tip: add a website agent.</b> Ask it for a change in #website; it makes the new version and proposes it here.</div>
 <a class="btn ghost" href="/agents">Add a website agent</a></div>"""
     return f"""<section class="wpub" aria-label="Propose a new version"><div class="bar"><h2>Propose a new version</h2><a href="{PATH}" data-in aria-label="Close">{consoleui.svg(consoleui.CLOSE, 20)}</a></div>
-<form class="f" id="w-form" method="post" action="{PATH}/propose">{_hidden(csrf=csrf)}
+<form class="f" method="post" action="{PATH}/propose">{_hidden(csrf=csrf)}
 <fieldset><legend>Where</legend><div class="opts"><label class="opt-card"><input type="radio" name="where" value="site" data-host="{E(host)}" data-say="{E(say)}" checked><span class="dot"></span><span><b>Public website</b><small>{E(host)}</small></span></label></div></fieldset>
-<div><label class="l" for="w-path">Path</label><input type="text" id="w-path" name="path" value="{E(path)}" maxlength="200" autocapitalize="none" autocorrect="off" spellcheck="false">
-<div class="h" id="w-place">This version will be at {E(place)}</div></div>
-<div><label class="l" for="w-ref">URL of the preview to deploy</label><input type="text" id="w-ref" name="ref" value="{E(d.ref)}" maxlength="400" required placeholder="https://…" autocapitalize="none" autocorrect="off" spellcheck="false"{bad}>
+<div><label class="l" for="w-path{n}">Path</label><input type="text" id="w-path{n}" name="path" value="{E(path)}" maxlength="200" autocapitalize="none" autocorrect="off" spellcheck="false">
+<div class="h place">This version will be at {E(place)}</div></div>
+<div><label class="l" for="w-ref{n}">URL of the preview to deploy</label><input type="text" id="w-ref{n}" name="ref" value="{E(d.ref)}" maxlength="400" required placeholder="https://…" autocapitalize="none" autocorrect="off" spellcheck="false"{bad}>
 <div class="h">{COPIED}</div></div>
 {err}<div class="wacts"><button class="btn" type="submit" data-busy-label="Copying its pages…">Propose</button><a class="btn ghost" href="{PATH}" data-in>Cancel</a></div></form>
 <div class="wagent"><div class="t"><h3>Or give this to your agent</h3><button type="button" class="btn ghost" data-copy hidden aria-live="polite">Copy</button></div>
-<div class="say" id="w-say">{E(say.replace("{only}", only))}</div>{tip}</div></section>"""
+<div class="say">{E(say.replace("{only}", only))}</div>{tip}</div></section>"""
 
 
 NO_REF = ONLY_THESE
@@ -558,7 +578,7 @@ async def check(svc: Services, d: Draft) -> Draft:
         d.site = await run_in_threadpool(read_ref, svc, d.ref)
         if not siteversions.can_go_back(svc):
             raise ValueError(NOT_OWN)
-        proposed, d.servers = await website.source_of(svc, *d.site)
+        proposed, d.servers, d.made = await website.source_of(svc, *d.site)
         d.scope = website.parse_paths(_paths(d.path, proposed))
         live = await _checked(svc, d, proposed)
         if d.change and d.change.none:
@@ -622,7 +642,7 @@ def members_html(svc: Services) -> str:
         end = (
             f'<a class="btn ghost" href="{PATH}/members-back">Roll back</a>'
             if k["previous"]
-            else consoleui.chip("Online now", "ok")
+            else consoleui.chip("Online", "ok")
         )
         rows += consoleui.swrow(at, website._files(k["files"]), end)
     home = membersite.home(svc.settings)
@@ -693,10 +713,11 @@ class View:
     trouble: str = ""
     words: str = ""  # instead of a list
     agent: bool = True
+    back: bool = False  # the website is the belfry's own site: it can be changed here
 
 
 def load(svc: Services, most: int) -> View:
-    view = View([])
+    view = View([], back=siteversions.can_go_back(svc))
     vs: list[siteversions.Version] = []
     root = None
     try:
@@ -710,7 +731,7 @@ def load(svc: Services, most: int) -> View:
     gone = siteversions.missing(svc, {h for v in vs for h in v.paths.values()}) if vs else set()
     siteversions.want(svc, vs, known)
     siteshots.want(svc, vs, known)
-    back = siteversions.can_go_back(svc)
+    back = view.back
     live = homepage.manifest_paths(root) if root else {}
     view.live = homepage.aggregate_hash(live) if live else ""
     view.current = next((v for v in vs if v.current), None)
@@ -761,7 +782,7 @@ async def look(svc: Services, p: siteproposals.Proposal, live: str, fresh: bool 
         d.error = "It names a path that isn't valid, so it can't be put online."
         return d
     try:
-        proposed, d.servers = await website.source_of(svc, *p.site)
+        proposed, d.servers, d.made = await website.source_of(svc, *p.site)
         now = await _checked(svc, d, proposed)
         d.seen = await run_in_threadpool(_seen, svc, d, now, d.servers)
     except (ValueError, homepage.HomepageError) as exc:
@@ -802,7 +823,7 @@ async def name_lines(svc: Services, lines: list[Line], live: str) -> None:
         assert x.proposal is not None
         shot = str((kept.get(x.proposal.event["id"]) or {}).get("shot") or "")
         if not x.pics and shot.startswith("https://"):
-            x.pics = [{"url": shot}]
+            x.pics = [_shot(shot)]
         if x.proposal.title == siteproposals.UNTITLED and time.monotonic() < until:
             d = await look(svc, x.proposal, live)
             if d.seen:
@@ -831,7 +852,10 @@ def page_html(
         inner = open_html(s, opened, pic, extra)
     if msg == PROPOSED and opened and opened.proposal:  # said on the version itself
         inner, msg = consoleui.notes(msg, "") + inner, ""
-    rows = "".join(row_html(s, x, x is opened, inner, more) for x in view.lines)
+    if draft:
+        inner = propose_html(svc, draft, me["csrf"], view.agent, "-in")
+    rows = add_html(draft is not None, inner) if view.back else ""
+    rows += "".join(row_html(s, x, x is opened, inner, more) for x in view.lines)
     listed = f'<div class="wlist">{rows}</div>' if rows else ""
     if view.words:
         listed = f'<p class="note-soft">{E(view.words)}</p>{listed}'
@@ -841,11 +865,10 @@ def page_html(
             f'<p class="wmore"><a class="btn ghost" href="{PATH}?n={n}" data-in>Show more</a></p>'
         )
     if draft:
-        side = f'<div class="wside">{propose_html(svc, draft, me["csrf"], view.agent)}</div>'
+        side = f'<div class="wside">{propose_html(svc, draft, me["csrf"], view.agent, "")}</div>'
     else:
-        side = f'<div class="wside see" aria-live="polite">{inner}</div>'
-    body = f"""{STYLE}<div class="wv"><div class="khead"><header class="whead"><div><h1>Website</h1><a class="site" href="https://{E(domain)}" target="_blank" rel="noopener">{E(domain)}</a></div>
-<a class="btn ghost" href="{PATH}?new=1" data-in>Propose a new version</a></header>
+        side = f'<div class="wside" aria-live="polite">{inner}</div>'
+    body = f"""{STYLE}<div class="wv"><div class="khead"><header class="whead"><div><h1>Website</h1><a class="site" href="https://{E(domain)}" target="_blank" rel="noopener">{E(domain)}</a></div></header>
 {consoleui.notes(msg, err or view.trouble)}</div><div class="lscroll" id="wbody"><div class="wcols">
 <div class="wleft">{listed}{members_html(svc)}</div>{side}</div></div></div>{SCRIPT}"""
     return console.frame("Website", PATH, me, body, panels=True)
@@ -886,15 +909,60 @@ def confirm_html(svc: Services, me: dict[str, Any], code: str) -> str | None:
     )
 
 
-def confirm_deploy_html(svc: Services, me: dict[str, Any], x: Line, d: Draft) -> str:
-    """The question before putting a proposed version online."""
+TAKES_OFF = (
+    "The website changed since this version was made. Deploying it takes those changes off again:"
+)
+
+
+def takes_off(svc: Services, p: siteproposals.Proposal, d: Draft) -> str:
+    """What changed on the website since P was made and would be changed again by putting P
+    online, in words; "" when nothing did, or when it can't be known. P was made against the
+    version online when its site was published; for one from the page's form, whose site is the
+    belfry's copy, that is what was noted then (``base``)."""
+    if d.seen is None:
+        return ""
+    try:
+        if p.made_here:
+            kept = siteversions._kept(svc).get(p.event["id"]) or {}
+            was = siteversions.find(svc, str(kept.get("base") or ""))
+        else:
+            was = siteversions.online_at(svc, d.made)
+        root = siteversions.live_root(svc)
+        live = homepage.manifest_paths(root) if root else {}
+        if was is None or was.paths == live or homepage.aggregate_hash(live) != d.live:
+            return ""
+        since = siteversions.see(svc, was.paths, live, seconds=LOOK_SECONDS)
+    except Exception as exc:  # noqa: BLE001 — only a warning is missing
+        log.warning("website page: changes since not read: %s", type(exc).__name__)
+        return ""
+    if since is None:
+        return ""
+    again = {*d.seen.changed, *d.seen.added, *d.seen.removed}
+    both = sitediff.Seen(
+        [f for f in since.changed if f in again],
+        [f for f in since.added if f in again],
+        [f for f in since.removed if f in again],
+        look=since.look and d.seen.look and d.scope is None,
+    )
+    return sitediff.words(both) if both.pages or both.look else ""
+
+
+def confirm_deploy_html(
+    svc: Services, me: dict[str, Any], x: Line, d: Draft, takes: str = ""
+) -> str:
+    """The question before putting a proposed version online. TAKES: ``takes_off``."""
+    warn = (
+        f'<div class="wwarn" role="note"><p><b>{TAKES_OFF}</b></p><p>{E(takes)}</p></div>'
+        if takes
+        else ""
+    )
     whole = (
         "The rest of the website stays as it is." if d.scope else "It replaces the whole website."
     )
     return _confirm(
         me,
         "Put this version online?",
-        f"""<h2>{E(x.title)}</h2><div class="wmeta"><p>{E(x.by)}, {E(said_when(svc.settings, x.at))}</p>
+        f"""{warn}<h2>{E(x.title)}</h2><div class="wmeta"><p>{E(x.by)}, {E(said_when(svc.settings, x.at))}</p>
 <p>What visitors will see differently from now:</p>{what_html(d.change, d.seen)}
 <p>{whole} What is online now stays in the list.</p></div>""",
         x.href,
@@ -918,6 +986,9 @@ async def page(
     view = await run_in_threadpool(load, svc, most)
     opened = None
     await name_lines(svc, view.lines, view.live)
+    if not view.back:
+        if draft:
+            err, draft = err or draft.error, None
     if draft is None and view.lines:
         opened = next((x for x in view.lines if x.code == q.get("v", "")), view.lines[0])
         if opened.proposal:
@@ -1020,7 +1091,8 @@ def register(app: FastAPI, admin_form: Any, who: Any, back: Any) -> None:
         x, d = found
         if d.error:
             return back(PATH, err=d.error)
-        out = await run_in_threadpool(confirm_deploy_html, svc(request), me, x, d)
+        takes = await run_in_threadpool(takes_off, svc(request), x.proposal, d)
+        out = await run_in_threadpool(confirm_deploy_html, svc(request), me, x, d, takes)
         return HTMLResponse(out, headers={"Cache-Control": "no-store"})
 
     @app.post("/console/website/deploy/{code}")
@@ -1107,7 +1179,10 @@ def register(app: FastAPI, admin_form: Any, who: Any, back: Any) -> None:
             root = siteversions.live_root(s)
             since = next((v.at for v in _vs if v.current), root["created_at"] if root else 0)
             words = sitediff.words(d.seen) if d.seen else ""
-            return siteproposals.propose(s, me, d.going, d.servers, d.scope, words, d.shots, since)
+            made = siteproposals.propose(s, me, d.going, d.servers, d.scope, words, d.shots, since)
+            was = siteversions.online_at(s, d.made)  # what it was made against (takes_off)
+            siteversions.record(s, made, base=was.id if was else "")
+            return made
 
         try:
             made = await run_in_threadpool(work)

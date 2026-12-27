@@ -191,9 +191,9 @@ def test_a_login_that_does_not_pass(im, monkeypatch):
     got = turn_on(im)
     pw = got["password"]
     assert imap.auth_answer(im, {"user": "ana", "password": pw})[0] == "ok"  # the bare name
-    assert imap.auth_answer(im, {"user": "ana@belfry.test", "password": pw[:-1] + "x"})[0] in (
-        "fail",
-    )
+    # a different last character: "x" itself would be the same password when pw ends in x
+    wrong = pw[:-1] + ("y" if pw[-1] == "x" else "x")
+    assert imap.auth_answer(im, {"user": "ana@belfry.test", "password": wrong})[0] == "fail"
     assert imap.auth_answer(im, {"user": "ana@elsewhere.org", "password": pw})[0] == "unknown"
     assert imap.auth_answer(im, {"user": "bea@belfry.test", "password": pw})[0] == "unknown"
     # another member's password never opens this mailbox

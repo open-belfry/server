@@ -7,9 +7,10 @@ import hashlib
 import json
 import time
 
+import pytest
 from coincurve import PrivateKey
 
-from belfry_onboarding import core, steward
+from belfry_onboarding import core, holder_invites, steward
 from belfry_onboarding.blossom import event_id
 
 from .conftest import TEST_SIGNER, seed_paid_invoice
@@ -156,6 +157,25 @@ def test_requests_must_be_signed_by_a_pass_holder(services, odoo, client):
     assert replay.status_code == 401 and "used already" in replay.json()["message"]
     bad = post(client, key, "/api/invites", {"email": "no-address"})
     assert bad.status_code == 422
+
+
+def test_a_read_may_come_twice_a_write_never(services):
+    """Two GETs of one address in the same second are the same signed event."""
+    services.settings.public_url = BASE
+    seen = holder_invites.SeenEvents()
+    key = PrivateKey()
+    pub = key.public_key_xonly.format().hex()
+    get = nip98(key, URL, "GET")
+    for _ in range(2):
+        assert holder_invites.authenticate(services, seen, get, "GET", "/api/invites", b"") == pub
+    write = nip98(key, URL, "PUT", b"{}")
+    args = (services, seen, write, "PUT", "/api/invites", b"{}")
+    assert holder_invites.authenticate(*args) == pub
+    with pytest.raises(holder_invites.ApiError):
+        holder_invites.authenticate(*args)
+    old = nip98(key, URL, "GET", created_at=int(time.time()) - 600)
+    with pytest.raises(holder_invites.ApiError):
+        holder_invites.authenticate(services, seen, old, "GET", "/api/invites", b"")
 
 
 def test_add_steward_gives_a_free_pass_once(services, odoo, authentik):

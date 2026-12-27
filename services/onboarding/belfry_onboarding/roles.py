@@ -395,7 +395,8 @@ def make_member(
     if member_key(svc, pubkey) is None:
         raise ApiError(500, "not_promoted", "The membership did not open.")
     if role == ADMIN:
-        console.set_admin(svc, email, True)
+        # a saved guest with the admin role
+        console.set_admin(svc, email, True, by="belfry", via="roles")
         apps.forget()
         console._admins["at"] = 0.0
     guests.became_member(svc, pubkey)
@@ -404,7 +405,7 @@ def make_member(
     return True
 
 
-def set_member(svc: Services, caller: str, pubkey: str, role: str) -> dict[str, Any]:
+def set_member(svc: Services, caller: str, pubkey: str, role: str, client: str = "") -> dict[str, Any]:
     from . import admins, apps
     from .holder_invites import ApiError
     from .places import member_key
@@ -429,14 +430,16 @@ def set_member(svc: Services, caller: str, pubkey: str, role: str) -> dict[str, 
         raise ApiError(400, "agent", "An agent has no role.")
     if not is_member:  # a guest: a member with that role, once their account has an e-mail
         if role == ADMIN:
-            admins.change(svc, caller, pubkey, True)  # its own checks and messages
+            # its own checks and messages
+            admins.change(svc, caller, pubkey, True, client=client, via="roles")
         else:
             make_member(svc, pubkey, role)
     elif role == ADMIN:
-        admins.change(svc, caller, pubkey, True)
+        admins.change(svc, caller, pubkey, True, client=client, via="roles")
     else:
         if pubkey in apps.admin_pubkeys(svc):
-            admins.change(svc, caller, pubkey, False)  # last_admin stays refused
+            # last_admin stays refused
+            admins.change(svc, caller, pubkey, False, client=client, via="roles")
         pid = _partner_of(svc, pubkey)
         if pid is not None and own(svc):
             svc.odoo.write("res.partner", [pid], {"belfry_role": role})
@@ -547,5 +550,7 @@ def register(app: FastAPI) -> None:
         role = str(data.get("role") or "")
         if not HEX.match(target) or not role:
             raise ApiError(422, "invalid", 'Send {"pubkey": "<hex>", "role": "<id>"}.')
-        out = await run_in_threadpool(set_member, s, caller, target, role)
+        out = await run_in_threadpool(
+            set_member, s, caller, target, role, request.headers.get("user-agent", "")
+        )
         return JSONResponse(out, headers=NO_STORE)

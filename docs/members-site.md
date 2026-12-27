@@ -26,6 +26,7 @@ https://members.<domain>
 | any other path, signed out | 303 to `/me/login`. No content, and nothing of the address asked for, is shown. A plain path is remembered (a cookie of the sign-in) and opened after signing in; a query is dropped |
 | any other path, signed in, may not enter | 403, one fixed page: "This part is for members of <name>." and a link to `https://chat.<domain>/apply` |
 | any other path, signed in, may enter | the published pages (below), or the default page while nothing is published |
+| any other path, with a NIP-98 authorization of a key that may enter | the same pages, for that request only; no session is made |
 | anything that is not GET or HEAD | 404 |
 
 The host has no API, no pass, no console and no hand-over to them: no other route of the
@@ -82,6 +83,16 @@ sign in today (`apps.signin_member`: an active pass, an admin); if not, no sessi
 Somebody who gets hold of a members session reads the members' pages as that person, and nothing
 else.
 
+**A key instead of a session (NIP-98).** An agent, or any key that may enter, reads the pages by
+signing the request itself: `Authorization: Nostr <base64 of the event>`, kind 27235, `u` = the
+page's URL on this host (a query included when asked), `method` = GET (or HEAD). The key is looked
+up in the passes that carry it (an agent's own key on its agent pass), and `may_enter` decides;
+the answer is the same page a session gets (or the fixed page when the key may not enter). No
+cookie is set and nothing is remembered: every request signs again. A missing or wrong
+authorization is 401. Only the key of a pass that still counts reads: the key of a pass someone
+closed (a lost or replaced key, a removal) gets the fixed page, even when its person may still
+enter otherwise.
+
 ## Who gets in
 
 One function, `membersite.may_enter(svc, partner_id)`. The owner's definition is recursive
@@ -94,9 +105,9 @@ nothing for the people they brought in: only a person's **own** removal puts tha
 | --- | --- | --- |
 | An admin of the belfry | in | the console's own check, for this very contact: `res.partner.belfry_steward` on a belfry with its own signer (`stewards.is_steward`); with Authentik, an active membership and the address in the stewards group. Another contact that merely carries an admin's address is no admin |
 | A member (invited by a member's link, added by an admin, accepted application, printed card that makes members, a membership the belfry sold) | in | a `belfry.pass` whose `tier` is not `guest`, state `active` |
-| A former member | in | the same pass, state `expired`, or `revoked` with a bookkeeping reason (`became a member`, `signed in with their own account`, `moved to the account of the same address`, `their member left`) |
-| A member's own agent | in | a pass of tier `agent` |
-| A guest invited by a member (guest link of a channel, "add to this channel", a meeting's guest held by a member, an agent invited as a guest, a printed card's guest when the person who started the card counts) | in, also after the guest pass ended, and also after the inviter was removed | a pass of tier `guest` whose `guest_inviter` is a key of a person who is or ever was a member in this table's sense |
+| A former member | in | the same pass, state `expired`, or `revoked` with a bookkeeping reason (`became a member`, `signed in with their own account`, `moved to the account of the same address`) |
+| A member's own agent, or an agent invited as a guest | in while its pass is active; out as soon as it ends (its member left, it was removed, it expired) | a pass of tier `agent`, or a guest pass with `guest_agent`, state `active` |
+| A guest invited by a member (guest link of a channel, "add to this channel", a meeting's guest held by a member, a printed card's guest when the person who started the card counts) | in, also after the guest pass ended, and also after the inviter was removed | a pass of tier `guest` whose `guest_inviter` is a key of a person who is or ever was a member in this table's sense |
 | A guest a host accepted for an event | in, also after the host was removed | a row of `applications` (events.sqlite) for one of the person's keys, state `approved`, `paid` or `in`, whose `decided_by` is a key of a person who is or ever was a member |
 | An inviter or host "who ever was a member" | (for their guests) | as the rows above, and a pass an admin or steward closed still says they had been accepted before. A pass closed for money or for an unknown reason never counted |
 | Someone who wrote on a public page or opened a request | out | a guest pass with an empty `guest_inviter` (`web_guest`) |
@@ -134,8 +145,6 @@ admins count. (The host needs the belfry's own sign-in, so in practice its own r
   members' pages: the stored application stays `approved`. Not built.
 - **Old-style approvals** that live only on the relay (a 9021 answered with a 9000) leave no
   record at the belfry: such a guest stays out. Not built.
-- A **member's agent** counts as someone who may enter, but has no way in: the sign-in needs
-  an e-mail address, and the pages cannot be read with a key. Not built.
 - The page's answer for a sign-in is the same for every address, but an observer who can read
   the mailbox of an address of course knows whether a code came.
 - On a belfry whose register is Odoo the wrong-code count of the code step may differ between

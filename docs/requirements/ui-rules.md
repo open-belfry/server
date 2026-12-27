@@ -37,6 +37,9 @@ invite pages, print views) and the canvas, unless the line says otherwise.
 - **UI-14** [all] Short labels that don't wrap ("Comment", not "Comment for the team").
 - **UI-15** [all] On a list screen the "add one" action is an icon at the top right (Members,
   Groups…), not a row or a big button in the list. (owner, 2026-11-22) → canvas v185
+  The console's Members too: "it should be just "+" like on chat /#/members" (owner, 2026-12-23).
+  Exception, his the same day: on the console's Website page "Propose a new version" is the first row,
+  "since it's where it would show up".
 - **UI-16** [apps] Copying gives feedback (a check mark; on phones the success haptic).
 - **UI-17** [apps] Confirmation inside the app, never the browser's `confirm()`; a dangerous
   choice that is one tap away (making someone a steward, deleting) asks first. (lead, 2026-11-10,
@@ -453,3 +456,73 @@ screen and every review starts from these rules; UI-71 is their first statement.
   UI-107). (owner, 2026-12-23.)
 - **UI-110** [apps] The list of groups looks like the list of conversations in Messages: the same rows (face
   or shape, name, last message in one line, time at the right, unread). (owner, 2026-12-23.)
+- **UI-111** [apps, new design] Today, from the owner's use of it on an iPhone (2026-12-24 / 25):
+  - "Have always a first empty todo with placeholder so that I can immediate start typing a todo
+    where it will be." The first row of Your to-dos is always an empty one, in place, looking like
+    the other rows (ring, words, where it goes); no + and no separate form.
+  - "Add a section latest activities with a feed of latest activities across the belfry (who did
+    what)." The rules of UI-94 hold: everyone's, only from places the viewer can read, never from a
+    private conversation, one row per person, kind and place within an hour.
+    It shows people: nothing the belfry's own keys write (belfry.json `nostr.pubkey` and `groups_key`), and
+    nothing at all from where the belfry tests itself: the channel with the id `tests` and the groups whose
+    id begins with `pod-tests-` (by id, never by name). Other agents stay. (lead, 2026-12-25, from the
+    owner's pictures.)
+  - "If a section has no content, don't show it." No line that says that nothing is there; the
+    empty to-do is always there, so Today is never blank.
+- **UI-112** [apps, new design] "In today, top right my avatar should open my profile. Then from there
+  a settings icon to go to my account settings." My accounts and other belfries are reached from the
+  settings. (owner, 2026-12-24)
+- **UI-113** [apps, new design] The search of Contacts and of Messages is hidden and comes when the
+  list is pulled down at its top. Messages has no "New message" button at the bottom: the + in its
+  bar does that. (owner, 2026-12-24: "Contacts should hide by default the search", "Pulling the list
+  of threads should also reveal the search … Remove the button at the bottom".)
+- **UI-114** [apps, new design] "Move the list of events sent to the belfry to the settings screen as
+  it is an advanced move." (owner, 2026-12-24.) Replaces the place UI-75 and UI-83 gave it (hidden at
+  the top of Messages); what it shows stays. Something refused still has to be seen: the red ! moves
+  from the Messages tab to my picture on Today and to that row in the settings; what only waits is
+  not counted on a tab any more (lead).
+- **UI-115** [web] Opened from the home screen of a phone, the app fills the screen as in the browser:
+  the bottom bar and the text field stand at the bottom edge with only the room the phone itself
+  asks for, once, and the text field stands right on the keyboard. (owner, 2026-12-25: "Notice the
+  empty space at the bottom when using the webapp as an installed app on homescreen.")
+- **UI-116** [apps, new design] The top right of a channel or conversation has no search and no bell: both
+  are in the menu that comes down from the top bar (CH-133). (owner, 2026-12-25, for the iPhone.)
+- **UI-117** [phones first] Several communities in one app, "following the demo of web app … I should be able
+  to see all communities at once. And then switch between them if I want to focus just on one, based on each
+  tab." (owner, 2026-12-25.) As in the demo: each tab shows "All communities" mixed, newest first, each
+  row saying which community it is from; pulling the title down, or a long press on the tab, picks one or
+  all; each tab keeps its own choice. What is written always belongs to one community, and the app says
+  which before it is sent. For Android (owner, 2026-12-25, #android): "The Android app should be
+  oriented on the user, not the community. So by default the tabs Today, Calendar, Contacts, Messages,
+  Groups should be across all communities the user is a member of. The html demo showed the way to filter
+  from the header." "And indeed, groups can stay within messages." The bar stays UI-118's. (Being built on
+  Android; first a separate test app.) The header, on the boards: "Down caret should be next to All
+  communities, not next to eg. Messages. And when one is selected, keep Messages on top. Just change the
+  value of 'All communities'." So the tab's name is always the title, and the line under it says "All
+  communities ⌄" or the chosen community's name with the same caret. (owner, 2026-12-26, review page.) A tab's number is always
+  the sum of all communities, also when one is chosen. A community without a logo of its own
+  (`branding.logo` in belfry.json) shows its name's first letter on its accent, or on a colour picked from
+  its domain. (lead, 2026-12-26.)
+- **UI-118** [apps, new design] The bottom bar's order: Today, Calendar, Contacts, Messages, Town. (owner,
+  2026-12-25, in a to-do to the lead.)
+- **UI-119** [all] Rows line up the same way everywhere: "Make sure the disc of todos is always top aligned
+  and the number indicator of new items always right aligned in rows." A to-do's circle stands on the first
+  line of its text, however many lines follow; the count of new items stands at the row's right edge.
+  (owner, 2026-12-26, review page.)
+- **UI-120** [all] An address with a key or an event id in it (`…/p/npub1…`) is shown with that part cut
+  ("…/p/…"), in messages, previews and lists; opening and copying keep the whole address. Follows from
+  "never show an npub" (UI-30…35). A bare key in a message: the person's name when this belfry knows them,
+  else "…"; a bare 64-hex word (a checksum) and anything in code stay as written; an nsec is "…" everywhere.
+  What is sent, saved or copied never changes. Android writes the shared cases. (lead, 2026-12-26.)
+- **UI-121** [all] Parts that exist several times become one (canvas "Components to consolidate", owner,
+  2026-12-27, review page): "X joined" lines (face, one sentence, time at the right); small stacks of faces
+  (two sizes, five at most, then +N); a conversation's top bar shows the ICON of a channel, group or event
+  and the FACE of a person; preview boxes under a message are one grey box with a small picture; lists of
+  rows are the menus' grey card. Web first, then the phones.
+- **UI-122** [app.openbelfry.org] The first screen for new people has the globe animation and "Connect to the
+  internet of sovereign communities"; Today shows one's to-dos of all communities. "Implement only on
+  app.openbelfry.org for now." (owner, 2026-12-27.)
+- **UI-123** [app.openbelfry.org] There is no public list of communities: one types an address or pastes an
+  invitation link. "No list". (owner, 2026-12-27.)
+- **UI-124** [app.openbelfry.org] The app's icon: two or three bell towers, as it stands for several
+  communities. To be drawn. (owner, 2026-12-27.)

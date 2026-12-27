@@ -384,6 +384,9 @@ def handle(svc: Services, pid: str, env: str) -> str:
             if not set(back) <= set(cur.get("flags") or []):
                 st.update(oid, flags=sales._flag(cur, *back))
                 log.warning("sales: order %s: %s at Mollie", oid, " and ".join(back))
+                from . import upgrades
+
+                upgrades.money_back(svc, st.order(oid) or cur)  # an upgrade that credited it
         result = back[-1]
     return result
 

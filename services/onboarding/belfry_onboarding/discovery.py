@@ -21,6 +21,7 @@ import hashlib
 import json
 import logging
 import re
+import time
 from typing import Any
 
 import httpx
@@ -398,10 +399,18 @@ def member_nip05(
 
 
 def allowed_origin(settings: Any, origin: str | None, svc: Services | None = None) -> str | None:
-    """API_CORS_ORIGINS, the community's own domain (the apps the belfry installs live at
+    """The app for all communities while it is on (multiapp.py), API_CORS_ORIGINS, the
+    community's own domain (the apps the belfry installs live at
     https://<domain>/<name>/), plus the origin of every app an admin approved (apps.py)."""
     if not origin:
         return None
+    from . import multiapp
+
+    if multiapp.is_it(settings, origin.rstrip("/")):
+        # the app for all of a person's communities: only the admins' switch decides, never the
+        # configured origins, a wildcard or an app approval; and only its exact text
+        ok = svc is not None and multiapp.is_it(settings, origin) and multiapp.enabled(svc)
+        return origin if ok else None
     allowed = [o.strip().rstrip("/") for o in settings.api_cors_origins.split(",") if o.strip()]
     domain = getattr(settings, "nip05_domain", "") or ""
     if "." in domain:
@@ -498,6 +507,26 @@ def cors_headers(origin: str) -> dict[str, str]:
     }
 
 
+def _app_off(request: Request, origin: str) -> Response:
+    """The app for all communities, on a belfry that does not accept it (docs/multi-app.md §2):
+    nothing of the endpoint runs; the page may read why."""
+    from . import multiapp
+
+    if request.method == "OPTIONS" and request.headers.get("access-control-request-method"):
+        # not kept: turning the app on works at once
+        headers = {**cors_headers(origin), "Access-Control-Max-Age": "0"}
+        return Response(status_code=204, headers=headers)
+    name = request.app.state.services.settings.community_name or "This community"
+    return JSONResponse(
+        {
+            "error": multiapp.OFF_ERROR,
+            "message": f"{name} doesn't accept this app yet. Open its own chat.",
+        },
+        status_code=403,
+        headers={**cors_headers(origin), "Cache-Control": "no-store"},
+    )
+
+
 def chat_session(svc: Any, r: dict[str, Any], names: set[str] | None = None) -> bool:
     """Whether a signer session is one of the belfry's own chat clients (docs/sealed.md §6): the
     web chat on chat.<domain> or one of the phone apps. The signer keeps no client id: what
@@ -560,6 +589,41 @@ def _revoked_and_by(
     return (client if re.fullmatch(r"[0-9a-f]{64}", client) else None), (name or None)
 
 
+def _website_rows(svc: Any, partner: int) -> list[dict[str, Any]]:
+    """The member's sign-ins on the community's website (sitesessions.py), for their owner only:
+    their keys can stand on the published device list (docs/event-applications.md §10), where
+    an app can't tell what they are. Beside ``sessions``, never in it: they have no connection
+    in the signer, and the phone apps decode that list strictly."""
+    site_list = getattr(svc.odoo, "site_list", None)
+    if not callable(site_list):
+        return []
+    from . import sitesessions
+
+    domain = getattr(svc.settings, "nip05_domain", "") or ""
+    live = time.time() - sitesessions.IDLE_DAYS * 86400
+    return [
+        {
+            "client_pubkey": r["key"],
+            "website": domain,
+            "device": r.get("label") or "",
+            "created_at": int(r["created"]),
+            "last_activity": int(r.get("used") or r["created"]),
+        }
+        for r in site_list(partner)
+        if (r.get("used") or 0) >= live
+    ]
+
+
+def _website_ended(svc: Any, partner: int, key: str) -> bool:
+    """End one website sign-in of this member; False when KEY is none of theirs."""
+    site_get = getattr(svc.odoo, "site_get", None)
+    found = site_get(key) if callable(site_get) else None
+    if not found or found["partner_id"] != partner:
+        return False
+    svc.odoo.site_drop(key=key)
+    return True
+
+
 def _session_row(r: dict[str, Any], keep: tuple[str, ...]) -> dict[str, Any]:
     row = {k: r.get(k) for k in keep}
     row["application_name"], row["device"] = device.split(r.get("application_name"))
@@ -571,15 +635,22 @@ def register(app: FastAPI) -> None:
 
     @app.middleware("http")
     async def api_cors(request: Request, call_next):
+        from . import multiapp
+
         path = request.url.path
+        sent = request.headers.get("origin")
+        multi = False
         if path == WELL_KNOWN:
             origin: str | None = "*"
         elif path.startswith("/api/"):
             settings = request.app.state.services.settings
             origin = await run_in_threadpool(
-                allowed_origin, settings, request.headers.get("origin"), request.app.state.services
+                allowed_origin, settings, sent, request.app.state.services
             )
-            origin = origin or preview_origin(settings, request.headers.get("origin"), path)
+            multi = multiapp.is_it(settings, sent)
+            if multi and not origin:
+                return _app_off(request, str(sent))
+            origin = origin or preview_origin(settings, sent, path)
             if origin and _chat_only(settings, origin, path):
                 origin = None
         else:
@@ -588,7 +659,8 @@ def register(app: FastAPI) -> None:
             if not origin:
                 return Response(status_code=403)
             return Response(status_code=204, headers=cors_headers(origin))
-        response = await call_next(request)
+        with multiapp.speaking_for(multi):  # what a session made by this request is called
+            response = await call_next(request)
         if origin:
             had = [v.strip() for v in response.headers.get("vary", "").split(",") if v.strip()]
             response.headers.update(cors_headers(origin))
@@ -604,6 +676,14 @@ def register(app: FastAPI) -> None:
         # asked through an older name (docs/domains.md): everything above is the primary's
         if was := moved(services.settings, request.headers):
             doc["moved"] = was
+        # docs/multi-app.md: the app for all of a person's communities, when an admin accepts it
+        try:
+            from . import multiapp
+
+            if await run_in_threadpool(multiapp.enabled, services):
+                doc["multi_app"] = multiapp.origin(services.settings)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("belfry.json: multi_app unknown: %s", exc)
         # the community's admins (keys): they administer every channel too (zooid patch 0003)
         try:
             from . import apps
@@ -749,7 +829,10 @@ def register(app: FastAPI) -> None:
         )
         shown = await run_in_threadpool(_session_rows, services, rows, keep)
         return JSONResponse(
-            {"sessions": shown},
+            {
+                "sessions": shown,
+                "website": await run_in_threadpool(_website_rows, services, partner),
+            },
             headers={"Cache-Control": "no-store"},
         )
 
@@ -764,6 +847,20 @@ def register(app: FastAPI) -> None:
             data = {}
         data = data if isinstance(data, dict) else {}
         bunker = str(data.get("bunker_pubkey", ""))
+        site = data.get("client_pubkey")
+        if not bunker and isinstance(site, str) and re.fullmatch(r"[0-9a-f]{64}", site):
+            # a sign-in on the website: no connection in the signer, only its key
+            if not await run_in_threadpool(_website_ended, services, partner, site):
+                raise ApiError(404, "unknown", "You have no such sign-in on the website.")
+            from . import devices
+
+            try:
+                await run_in_threadpool(
+                    devices.ended, services, token, site, None, account, devices.YOU
+                )
+            except Exception as exc:  # noqa: BLE001 — the sign-out itself is done
+                log.warning("sessions: the removed website sign-in not recorded: %r", exc)
+            return JSONResponse({"state": "revoked"})
         if not re.fullmatch(r"[0-9a-f]{64}", bunker):
             raise ApiError(422, "invalid", "bunker_pubkey: 64 hex characters")
         # docs/encrypted.md §16.6: the caller's own device (its session's client key), so the
@@ -784,7 +881,9 @@ def register(app: FastAPI) -> None:
             log.warning("sessions: the apps' sign-ins of a signed-out session not ended: %s", exc)
         await run_in_threadpool(services.keycast.revoke_session, token, bunker)
         try:
-            await run_in_threadpool(devices.ended, services, token, client, by_name, account)
+            await run_in_threadpool(
+                devices.ended, services, token, client, by_name, account, devices.YOU
+            )
         except Exception as exc:  # noqa: BLE001 — the sign-out itself is done
             log.warning("sessions: the removed device not recorded: %r", exc)
         return JSONResponse({"state": "revoked"})

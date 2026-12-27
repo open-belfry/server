@@ -186,11 +186,13 @@ Prefix `SRV`. The belfry server (`open-belfry/server`, branch `main`; until 2026
   decided twice. Kept 24 hours, for the key that signed; an answer that carries a session is
   never kept. → docs/retries.md (lead, 2026-12-05)
 
-- **SRV-70** [server] (Owner, 2026-12-07, relayed; not built) The console offers the belfry's
-  admins, and only them, a way to monitor every e-mail the belfry sends, to debug a mail that
-  did not arrive. To confirm by the owner: what a row shows (time, recipient, kind, the
-  provider's answer, the delivery state where the provider gives one; never a code or the body
-  of a code mail), how long rows are kept, and that the record survives a restart.
+- **SRV-70** [server] (Owner, 2026-12-07, relayed; built 2026-12-21) The console offers the
+  belfry's admins, and only them, a way to monitor every e-mail the belfry sends, to debug a
+  mail that did not arrive. A row shows the time (UTC), the recipient, the kind, the provider,
+  the provider's answer and the state: accepted, refused or unreachable (and the delivery state
+  where the provider gives one); never a code, a link, a subject or the body of a code mail.
+  Rows are kept 30 days, 500 at most, in SETUP_DIR, so the record survives a restart
+  (`docs/mail.md`).
 
 ## Invoices
 
@@ -550,6 +552,8 @@ Prefix `SRV`. The belfry server (`open-belfry/server`, branch `main`; until 2026
   accepted, a card's reader with no e-mail). Someone an admin or a steward removed no longer
   gets in, unless they were let in again; a membership that simply ended still counts. Where
   the register cannot tell, the stricter reading holds (docs/members-site.md lists the cases).
+  An agent reads the pages with its own key (NIP-98), as a person's browser does with its
+  session (built 2026-12-21).
 - **SRV-135** [server] A session of members.<domain> is a session there only, and no other
   host's session is one there (as SRV-85 for the drop boxes). The host carries no API, no pass
   and no way into the console. A former member can still sign in there, and nowhere else: a
@@ -607,6 +611,12 @@ Prefix `SRV`. The belfry server (`open-belfry/server`, branch `main`; until 2026
   none already)." (owner, 2026-12-23, relayed by the web agent.)
   "Be clear about the path updated": each version says which pages a visitor sees differently, with
   the files of the build folded under them (sitediff.py).
+  Changed again by the owner once he used it (2026-12-23): "looks like a zoom issue for the main image.
+  Also don't use a button to rollback on every row. Propose a new version should be the first row since
+  it's where it would show up. … Don't repeat "Proposed by" on every row. Say Online and not Online now
+  to save space." So: pictures whole, never cropped; Deploy and Roll back only on the opened version.
+  Before Deploy the page warns when the website changed since that version was made, and names the
+  pages (lead, same day).
   Built 2026-12-23 behind the setting `WEBSITE_VERSIONS` (off by default): docs/website-versions.md.
   Not built: proposing for the members only website, and "an address to show" (a proxy), which needs
   an origin of its own first (same page). The belfry's tests don't stop rolling back; they run after
@@ -617,3 +627,19 @@ Prefix `SRV`. The belfry server (`open-belfry/server`, branch `main`; until 2026
   OpenDocument), and zip / gzip / 7z archives, up to 25 MB; programs are not taken. When a file is
   refused, the app says why (its type, or its size), never "no connection": ask first with the
   file server's preflight (BUD-06, `HEAD /upload`). (lead, 2026-12-21, from a member's report.)
+
+- **SRV-144** [server, web] One web app holds all of a person's communities ("a new app on
+  app.openbelfry.org that is basically the multi belfry version of chat.openbelfry.org", owner,
+  2026-12-26). Every belfry accepts it by default ("Make all belfries accept by default the
+  app.openbelfry.org", owner, 2026-12-27); its admins can remove it on the console's Apps page, and that
+  stays. One exact address, and the page says in a sentence that openbelfry.org's page then holds the
+  members' sign-ins. `belfry.json` `multi_app` says it is on. → docs/multi-app.md §2
+- **SRV-145** [server] While it is off, a call from that app runs nothing and is told so
+  (`403 app_off`), whatever other setting would let its address in. While it is on it may do what the
+  community's own chat may, never more: no cookies, no console, no passkeys; and the website and its
+  previews gain nothing by it. (lead, 2026-12-26) → docs/multi-app.md §3
+- **SRV-146** [server] A sign-in made in that app is named "All communities · <browser> on <system>", so
+  its owner can tell it from the community's own chat; no other app can take the name. Turning the app off
+  signs everyone out there, and touches no other sign-in. (lead, 2026-12-26) → docs/multi-app.md §2, §3
+- **SRV-147** [server] The app is served by one belfry (`MULTI_APP_HOST=1`), on a host of its own; the
+  others neither install it nor ask for a certificate for it. (lead, 2026-12-26) → docs/multi-app.md §4

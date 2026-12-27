@@ -285,7 +285,8 @@ def test_rate_limits_per_token_and_per_belfry(keys):
 def test_without_credentials_it_answers_not_configured(keys):
     belfry = PrivateKey()
     with TestClient(create_app(settings(keys, apns=False, fcm=False))) as c:
-        assert c.get("/health").json() == {"ok": True, "apns": False, "fcm": False}
+        health = c.get("/health").json()
+        assert health["ok"] is True and health["apns"] is False and health["fcm"] is False
         assert send(c, belfry).status_code == 503
         assert send(c, belfry, platform="fcm", token=FCM_TOKEN).json() == {
             "error": "not_configured"

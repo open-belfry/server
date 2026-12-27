@@ -94,7 +94,10 @@ Prefix `PRIV`. Rules about what never shows, never leaves, never gets fetched. B
 
 - **PRIV-40** [server] Admin changes (who gave or took admin, when, from which client) must leave a
   kept record. (lead, 2026-11-22: no audit trail existed when two people became admins
-  unexpectedly; to build.)
+  unexpectedly.) Built 2026-12-21: `adminlog.py` keeps a row per change in
+  `admin-changes.sqlite` next to the register (the time, given or taken, the actor, the person's
+  partner id, the client and the way in); the admin API, roles, the console and setup write it.
+  No page shows the record yet: it is read on the server (`adminlog.changes`).
 - **PRIV-41** [server] A first-come setup that a stranger claims is undone with `belfry
   setup-reset`; the owner keeps first come, first served (ONB-60).
 - **PRIV-47** [server] An OpenRouter key a steward gives the belfry is kept only in the register's
@@ -136,3 +139,22 @@ Prefix `PRIV`. Rules about what never shows, never leaves, never gets fetched. B
   explains that anyone on the web can read it and asks not to post private information (address,
   phone number, e-mail). In a channel that is published on the website, and when answering any
   message of it (thread, reply, comment). (owner, 2026-12-22.)
+
+- **PRIV-55** [all] Who can read a group: only `private` limits reading. The groups relay serves an
+  open or a closed group, and an open or a closed event's chat, to every member of the belfry
+  (zooid `CanRead`); `closed` limits who joins and who writes. So an app says "Only the people in
+  it can read it" only for a private group, and "Every member of <community> can read it"
+  otherwise, in every place that says who sees something: the menu, Settings, New group (a line
+  under the choice), a to-do's place, an e-mail's draft, a link. No lock for closed. (Lead,
+  2026-12-25, after wrong promises were found on the web and the iPhone.)
+- **PRIV-56** [phones] Nobody can see that the same phone is used in two communities. "What's important is, on the
+  phone, to generate a private key for each community, so that somebody cannot link the same device to
+  multiple communities." (owner, 2026-12-25.) A key per community, each made at random on its own: not
+  derived from a master key (open: the owner asked which; the lead's advice is independent keys). The
+  push address is the other link: today a phone gives the same one to every belfry (docs/push.md), so the
+  gateway should give each belfry its own stand-in for it. Not built.
+- **PRIV-57** [all] A device removed under Devices clears itself, also when it was closed at that
+  moment and is opened much later (docs/encrypted.md §16.6). For that the belfry remembers a removed
+  device for 10 years: its device key, the account, when, and the name of the device that removed it.
+  Nothing else. Within seconds when it is open. (lead, 2026-12-26, found while testing the app for all
+  communities.)

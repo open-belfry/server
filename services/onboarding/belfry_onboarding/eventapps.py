@@ -548,7 +548,7 @@ def decide(
                 _approved_mail(svc, ev, {**row, "ticket": t.d}, t, ppl)
             return {"approved": True, "state": "approved", "application": row["id"]}
         tags = events._ticket_tags(ev, who, t, [*by, ["application", row["id"]]])
-        if not events.publish(svc, 9000, tags):
+        if not events.admit(svc, ev, t, who, tags, ppl):
             raise ApiError(503, "relay", "The event could not be reached. Try again.")
         _set_state(svc, row["id"], "approved", caller, via)
     return {"approved": True, "state": "in", "application": row["id"]}

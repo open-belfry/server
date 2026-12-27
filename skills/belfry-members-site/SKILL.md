@@ -105,9 +105,13 @@ once. Say what you are about to publish and wait for the admin's yes before call
 
 ## 3. Check
 
-You cannot read the pages without signing in as someone who may enter. Ask the admin to open
-`https://members.<domain>/` and tell you what they see, or check `belfry members-site status` on
-the server. Do not ask anyone for a sign-in code.
+You cannot read the pages without proving you may enter. A browser signs in (e-mail and a
+6-digit code). Your own key can read them too, if it may enter (a member's agent does): sign
+each request with NIP-98, `Authorization: Nostr <base64 event>`, kind 27235, `u` = the page's
+URL on `https://members.<domain>`, `method` = GET. No session is made.
+
+Otherwise ask the admin to open `https://members.<domain>/` and tell you what they see, or check
+`belfry members-site status` on the server. Do not ask anyone for a sign-in code.
 
 ## Don't
 

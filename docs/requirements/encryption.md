@@ -279,3 +279,41 @@ approved." (owner, 2026-12-23.) Contract: docs/member-keys.md. Not built.
   there get the option to share the earlier messages with them. Nothing is shared without a member
   choosing it. (Changes event-applications.md §6, where it happened by itself.)
 
+- **ENC-111** [all] No card for a device that was added and removed again while this device was away
+  (the owner, 2026-12-25, on "A new device was added and removed while you were away": "This button
+  ok doesn't work. But also I don't think that that message should exist."). It mostly told people
+  about their own browser that signed in and out. The card for a device that is still there stays
+  ("asks for your earlier messages"), and so does the warning about two different lists. This changes
+  ENC-34's "also one added and removed while offline" and docs/encrypted.md §17.7.
+- **ENC-112** [all] The card about a new device says what it is, and offers only what makes sense. (owner,
+  2026-12-25, on his iPhone: "it feels like I've already shared the history on that new device … I need
+  to know what device it is. And from which location, if possible.") What had happened: the "new device"
+  was his own sign-in on the community's website, which the app could not tell.
+  - The card names the device and its app or place: "Chrome on Mac", "Safari on iPhone, on
+    opensourcevillage.org". The names come from the member's own `GET /api/me/sessions`
+    (`sessions` and, for the website, `website`), never from the published list.
+  - A sign-in on the website is never offered earlier messages and never gets a key pack: it only
+    reads application threads. It asks nothing; the list of devices shows it, with Remove
+    (`POST /api/me/sessions/revoke` with its `client_pubkey`).
+  - A key that both lists name counts as a website sign-in: no Share, no key pack.
+  - A key that neither list names is asked for again; until it is known: "A device this app can't name",
+    Remove, no Share.
+  - Answered on one device, the card goes on all of them; each belfry is answered apart, so the card
+    names the community where the app shows several.
+- **ENC-113** [server, apps] Where a device signed in (city and country, roughly) is shown to its owner
+  only. The address (IP) it was read from is not kept, the lookup is made on the belfry itself, never by
+  an outside service, and other people never see it. (owner, 2026-12-25: "from which location, if
+  possible"; how: lead. Not built.)
+- **ENC-114** [server, apps] A private group never becomes public: opening it to everyone always makes a new
+  group. The private one stays as it is, with its history, and can link to the new one; the belfry refuses
+  the change (409 `always_private`). A public group can still become private. (owner, 2026-12-27: "Yes,
+  always a new group".)
+- **ENC-115** [all] A conversation with a guest is to be end-to-end encrypted like any other: "It's just that
+  it has to happen over the public relay (and say so in the details of the encryption)". (owner, 2026-12-27.)
+  So there is no "not encrypted because of a guest" mark to design. NOT built: it needs the public relay
+  (SRV-78), and a way for a guest to learn which devices to encrypt for without publishing anyone's device
+  list (ENC-26, ENC-61). Until then such a conversation shows no lock, as today.
+- **ENC-116** [all] Nobody has to handle a belfry's key: "I shouldn't have to add the belfry key to my
+  devices." The belfry is the member's remote signer, and uses a member's key only for something signed by
+  an approved device of that member (ENC-105…107). (owner, 2026-12-27. What an app does when a community's
+  own key changes is still open.)

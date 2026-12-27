@@ -119,6 +119,7 @@ background:var(--k-acc);color:var(--k-on);border:1px solid transparent;cursor:po
 .shell .btn.ghost,.shell .btn2{background:var(--k-field);color:var(--k-ink);border:1px solid var(--k-line2)}
 .shell .btn.ghost:hover{filter:none;background:var(--k-soft)}
 .shell .btn.danger{background:transparent;color:var(--k-err);border:1px solid var(--k-err)}
+.shell .btn.plus{width:44px;min-height:44px;padding:0;box-sizing:border-box}.shell .btn.plus svg{width:22px;height:22px}
 .shell .btn.small{min-height:32px;padding:0 14px;font-size:14px}
 .shell .btn[disabled],.shell .btn[aria-disabled=true]{opacity:.45;cursor:not-allowed;filter:none}
 /* fields: raised, readable, the same everywhere in the console */
@@ -352,6 +353,15 @@ def list_head(title: str, sub: str = "", action: str = "") -> str:
 
 def add_button(href: str, label: str) -> str:
     return f'<a class="btn" href="{E(href)}">{svg(PLUS, 18)}{E(label)}</a>'
+
+
+def plus_button(href: str, label: str) -> str:
+    """The "+" alone at the top right of a list, as in the chat (UI-15); LABEL is its name for
+    screen readers and its tooltip."""
+    return (
+        f'<a class="btn plus" href="{E(href)}" aria-label="{E(label)}" title="{E(label)}">'
+        f"{svg(PLUS, 22)}</a>"
+    )
 
 
 def lrow(

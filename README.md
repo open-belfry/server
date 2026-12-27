@@ -37,7 +37,7 @@ One Docker Compose project on one machine.
 | Bunker relay | carries the signer's NIP-46 messages | `infra/docker-compose*.yml` |
 | Files | Blossom server for pictures and files, with Belfry's gate | `infra/blossom` |
 | Mail | mail in for members and channels (`mail-in`), mail out through a provider | `services/onboarding`, `docs/mail.md` |
-| Push gateway | sends notifications to the phone apps (runs only on the belfry that publishes the apps) | `services/push-gateway` |
+| Push gateway | sends notifications to the phone apps and signs event tickets for Apple and Google Wallet (runs only on the belfry that publishes the apps) | `services/push-gateway` |
 | Proxy | TLS, one hostname per service, the community's website (an nsite) on the apex | `infra/proxy` |
 | Web chat | the shipped build of the chat, served at `chat.<domain>` | `infra/shipped-apps/chat` (source: open-belfry/chat) |
 | Git | the community's code at `/git` | `infra/git` |

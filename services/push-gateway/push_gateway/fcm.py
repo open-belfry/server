@@ -1,9 +1,8 @@
 """Firebase Cloud Messaging HTTP v1, with a service account.
 
-The service account's key signs an RS256 JWT (scope firebase.messaging, ``aud`` = its token
-URI), exchanged for an OAuth2 access token that is kept until five minutes before it expires; a
-401 drops it and tries once more. The message is data-only (``data.b`` = the ciphertext): the
-app's messaging service decrypts it and posts the notification itself. Dead tokens
+The service account gets OAuth2 access tokens (googleauth.py, scope firebase.messaging); a 401
+drops the one in use and tries once more. The message is data-only (``data.b`` = the
+ciphertext): the app's messaging service decrypts it and posts the notification itself. Dead tokens
 (UNREGISTERED, an invalid registration token, a token of another sender) are ``gone``.
 """
 
@@ -16,7 +15,8 @@ from collections.abc import Callable
 from typing import Any
 
 import httpx
-import jwt
+
+from .googleauth import Access
 
 log = logging.getLogger(__name__)
 
@@ -40,45 +40,12 @@ class Fcm:
                 self.account = json.loads(account_json)
             except ValueError:
                 log.error("fcm: the service account is not JSON; FCM is off")
-        self._access: tuple[float, str] = (0.0, "")
+        self._access = Access(self.account, SCOPE, http, clock)
 
     @property
     def configured(self) -> bool:
         a = self.account
         return bool(a.get("project_id") and a.get("client_email") and a.get("private_key"))
-
-    async def access_token(self) -> str:
-        expires, token = self._access
-        now = self.clock()
-        if token and now < expires - 300:
-            return token
-        uri = self.account.get("token_uri") or "https://oauth2.googleapis.com/token"
-        assertion = jwt.encode(
-            {
-                "iss": self.account["client_email"],
-                "scope": SCOPE,
-                "aud": uri,
-                "iat": int(now),
-                "exp": int(now) + 3600,
-            },
-            self.account["private_key"],
-            algorithm="RS256",
-            headers={"kid": self.account.get("private_key_id", "")}
-            if self.account.get("private_key_id")
-            else None,
-        )
-        r = await self.http.post(
-            uri,
-            data={
-                "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
-                "assertion": assertion,
-            },
-        )
-        r.raise_for_status()
-        data = r.json()
-        token = data["access_token"]
-        self._access = (now + int(data.get("expires_in", 3600)), token)
-        return token
 
     async def send(self, token: str, payload: str, collapse: str, urgent: bool) -> str:
         """ok, gone, rate, invalid or error."""
@@ -89,7 +56,7 @@ class Fcm:
         url = SEND.format(project=self.account["project_id"])
         for attempt in (1, 2):
             try:
-                access = await self.access_token()
+                access = await self._access.token()
                 r = await self.http.post(
                     url, json=message, headers={"Authorization": f"Bearer {access}"}
                 )
@@ -100,7 +67,7 @@ class Fcm:
                 return "ok"
             status, code, text = _error(r)
             if r.status_code == 401 and attempt == 1:
-                self._access = (0.0, "")
+                self._access.drop()
                 continue
             if (
                 code in DEAD_CODES

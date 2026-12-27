@@ -1,0 +1,97 @@
+From 1122784c9b0fa262f666543a97f5acfe41054012 Mon Sep 17 00:00:00 2001
+From: Belfry <belfry@localhost>
+Date: Sun, 27 Dec 2026 05:45:21 +0100
+Subject: [PATCH] Belfry: a private group stays private
+
+---
+ zooid/groups.go       |  7 +++++
+ zooid/private_test.go | 59 +++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 66 insertions(+)
+ create mode 100644 zooid/private_test.go
+
+diff --git a/zooid/groups.go b/zooid/groups.go
+index f7debc8..035f2e2 100644
+--- a/zooid/groups.go
++++ b/zooid/groups.go
+@@ -489,6 +489,13 @@ func (g *GroupStore) CheckWrite(event nostr.Event) string {
+ 		return "restricted: you are not authorized to manage groups"
+ 	}
+ 
++	// Belfry: people wrote in a private group because it was private. Its metadata is replaced
++	// as a whole, so an edit that only leaves the tag out would open it to everyone too.
++	if event.Kind == nostr.KindSimpleGroupEditMetadata && HasTag(meta.Tags, "private") &&
++		(!HasTag(event.Tags, "private") || HasTag(event.Tags, "public")) {
++		return "restricted: a private group stays private"
++	}
++
+ 	if HasTag(meta.Tags, "hidden") && !g.HasAccess(h, event.PubKey) && !g.IsInvited(event) {
+ 		return "invalid: group not found"
+ 	}
+diff --git a/zooid/private_test.go b/zooid/private_test.go
+new file mode 100644
+index 0000000..776b50d
+--- /dev/null
++++ b/zooid/private_test.go
+@@ -0,0 +1,59 @@
++package zooid
++
++import (
++	"testing"
++
++	"fiatjaf.com/nostr"
++)
++
++// Belfry: a private group never becomes public again, whoever asks; everything else about it
++// may change, and a public group may become private.
++func TestPrivateGroupStaysPrivate(t *testing.T) {
++	instance := createTestInstance()
++	instance.Config.Groups.Enabled = true
++	createGroup(t, instance, "garden")
++
++	admin := nostr.Generate().Public()
++	if err := instance.Management.AssignMethod(admin, GROUP_ADMIN_METHOD); err != nil {
++		t.Fatal(err)
++	}
++	if err := instance.Groups.AddMember("garden", admin); err != nil { // it closes the group below
++		t.Fatal(err)
++	}
++	edit := func(tags ...nostr.Tag) nostr.Event {
++		return nostr.Event{Kind: nostr.KindSimpleGroupEditMetadata, CreatedAt: nostr.Now(), PubKey: admin, Tags: append(nostr.Tags{{"h", "garden"}, {"name", "Garden"}}, tags...)}
++	}
++	set := func(event nostr.Event) {
++		t.Helper()
++		if msg := instance.Groups.CheckWrite(event); msg != "" {
++			t.Fatalf("refused: %s", msg)
++		}
++		if err := instance.Groups.UpdateMetadata(event); err != nil {
++			t.Fatal(err)
++		}
++	}
++
++	set(edit(nostr.Tag{"public"}, nostr.Tag{"open"}))
++	set(edit(nostr.Tag{"public"}, nostr.Tag{"closed"}))
++	private := edit(nostr.Tag{"private"}, nostr.Tag{"closed"})
++	private.CreatedAt++ // the newest metadata wins
++	set(private)
++	for _, event := range []nostr.Event{
++		edit(nostr.Tag{"public"}, nostr.Tag{"open"}),
++		edit(nostr.Tag{"closed"}),
++		edit(),
++		edit(nostr.Tag{"private"}, nostr.Tag{"public"}),
++	} {
++		if msg := instance.Groups.CheckWrite(event); msg != "restricted: a private group stays private" {
++			t.Fatalf("%v: %q", event.Tags, msg)
++		}
++	}
++	if msg := instance.Groups.CheckWrite(edit(nostr.Tag{"private"}, nostr.Tag{"open"}, nostr.Tag{"about", "x"})); msg != "" {
++		t.Fatalf("its other settings change: %s", msg)
++	}
++	stranger := edit()
++	stranger.PubKey = nostr.Generate().Public()
++	if msg := instance.Groups.CheckWrite(stranger); msg != "restricted: you are not authorized to manage groups" {
++		t.Fatalf("a stranger learns nothing about it: %q", msg)
++	}
++}
+-- 
+2.53.0
+

@@ -40,7 +40,8 @@ Check-in: kind 1985, ``L`` ``belfry/ticket``, ``l`` ``checked-in`` / ``not-check
 
 API (belfry.<domain>/api/v1/…, NIP-98): ``POST /group-roles``, ``POST /events/<d>/attendees``,
 ``POST /events/<d>/checkin``; and new fields in ``GET /events/<link>``'s ``me`` (also sent as
-``viewer``): ``ticket_code``, ``ticket_url``, ``checked_in``, ``roles``, ``may_check_in``.
+``viewer``): ``ticket_code``, ``ticket_url``, ``wallet`` (wallet.py), ``checked_in``, ``roles``,
+``may_check_in``.
 """
 
 from __future__ import annotations
@@ -735,6 +736,11 @@ def set_meta(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, Any]
         # people" (docs/one-shape.md "Groups"): nobody asks to join, an admin adds people.
         if not isinstance(data["private"], bool):
             raise ApiError(422, "invalid", "private: true or false.")
+        if not data["private"] and any(t[0] == "private" for t in tags):
+            # ENC-114: people wrote there because it was private
+            raise ApiError(
+                409, "always_private", "A private group stays private. Make a new group instead."
+            )
         tags = [t for t in tags if t[0] not in ("private", "public")]
         tags.append(["private"] if data["private"] else ["public"])
     if "prompt" in data:
@@ -838,10 +844,19 @@ def holders(ev: events.Event, ppl: events.People, tks: list[events.Ticket]) -> d
     return out
 
 
+def holder_of(svc: Services, ev: events.Event, have: dict[str, str], code: str) -> str | None:
+    """Whose ticket CODE is, among the people who hold one now (``holders``)."""
+    if not CODE_RE.fullmatch(code):
+        return None
+    return next((p for p in have if hmac.compare_digest(ticket_code(svc, ev.d, p), code)), None)
+
+
 def viewer_fields(
     svc: Services, ev: events.Event, viewer: str, ppl: events.People
 ) -> dict[str, Any]:
     """The check-in fields of ``GET /events/<link>``'s viewer block."""
+    from . import wallet
+
     st = group_state(svc, ev.group)
     tks = events.tickets(svc, ev)
     mine = holders(ev, ppl, tks)
@@ -852,6 +867,8 @@ def viewer_fields(
         "ticket_title": title,
         "ticket_code": code,
         "ticket_url": ticket_url(svc, ev, code) if code else None,
+        # the same ticket in the phone's wallet, where that can be made (wallet.py)
+        "wallet": wallet.links(svc, ev, code),
         "checked_in": st.checked.get(viewer) if viewer in mine else None,
         "roles": viewer_roles(svc, st, viewer, ev.creator),
         "may_check_in": may_check_in(svc, st, viewer, ev.creator),
@@ -874,7 +891,8 @@ def _person(
         "pubkey": pubkey,
         "name": name,
         "ticket": ticket_d,
-        "ticket_title": t.title if t else "",
+        # <d>:free next to ticket types: signed up at the door without one (doorsignup.py)
+        "ticket_title": t.title if t else "RSVP" if ticket_d == f"{ev.d}:{events.FREE}" else "",
         "rsvp": ppl.rsvps.get(pubkey, "accepted"),
         "checked_in": st.checked.get(pubkey),
         "role": roles[0] if roles else "member",
@@ -890,14 +908,31 @@ def _check_allowed(svc: Services, ev: events.Event, caller: str) -> GroupState:
     return st
 
 
-def attendees(svc: Services, ev: events.Event, caller: str) -> dict[str, Any]:
+def attendees(
+    svc: Services, ev: events.Event, caller: str, data: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """The ticket holders. With ``"emails": true`` each also carries the address the belfry
+    writes to about this event (EV-119): for the file its hosts download (the creator and the
+    co-hosts), not for the stewards at the door. The plain list never
+    has it: apps keep that one on the device."""
+    from .holder_invites import ApiError
+
     st = _check_allowed(svc, ev, caller)
+    emails = (data or {}).get("emails") is True
+    if emails and not {"host", "cohost"} & set(viewer_roles(svc, st, caller, ev.creator)):
+        raise ApiError(403, "not_host", "Only the event's hosts get the e-mail addresses.")
     ppl = events.people(svc, ev)
     tks = events.tickets(svc, ev)
     have = holders(ev, ppl, tks)
     by_d = {t.d: t for t in tks}
     names = events.names(svc, sorted(have))
     people = [_person(svc, ev, st, ppl, by_d, p, d, names.get(p, "")) for p, d in have.items()]
+    if emails:
+        for x in people:
+            x["email"] = events._email_of(svc, x["pubkey"], ev.group)
+        logging.getLogger(__name__).info(
+            "event %s: %s took the addresses of %d attendees", ev.d, caller[:12], len(people)
+        )
     people.sort(key=lambda x: ((x["name"] or "~").casefold(), x["pubkey"]))
     return {
         "people": people,
@@ -906,7 +941,31 @@ def attendees(svc: Services, ev: events.Event, caller: str) -> dict[str, Any]:
     }
 
 
+def _by_pass(
+    svc: Services, tks: list[events.Ticket], have: dict[str, str | None], code: str
+) -> str | None:
+    """Whose pass CODE is (EV-109): someone who holds a ticket of this event that ``requires``
+    a ticket of another one (a day of a pass) may show the pass's own QR here. One card for all
+    the days; the day still has to be theirs, and it is this event they are checked in to."""
+    needs = {t.d: t.requires["event"] for t in tks if t.requires and t.requires["ok"]}
+    for p, ticket in have.items():
+        d = needs.get(ticket or "")
+        if d and hmac.compare_digest(ticket_code(svc, d, p), code):
+            return p
+    return None
+
+
+def _noted(svc: Services, ev: events.Event, pubkey: str) -> dict[str, str | None]:
+    """PUBKEY's ticket of EV by the belfry's own note, while the relay does not show it yet."""
+    held = events.held_by(svc, pubkey).get(ev.d)
+    return {pubkey: held[0]} if held else {}
+
+
 def checkin(svc: Services, ev: events.Event, caller: str, data: dict[str, Any]) -> dict[str, Any]:
+    """Check someone in by their code or key, or undo it. A code that is a ticket of the event
+    this one is part of (EV-118, doorsignup.py) is a question first (409 ``sign_up``); the same
+    call with ``"sign_up": true`` signs them up here and checks them in."""
+    from . import doorsignup
     from .holder_invites import ApiError
 
     st = _check_allowed(svc, ev, caller)
@@ -919,12 +978,38 @@ def checkin(svc: Services, ev: events.Event, caller: str, data: dict[str, Any]) 
     tks = events.tickets(svc, ev)
     have = holders(ev, ppl, tks)
     who = None
+    signed_up: dict[str, Any] = {}
     if code is not None:
         code = str(code).strip().lower()
-        if CODE_RE.match(code):
-            who = next(
-                (p for p in have if hmac.compare_digest(ticket_code(svc, ev.d, p), code)), None
-            )
+        who = holder_of(svc, ev, have, code)
+        if CODE_RE.fullmatch(code):
+            if who is None:
+                who = _by_pass(svc, tks, have, code)
+            found = doorsignup.find(svc, ev, tks, code) if who is None else None
+            if found is not None:
+                p = found.pubkey
+                if p not in have and p in (noted := _noted(svc, ev, p)):
+                    have.update(noted)
+                if p in have:  # signed up here already: no question
+                    who = p
+                elif not undo:
+                    role = next(iter(viewer_roles(svc, st, p, ev.creator)), "member")
+                    if data.get("sign_up") is not True or data.get("peek") is True:
+                        asked = doorsignup.question(svc, ev, tks, ppl, found, role)
+                        if data.get("peek") is True:
+                            return {**asked, "already": False, "sign_up": True}
+                        exc = ApiError(409, "sign_up", asked.pop("message"))
+                        exc.extra = asked
+                        raise exc
+                    got, ppl, full = doorsignup.sign_up(svc, ev, tks, found, caller, role)
+                    who = p
+                    if got is None:  # another scanner was quicker
+                        have = {**holders(ev, ppl, tks), **_noted(svc, ev, p)}
+                        st = group_state(svc, ev.group)
+                    else:
+                        have[p] = got.d
+                        signed_up = {"signed_up": True, "full": full}
+                        st.checked.pop(p, None)  # from an earlier ticket they no longer had
     else:
         p = str(pubkey).strip().lower()
         who = p if HEX.match(p) and p in have else None
@@ -944,9 +1029,11 @@ def checkin(svc: Services, ev: events.Event, caller: str, data: dict[str, Any]) 
             st.checked.pop(who, None)
         else:
             st.checked[who] = int(time.time())
+    if signed_up:
+        doorsignup.thread_later(svc, ev, who, have[who] or "")
     name = events.names(svc, [who]).get(who, "")
     person = _person(svc, ev, st, ppl, {t.d: t for t in tks}, who, have[who], name)
-    return {"person": person, "already": already}
+    return {"person": person, "already": already, **signed_up}
 
 
 # ── routes ──────────────────────────────────────────────────────────────────────────────────
@@ -1028,9 +1115,9 @@ def register(app: FastAPI) -> None:
 
     @app.post(events.API + "/{d}/attendees")
     async def event_attendees(request: Request, d: str) -> JSONResponse:
-        s, caller, _data = await signed(request, f"{events.API}/{d}/attendees")
+        s, caller, data = await signed(request, f"{events.API}/{d}/attendees")
         ev = await event_of(s, d)
-        out = await run_in_threadpool(attendees, s, ev, caller)
+        out = await run_in_threadpool(attendees, s, ev, caller, data)
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
     @app.post(events.API + "/{d}/checkin")

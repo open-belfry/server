@@ -74,6 +74,8 @@ def site(fair, monkeypatch):
         return (acct["pubkey"], sign_as(acct["pubkey"])) if acct else None
 
     monkeypatch.setattr(followers, "_relay", lambda svc: (w.grp, gsign))
+    # the app's background loop must not publish the default channels into the fake relay
+    monkeypatch.setattr(followers, "ensure_channels", lambda svc: {})
     monkeypatch.setattr(webthreads, "_groups_pubkey", lambda svc: pk(w.gkey))
     monkeypatch.setattr(webthreads, "sites", lambda svc, fresh=False: {"requests": dict(SITE)})
     monkeypatch.setattr(community, "member_signer", member_signer)

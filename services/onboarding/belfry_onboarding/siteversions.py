@@ -183,6 +183,20 @@ def find(svc: Services, snapshot_id: str) -> Version | None:
     return v
 
 
+def online_at(svc: Services, at: int) -> Version | None:
+    """The version that was online at that time (its ``change`` not worked out)."""
+    belfry = homepage.belfry_pubkey(svc.settings)
+    if at <= 0 or not belfry or svc.relay is None:
+        return None
+    got = community.query(
+        svc, [{"kinds": [SNAPSHOT_KIND], "authors": [belfry], "until": at, "limit": 1}]
+    )
+    got = [e for e in got if _valid(e, belfry) and e["created_at"] <= at]
+    if not got:
+        return None
+    return _version(max(got, key=lambda e: (e["created_at"], e["id"])), None)
+
+
 # code → snapshot id. Read whole once, then only what is newer, and not more often than
 # INDEX_SECONDS: anybody can ask for the preview of a code that does not exist.
 INDEX_SECONDS = 5.0

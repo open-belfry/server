@@ -353,12 +353,13 @@ def allowed(prefs: dict[str, Any], channel: str, kind: str) -> str | None:
 # ── the gateway ─────────────────────────────────────────────────────────────────────────────
 class Gateway:
     """POST /v1/send at PUSH_GATEWAY_URL, NIP-98 by the belfry key. ``send`` answers ok, gone
-    (the token is dead: the device is removed), rate or error."""
+    (the token is dead: the device is removed), rate or error. PATH: another of its endpoints
+    (wallet.py)."""
 
-    def __init__(self, svc: Services, http: httpx.Client | None = None):
+    def __init__(self, svc: Services, http: httpx.Client | None = None, path: str = "/v1/send"):
         from .homepage import belfry_key
 
-        self.url = svc.settings.push_gateway_url.rstrip("/") + "/v1/send"
+        self.url = svc.settings.push_gateway_url.strip().rstrip("/") + path
         key = belfry_key(svc.settings)
         if key is None:
             raise RuntimeError("no belfry key (secret belfry_nsec)")

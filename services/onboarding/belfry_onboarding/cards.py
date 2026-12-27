@@ -47,7 +47,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import device
+from . import device, multiapp
 from .core import Services, m2o_id, pass_fields
 from .events import Limiter
 from .holder_invites import ApiError, authenticate
@@ -593,6 +593,7 @@ def _visitor_form(svc: Services, card: dict[str, Any], data: dict[str, Any]) -> 
     # what this device is, for its session's name: the mail's Confirm button may be opened
     # by another browser, which must not name it
     form["agent"], form["device"] = device.current()
+    form["multi"] = multiapp.here()  # and which page: the app for all communities (multiapp.py)
     if card["kind"] == "topic" and hashtag_state(svc, form["hashtag"]) != "free":
         raise ApiError(409, "hashtag_taken", "This hashtag is taken. Try another one.")
     return form
@@ -815,6 +816,7 @@ def claim_verify(svc: Services, card_id: str, key: str, data: dict[str, Any]) ->
     # the code is typed on the device that gets the session: its own word, when it has one
     agent, hint = device.current()
     form["agent"], form["device"] = agent or _heard(form)[0], hint or _heard(form)[1]
+    form["multi"] = multiapp.here()
     _refuse_taken(card)
     _check_code(svc, email, key, str(data.get("code") or ""), card["id"])
     with _card_lock(card["id"]):
@@ -846,6 +848,8 @@ def claim_confirm(
     if claim is None or claim["state"] != "pending" or claim["expires_at"] <= time.time():
         raise _expired()
     starter, email, form = claim["pubkey"], claim["email"], dict(claim["form"])
+    if form.get("multi") and not multiapp.enabled(svc):
+        raise _expired()  # the page that waits is no longer accepted here
     _refuse_taken(card)
     if card["kind"] == "topic" and hashtag_state(svc, form["hashtag"]) != "free":
         raise ApiError(409, "hashtag_taken", "This hashtag is taken. Try another one.")
@@ -856,7 +860,9 @@ def claim_confirm(
             raise _expired()
         card = _card(svc, card["id"])
         _refuse_taken(card)
-        who, opened, group = _make(svc, card, form, email, starter)
+        # the session is the waiting page's, not of the browser the mail's link opened in
+        with multiapp.speaking_for(form.get("multi")):
+            who, opened, group = _make(svc, card, form, email, starter)
         # one claim only: the code of this address and key works no more
         svc.odoo.key_code_expire(email, starter, PURPOSE)
         follow = _follow_topic(svc, card, who, group, form["summary"])
