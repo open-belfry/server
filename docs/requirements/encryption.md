@@ -326,8 +326,12 @@ approved." (owner, 2026-12-23.) Contract: docs/member-keys.md. Not built.
   - The group's members decide how people come in (they apply, or are invited) and whether a newcomer gets the
     history: "It should be under the full control of the members of the group".
   - Each group has a description and a kind of manifest; learn from chorus.community first.
-  Not built, no contract, no go yet. Open: what happens to the closed groups that exist, to guests in them, to
-  a belfry steward's safety actions there, and to an event's group; who "the members" are when they decide.
+  - The group's stewards decide, the other members vouch by reacting. Closed groups that exist stay as they are;
+    their stewards can turn encryption on. No guests in an encrypted closed group until guests can hold keys.
+    Event chats stay as they are. (owner, same day: "Yrs only stewards and others vouch (react)", "Ok", "Ok".)
+  Go given for the web chat on openbelfry.org and app.openbelfry.org only (owner, same day: "Go ahead and update
+  webapp and app"). Contract being written: docs/closed-groups.md. Groups across belfries need ENC-106 and
+  ENC-107 first.
 - **ENC-118** [all] What is encrypted for members' identity keys is not described as readable by the belfry.
   (owner, 2026-12-28, on the lock words "Your belfry can read this": "Update. It's not true that your belfry
   can read it. Only people who have access to your private key can read it. And it is kept safe on the
