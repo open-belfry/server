@@ -317,3 +317,17 @@ approved." (owner, 2026-12-23.) Contract: docs/member-keys.md. Not built.
   devices." The belfry is the member's remote signer, and uses a member's key only for something signed by
   an approved device of that member (ENC-105…107). (owner, 2026-12-27. What an app does when a community's
   own key changes is still open.)
+- **ENC-117** [all] A private group with people of several belfries uses the standard Nostr format (NIP-17:
+  one gift wrap per person, no home belfry). Its price is known and accepted: adding or removing someone
+  starts another conversation. (owner, 2026-12-28, given the choice with an own format: "Standard nostr
+  format.") Not built; no contract yet.
+- **ENC-118** [all] What is encrypted for members' identity keys is not described as readable by the belfry.
+  (owner, 2026-12-28, on the lock words "Your belfry can read this": "Update. It's not true that your belfry
+  can read it. Only people who have access to your private key can read it. And it is kept safe on the
+  belfry. It's like having your key in a key box in the belfry. Sure people can destroy the box and get your
+  key. But that would leave a trace and it's not the intent.") That an administrator could in theory reach a
+  key is a footnote in the docs, not a line in the apps (owner, same day). The new words are not chosen yet:
+  UI-89, MSG-104 and docs/expenses.md §5 change with them. Two limits until then: "would leave a trace" is
+  written nowhere as a fact before ENC-106 and ENC-107 are built; and where the belfry's own software opens
+  the message to do its work (an outside Nostr person, e-mail, an agent the belfry runs) the words must still
+  say so (the lead, to be confirmed by the owner).
