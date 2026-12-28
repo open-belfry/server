@@ -15,8 +15,16 @@
     var b = document.createElement('button')
     b.textContent = 'Reload'
     b.style.cssText = 'font:inherit;padding:10px 24px;border-radius:99px;border:1px solid currentColor;background:none;color:inherit;cursor:pointer'
-    b.onclick = function () { location.reload() }
+    b.onclick = again
     box.appendChild(p); box.appendChild(b); root.appendChild(box)
+  }
+  // the app for all communities opens from what it keeps on the device (src/multi/sw.js): a page that can't start is not opened again from
+  // there, what is kept goes first (with a connection only) and the network's comes
+  function again() {
+    var go = function () { location.reload() }
+    if (!window.caches || !navigator.onLine) return go()
+    caches.keys().then(function (l) { return Promise.all(l.filter(function (k) { return k.indexOf('belfry-app-') === 0 }).map(function (k) { return caches.delete(k) })) }).then(go, go)
+    setTimeout(go, 2000)
   }
   function reloadOnce() {
     try {
@@ -24,7 +32,7 @@
       if (Date.now() - at < 60000) return fallback()
       sessionStorage.setItem(KEY, String(Date.now()))
     } catch (e) { /* private mode: reload anyway */ }
-    location.reload()
+    again()
   }
   // a script or stylesheet of the app that didn't load (errors don't bubble: listen while capturing)
   window.addEventListener('error', function (e) {
