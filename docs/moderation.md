@@ -144,7 +144,7 @@ deleted a message".
 By `k`: "a message" (9, 1111), "a to-do" (2100), "a comment" (2103), "a reaction" (7), "an edit" (1010), "a note"
 (30023). Mine: "You deleted your message", "Sam deleted your message", "You deleted a message by Ana". Nobody's name
 known: "somebody". The author's own kind 5 reads the same way as a 9005 whose `by` is its `p`: "Ana deleted their
-message". The deleted thing's own older line stays, without a word of it, and so do those of its edits, and of a
+message"; for their own reaction "Ana took back a reaction", as before. The deleted thing's own older line stays, without a word of it, and so do those of its edits, and of a
 deleted to-do's steps and comments. (2026-12-28, the same in the three apps.)
 
 ### Answers
