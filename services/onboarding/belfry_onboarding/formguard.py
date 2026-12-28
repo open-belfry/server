@@ -120,9 +120,12 @@ class DayFull(ApiError):
 
 def allow(svc: Services, email: str) -> None:
     """Before a confirmation mail to EMAIL: counted, and ``DayFull`` when today's are used up.
-    An address an account here holds is not counted."""
-    from . import webthreads
+    An address an account here holds is not counted, nor one of a running test (selftests.py):
+    nothing is mailed to it, and a day a robot used up must not read as a broken form."""
+    from . import selftests, webthreads
 
+    if selftests.quiet(email):
+        return
     if not webthreads._known_address(svc, email.strip().lower()):
         count(svc)
 

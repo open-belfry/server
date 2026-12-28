@@ -20,6 +20,7 @@ December 2026 a robot used one to mail about 1,200 strangers. Three rules hold i
 | `POST /api/v1/offers`, without a website session | when sent, or `FORM_PROOF_REQUIRED` | yes |
 | `POST /api/v1/apply` (unsigned) | when sent, or `FORM_PROOF_REQUIRED` | yes |
 | `POST /follow` (a form on the website) | when sent, or `FORM_PROOF_REQUIRED` | yes |
+| `POST /api/v1/follow` (the apps' welcome screen) | no | yes (since 2026-12-28) |
 | `POST /api/v1/checkout`, a free order that waits for its link | when sent, or `FORM_PROOF_REQUIRED` | yes |
 | 6-digit codes: `/login/start`, `/apply/start`, `/events/<d>/apply`, `/cards/<id>/claim-start`, `/guest/save`, `/email-code` | no | no: signed calls with limits of their own per address, key and IP |
 
@@ -28,6 +29,8 @@ the next ones out of logging in.
 
 Limits known today: `/apply` and `/follow` are not held to one mail a day per address (`/follow`:
 three; `/apply`: the cap only).
+
+A belfry's own tests (docs/tests.md) send a proof and are not counted: their addresses never get mail.
 
 ## The proof
 

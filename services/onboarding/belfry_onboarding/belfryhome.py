@@ -427,6 +427,7 @@ def set_privacy(svc: Services, caller: str, data: dict[str, Any]) -> dict[str, A
 
 # ── following by e-mail ─────────────────────────────────────────────────────────────────────
 def follow(svc: Services, ip: str, data: dict[str, Any]) -> dict[str, Any]:
+    from . import formguard
     from .followers import CHOICES, DEFAULT, EMAIL, GENERAL, confirm_mail, headers, odoo
     from .holder_invites import ApiError
 
@@ -443,8 +444,11 @@ def follow(svc: Services, ip: str, data: dict[str, Any]) -> dict[str, Any]:
     try:
         got = odoo(svc, "belfry_follow_request", email, GENERAL)
         if got.get("state") == "send":
+            formguard.allow(svc, email)  # the cap a day, as for the website's form
             subject, body = confirm_mail(svc, got["token"], GENERAL, choice)
             odoo(svc, "belfry_follow_mail", got["id"], subject, body, 0, headers(svc, got["token"]))
+    except formguard.DayFull:
+        raise
     except (httpx.HTTPError, Exception) as exc:  # noqa: BLE001 — Odoo or the register
         log.warning("follow: not recorded: %s", type(exc).__name__)
         raise ApiError(503, "not_recorded", "The belfry could not record it just now.") from exc
