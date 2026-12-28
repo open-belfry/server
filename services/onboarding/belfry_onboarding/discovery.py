@@ -48,6 +48,7 @@ SKILLS = {
     "theme": "belfry-theme",
     "app": "belfry-app",
     "todos": "belfry-todos",
+    "expenses": "belfry-expenses",
     "notes": "belfry-notes",
     "watch": "belfry-watch",
     "messages": "belfry-messages",
@@ -252,6 +253,8 @@ def document(settings: Any) -> dict[str, Any]:
         # docs/encrypted.md §12: the format apps write in encrypted conversations (1 = the
         # letterbox keys of docs/sealed.md, 3 = a key per conversation); they read both
         "encrypted": {"format": 3 if getattr(settings, "encrypted_format", 1) == 3 else 1},
+        # docs/expenses.md §5: apps offer to turn expenses on only where this is true
+        **({"expenses": True} if getattr(settings, "expenses", False) else {}),
         # docs/outside-messages.md: members are reachable from any Nostr client (NIP-17,
         # NIP-04) on these relays; left out when the belfry has it off
         "outside": _outside(settings),
@@ -309,6 +312,8 @@ def document(settings: Any) -> dict[str, Any]:
             **{
                 role: f"{pages.skills_base(settings)}/skills/{pages.skill_name(name)}.md"
                 for role, name in SKILLS.items()
+                # docs/expenses.md §9: an agent hears of expenses only where the belfry has them
+                if role != "expenses" or getattr(settings, "expenses", False)
             },
             # an agent asking to join by itself (agentrequests.py): Markdown on belfry.<domain>
             **({"join_as_agent": f"{console}/agents.md"} if console else {}),
@@ -757,6 +762,9 @@ def register(app: FastAPI) -> None:
                 doc["agents_run_models"] = {k: held[k] for k in run if k in held}
         except Exception as exc:  # noqa: BLE001
             log.warning("belfry.json: agents_run unknown: %s", exc)
+        # /apply/status takes "peek": an older belfry would hand out the session instead
+        # (docs/membership.md)
+        doc["apply_peek"] = True
         # applications to an event are records with an encrypted thread here
         # (docs/event-applications.md §14): apps apply the thread way, never with a 9021
         try:
