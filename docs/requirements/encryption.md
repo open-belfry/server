@@ -320,7 +320,11 @@ approved." (owner, 2026-12-23.) Contract: docs/member-keys.md. Not built.
 - **ENC-117** [all] A private group with people of several belfries uses the standard Nostr format (NIP-17:
   one gift wrap per person, no home belfry). Its price is known and accepted: adding or removing someone
   starts another conversation. (owner, 2026-12-28, given the choice with an own format: "Standard nostr
-  format.") Not built; no contract yet.
+  format.") An open or closed group across belfries stays one lasting group, as inside a belfry (NIP-29), at
+  home on the public relay of its creator's belfry. (owner, same day: "Standard nostr format for private
+  groups but for open or closed groups we should keep our format because we don't want to create a new group
+  every time someone comes or leaves.") Private groups inside one belfry are unchanged. Not built; no
+  contract yet.
 - **ENC-118** [all] What is encrypted for members' identity keys is not described as readable by the belfry.
   (owner, 2026-12-28, on the lock words "Your belfry can read this": "Update. It's not true that your belfry
   can read it. Only people who have access to your private key can read it. And it is kept safe on the
