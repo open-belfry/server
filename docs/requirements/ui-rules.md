@@ -526,3 +526,14 @@ screen and every review starts from these rules; UI-71 is their first statement.
   invitation link. "No list". (owner, 2026-12-27.)
 - **UI-124** [app.openbelfry.org] The app's icon: two or three bell towers, as it stands for several
   communities. To be drawn. (owner, 2026-12-27.)
+- **UI-125** [apps] Your profile across communities. The first community you joined is your home base, and the
+  profile there is your default one. In another community nothing is copied by itself: where you edit your
+  profile for the first time, the app offers "Copy my profile from <first community>" (name, words, picture),
+  and Save writes it there. An edit changes the community it is made in, no other. The face at the top right
+  opens Me, and from there the app's settings with Update. Each community's page writes with its own key; no
+  belfry learns of the others, and the picture is prepared anew for each (PRIV-56). (owner, 2026-12-28: "The very
+  first [community] you join is kind of your home base. That's your default profile. And then whenever you join
+  another community, you get to copy that profile. But … that shouldn't be automatic.")
+- **UI-126** [apps] Adding a community takes two steps, the same as the very first start: the community (its
+  address or its QR code), then your username there. (owner, 2026-12-28: "for the two-step, to add a new
+  community, go ahead and ship it".) Boards: multi/add-1, add-2, add-camera-off.
