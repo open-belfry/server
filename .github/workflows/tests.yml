@@ -37,7 +37,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install (as the service's Dockerfile does, from pyproject.toml)
-        run: pip install --no-cache-dir ".[dev]"
+        run: pip install --no-cache-dir -c constraints.txt ".[dev]"
       - name: Tests, one file per process
         env:
           BELFRY_TEST_SIGNER: ${{ matrix.signer }}
