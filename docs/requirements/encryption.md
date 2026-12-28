@@ -317,19 +317,17 @@ approved." (owner, 2026-12-23.) Contract: docs/member-keys.md. Not built.
   devices." The belfry is the member's remote signer, and uses a member's key only for something signed by
   an approved device of that member (ENC-105…107). (owner, 2026-12-27. What an app does when a community's
   own key changes is still open.)
-- **ENC-117** [all] One way for each kind of group, inside a belfry and across several:
-  - **Private group**: the standard Nostr format (NIP-17: one gift wrap per person, no home belfry). Its
-    members are taken as constant: adding or removing someone starts another conversation.
-  - **Open and closed group**: the group format (NIP-29), one lasting group people join and leave; across
-    belfries its home is the public relay of its creator's belfry.
-  (owner, 2026-12-28: "the idea of a private group is that it actually, the list of members is very constant.
-  It's only the open and closed groups that people can come and go … a private group, whether it's with
-  people from outside the community or not, should have the same way of implementing it"; earlier that day:
-  "I think it's always better to only have one single way to do something".) Not built; no contract yet, and
-  it needs ENC-105…107 first. Proposed by the lead, to be confirmed by the owner: the places an app makes
-  itself with the private tag (an event's hosts, application threads, a host's house), where people do come
-  and go, stay in the group format; private groups that exist stay as they are. ENC-110 then concerns those
-  places and the closed and open groups, not a new private group.
+- **ENC-117** [all] Any group of more than two people uses Belfry's own group format, private, closed or open,
+  inside a belfry and across several. No NIP-17 groups. (owner, 2026-12-28, replacing two answers of the same
+  day: "groups are not really well spread on Nostr, so it doesn't matter that much to follow the Nostr format
+  for groups … for groups of more than 2 people, we should have our own format".)
+  - Only an OPEN group is unencrypted: "unless the group is open, to always encrypt the group, the content of
+    the group". This changes PRIV-55 for closed groups, which every member of the belfry can read today.
+  - The group's members decide how people come in (they apply, or are invited) and whether a newcomer gets the
+    history: "It should be under the full control of the members of the group".
+  - Each group has a description and a kind of manifest; learn from chorus.community first.
+  Not built, no contract, no go yet. Open: what happens to the closed groups that exist, to guests in them, to
+  a belfry steward's safety actions there, and to an event's group; who "the members" are when they decide.
 - **ENC-118** [all] What is encrypted for members' identity keys is not described as readable by the belfry.
   (owner, 2026-12-28, on the lock words "Your belfry can read this": "Update. It's not true that your belfry
   can read it. Only people who have access to your private key can read it. And it is kept safe on the
