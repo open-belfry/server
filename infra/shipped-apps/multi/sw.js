@@ -1,7 +1,8 @@
 // The app for all communities, kept on the device: the whole of one build, so it opens without a connection. The list
 // of files and the build's name are filled in when it is built (vite.config.ts). A new build is fetched whole beside the old one, then takes over.
 // Only files of this origin; what the communities answer, relays and pictures never go through here.
-const CACHE = 'belfry-app-f42561a_2026-12-28-ZsQphrrr-i8vLukoe', FILES = ["/assets/Accounts-B31ibk8S.js","/assets/Admin-iLaQfSdZ.js","/assets/AgentPrompt-CIT48PzG.js","/assets/Branding-DwaVms54.js","/assets/ChannelInfo-HlkoXrij.js","/assets/ChannelMenu-Hc5hC_Rj.js","/assets/Connections-ucmYIXw3.js","/assets/Directory-D5iGlv21.js","/assets/Events-Cs8zc9og.js","/assets/ExpenseSettings-DiVP3bDm.js","/assets/Expenses-BlRJ8RHe.js","/assets/Invite-D0D0X1Su.js","/assets/MobileDrawer-YWjgal5q.js","/assets/RemoteApps-nmS1Imkv.js","/assets/Search-BoIZdc4f.js","/assets/Settings-CC7oz8rh.js","/assets/SignInMethods-Cn8kVn55.js","/assets/demo-setup-Bj4rqwq3.js","/assets/frame-ZsQphrrr.js","/assets/mailforward-c2AjYZFH.js","/assets/multi-B8m7lLOD.css","/assets/multi-i8vLukoe.js","/assets/qrcode-BM5wubp8.js","/assets/remoteapps-ob3sQpfU.js","/assets/scan-DwyEUACV.js","/assets/styles-BVIeE8ej.js","/assets/styles-Cs-rZrjn.css","/assets/vendor-nostr-DK_5wyRB.js","/assets/vendor-react-C8eemRQC.js","/boot.js","/frame.html","/icons/app/towers-192.png","/index.html","/manifest.webmanifest"]
+const CACHE = 'belfry-app-3950a6d_2026-12-28-BfhcV8S9-EHKMGYxE', FILES = ["/assets/Accounts-B1keXxKh.js","/assets/Admin-B44gDMYp.js","/assets/AgentPrompt-030yzg5b.js","/assets/Branding-BmKmkOr2.js","/assets/ChannelInfo-DysJi6LD.js","/assets/ChannelMenu--c0eFB_5.js","/assets/Connections-CVbAKCZq.js","/assets/Directory-B-3q0I4a.js","/assets/Events-41mKbtg0.js","/assets/ExpenseSettings-CfvqVKz2.js","/assets/Expenses-C1ePm5Lo.js","/assets/Invite-BPNxhuKl.js","/assets/MobileDrawer-YWjgal5q.js","/assets/RemoteApps-CPO1_1Or.js","/assets/Search-DAIywClF.js","/assets/Settings-DmCw6Nqx.js","/assets/SignInMethods-kHGBwGN4.js","/assets/demo-setup-BjzR27Cm.js","/assets/frame-EHKMGYxE.js","/assets/mailforward-DMxWDOrw.js","/assets/multi-B8m7lLOD.css","/assets/multi-BfhcV8S9.js","/assets/qrcode-BM5wubp8.js","/assets/remoteapps-KiwjAPeh.js","/assets/scan-DwyEUACV.js","/assets/styles-BVIeE8ej.js","/assets/styles-Cs-rZrjn.css","/assets/vendor-nostr-DK_5wyRB.js","/assets/vendor-react-C8eemRQC.js","/boot.js","/frame.html","/icons/app/towers-192.png","/index.html","/manifest.webmanifest"]
+const OWN = { '/index.html': FILES.find((f) => /\/multi-[^/]*\.js$/.test(f)), '/frame.html': FILES.find((f) => /\/frame-[^/]*\.js$/.test(f)) } // the file each page starts with
 
 // what a build before had already (a built file carries its content's name) is copied, only the rest is fetched: a phone may give it seconds
 const fill = async () => {
@@ -12,6 +13,9 @@ const fill = async () => {
     if (had) return c.put(f, had)
     const r = await fetch(new Request(f, { cache: 'no-cache' }))
     if (!r.ok) throw new Error(f)
+    // a page of another build (one came out in this very moment): not with these files. The browser finds that one's own sw.js next
+    const own = OWN[f]
+    if (own && !(await r.clone().text()).includes(own)) throw new Error('another build')
     await c.put(f, r)
   }))
 }
