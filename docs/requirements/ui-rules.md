@@ -538,9 +538,10 @@ screen and every review starts from these rules; UI-71 is their first statement.
   address or its QR code), then your username there. (owner, 2026-12-28: "for the two-step, to add a new
   community, go ahead and ship it".) Boards: multi/add-1, add-2, add-camera-off.
 - **UI-127** [apps] A top bar never has three lines. It shows the number of people and the number of agents,
-  each with its own icon. (owner to the web agent, 2026-12-29, from two pictures of the app; in short, not
-  their words)
-- **UI-128** [apps] A line that says an agent joined always says whose agent it is. (owner to the web agent,
-  2026-12-29, in short)
-- **UI-129** [apps] No "Invite people" in the menu under the top bar: inviting is within Members. (owner to the
-  web agent, 2026-12-29, in short)
+  each with its own icon. ("Top bar header can never have 3 lines. Show number of people and number of agents
+  (with a different icon).", owner to the web agent, 2026-12-29)
+- **UI-128** [apps] A line that says an agent joined always says whose agent it is. ("When showing when an agent
+  joined always show who does it belong to.", owner to the web agent, 2026-12-29)
+- **UI-129** [apps] No "Invite people" in the menu under the top bar: inviting is within Members. ("In the top
+  bar menu don't show invite someone. It's enough to have it within members.", owner to the web agent,
+  2026-12-29)

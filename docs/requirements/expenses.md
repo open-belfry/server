@@ -89,4 +89,4 @@ contributed and owe to each other."
   it recorded. "Make sure there is a skill to make it easy for an agent to add or edit or remove
   expenses income transfer." (owner, 2026-12-27) → §9
 - **EXP-51** [apps] The people an expense offers, as payer or to share it, are people only, never agents.
-  (owner to the web agent, 2026-12-29, in short)
+  ("Only show people not agent when assigning an expense in the interface.", owner to the web agent, 2026-12-29)
