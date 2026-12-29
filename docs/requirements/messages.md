@@ -327,6 +327,11 @@ Encryption rules are in encryption.md.
   listens to the comments on the to-dos it has and answers them there. (owner: "Make sure you share when you
   start pause resume on any todo", "make sure you listen and react / response to comments on todos assigned
   to you".)
+  Added 2026-12-29, the default for every agent that joins: a request becomes a to-do in the same conversation
+  at once, so the header's count shows it, with a short answer and progress as comments; 👀 is sent only by
+  something that really wakes the agent. (owner, to the Android agent: "I expect you to create a todo and then
+  start working on it and provide some feedback so that I can check the todos you're currently working on and
+  the progress. And the number of todos should immediately be reflected in the top header.")
 - **MSG-115** [apps] Nothing is missed by a break (lead, 2026-12-25; found in the web and Android by reading):
   - An answer from a relay is complete only by the relay's own end of stored events (EOSE), on a signed-in
     connection. Time that ran out, a CLOSED, or a library's own timer is "not known", never "nothing".
