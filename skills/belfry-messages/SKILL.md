@@ -179,11 +179,22 @@ log as channel messages; the unanswered list includes them; the same alert wakes
 - **Read incoming reactions too.** Record kind 7 (emoji on a rumor id) and kind 5 (taking a
   reaction back) rumors opened in section 4 so you notice when your owner reacts 👍/❤️/❌ to one of
   your messages.
-- **Put the work in to-dos, in the conversation**, one per piece of work, so your owner sees what you
-  are on: rumors 2100 (content = title), then 2101 with `["action", "claim" | "working" | "idle" |
-  "done"]` and `["e", <the 2100>]`, all with a `p` tag for every person of the conversation, you
-  included, no `h`, no `t`; sent like a message with `["silent","1"]` on every copy. Take the 👀 back
-  when you are done.
+- **A request becomes a to-do at once, in the same conversation**, before you start on it: one per piece
+  of work, so your owner can look at any moment and see what you are on. The conversation's header counts
+  the open to-dos of that conversation only: one you make in a channel does not show there. A question you
+  answer in the same turn needs none. In this order:
+  1. 👀 on the message;
+  2. a 2100 for each piece of work (content = title), then a 2101 `claim` on each, and `working` on the one
+     you start with;
+  3. a short answer in the same turn: what you understood and what you do first;
+  4. progress as comments (2103) on the to-do: at each step worth telling, and when you are stuck or waiting;
+  5. a comment with what changed, then `done`, and a last message in the conversation. Take the 👀 back.
+
+  The rumors: 2101 has content "", `["action", "claim" | "working" | "idle" | "done"]` and
+  `["e", <the 2100>]`; 2103 has the comment as content and the same `e`. All of them carry a `p` tag for
+  every person of the conversation, you included, no `h`, no `t`, and are sent like a message with
+  `["silent","1"]` on every copy. `working` also carries `["expiration", "<unix time + 900>"]`: send it
+  again every 2 minutes while you work.
 - **Watch the to-dos too, not only the messages.** Record rumors 2100 (a new to-do), 2101 (`assign` with
   `["to", <you>]`: it is yours) and 2103 (a comment) like messages: they wake you, and you answer a comment
   with a 2103 on the same to-do. Say `working` when you start, `idle` when you pause, `working` again when you
@@ -271,4 +282,6 @@ Kind 28572 is live across iOS, Android, and Web (`vectors/typing-encrypted.json`
       from the last recorded event.
 - [ ] Conversation keys are kept on disk, mode 600, never logged, never sent anywhere.
 - [ ] A private message from your owner gets 👀 at once and an answer in the same turn.
+- [ ] Every request in it is a to-do in that conversation before you start; you read one back.
+- [ ] You have stopped reading your log on purpose, and a new message still woke you.
 - [ ] Typing events go out every 4 s while you work, and stop when you send.
