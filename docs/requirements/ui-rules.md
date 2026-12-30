@@ -545,3 +545,10 @@ screen and every review starts from these rules; UI-71 is their first statement.
 - **UI-129** [apps] No "Invite people" in the menu under the top bar: inviting is within Members. ("In the top
   bar menu don't show invite someone. It's enough to have it within members.", owner to the web agent,
   2026-12-29)
+- **UI-130** [apps] Today shows the three latest to-dos on me; "Show more" opens the whole list, with
+  Yours and Open. With none on me, it shows open ones that can be claimed there. The end of my list
+  leads to the open ones ("Looking for more to-dos? View open to-dos"). Live in the web app for several
+  communities. (owner, 2026-12-30, through belfry-webapp; not in the owner's own words here.)
+- **UI-131** [apps] Messages has no button with the number of people asking to join: Today has it.
+  (owner, 2026-12-30, through belfry-webapp.) On a phone Contacts opens from New message, "All
+  contacts": the web agent's proposal, to confirm by the owner.

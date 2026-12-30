@@ -416,3 +416,8 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   belfry-webapp: "a first row of upcoming days swipable horizontally (also left to go back to
   previous days). Date range should filter events being shown below (just ignore end of date range
   as we want to be able to see events happening later than visible date range)")
+  A tap on a day selects it: the row stays where it is and the list begins at that day, whose heading
+  is there also without an event, with "No event" and, for a day that is not over, a link to create
+  one on that day. Moving the row lets go of the day. (owner, 2026-12-30, through belfry-webapp:
+  "Tapping on a day in the calendar view should select it and show the date subtitle even if there is
+  no event")
