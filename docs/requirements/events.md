@@ -408,3 +408,11 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   this ticket already buys only links. The event's own discount codes go with it
   (docs/sales.md §18.6); the discount of someone's own approved request doesn't, and the screen says so
   before paying.
+- **EV-121** [apps] Calendar starts with a row of days that moves sideways, back to earlier days
+  too. The first day on show decides what the list below starts with; events after the last day on
+  show are still listed. An event that is still running stands under the first day on show. An
+  invitation without an answer is a ring on its day. Live in the web app for several communities;
+  not in the communities' own chats, iPhone or Android. (owner, 2026-12-30, through
+  belfry-webapp: "a first row of upcoming days swipable horizontally (also left to go back to
+  previous days). Date range should filter events being shown below (just ignore end of date range
+  as we want to be able to see events happening later than visible date range)")
