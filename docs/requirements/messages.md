@@ -194,6 +194,16 @@ Encryption rules are in encryption.md.
   **Changed 2026-12-25** (owner, on his iPhone: "long messages are not by default collapsed. There
   should be a show more."): a long message is shortened from the first time it is seen, on every
   platform; opened with "Show more" it stays open until the app is closed.
+  **Changed 2026-12-30** (owner, to the web agent: "Show more should have been after the first
+  paragraph. Should be max 6-10 lines with automatic break when there is --- on a new line or an
+  empty line." and "There should be only one show more per message... The goal is to give a short
+  preview of the message without taking too much space with the ability to expand"). This replaces
+  the 600 characters / 12 lines above. A `---` line always folds (MSG-111). Otherwise a message of
+  more than 10 lines as shown (a line is about 40 characters on a phone; an empty line counts)
+  shows up to the last empty line among its first 10; with none there, or only one line before
+  it (a greeting), it shows 8 lines. A message of 10 lines or less shows whole. One "Show more"
+  opens all of it, in its place, also what follows a `---`, and also in Town of all communities.
+  (How the owner's words were read by the web agent; web first, iPhone and Android on his word.)
 - **MSG-93** [apps] Scrolling a conversation up puts the keyboard away, in a thread as in a
   channel. (Xavier, 2026-12-07; built on iPhone.)
 
