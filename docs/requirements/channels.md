@@ -570,9 +570,17 @@ home.
   comment in a todo and then marked it as done. I expect to see those two activities in the townsquare of the
   community it was in (unless the todo was in a group in which case I expect it to be in the feed of that
   group)." (owner, 2026-12-31.) Not built: the web and app.openbelfry.org show only messages in the town
-  square, and no app gives a comment a line.
+  square, and no app gives a comment a line. Go from the owner the same evening ("10. Yes"):
+  app.openbelfry.org first (UI-132). The lines are the activity lines of CH-85, folded from four, a comment
+  reads "<Name> commented on <to-do>: <its first words>", a tap opens the to-do, and a line never makes
+  anything unread. (the last sentence: lead, as proposed to the owner.)
 - **CH-140** [apps] Proposals are taken out of every + for now ("Remove proposals for now"). Those that exist
   stay readable and can be voted on; proposals for the website in #website are not touched. An announcement
   is for stewards only, "as a way to post a pinned message with special visibility and notification to all
   members" (its look: CH-95). Changes CH-137's "Channels keep both". app.openbelfry.org first (UI-132).
   (owner, 2026-12-31.)
+- **CH-141** [apps] An announcement stays at the top until a steward unpins it, and each person can take it
+  away for themselves: "Add a cross so people can dismiss it for themselves." (owner, 2026-12-31.) Seeing it
+  is not enough to make it leave. The cross hides it only for that person, on all their devices; the message
+  stays in its channel. Kept in the person's own encrypted settings, never visible to others.
+  (the last two sentences: lead.)

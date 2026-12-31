@@ -448,3 +448,8 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   editor opens and again right before saving. If a read is incomplete, or the form is no longer
   the one the editor opened with, nothing is saved: the app says why and offers a way forward
   (try again, or close and open it again).
+- **EV-125** [apps] An open event or meeting also appears as a card in the town square of its community
+  (owner, 2026-12-31: "If it's an open event/meeting it should just be in the townhall", then "yes" to the
+  card). It is the event card channels already have. A closed or private one, and one made in a private
+  group, is never posted there. One card per event: changing the event doesn't post another.
+  app.openbelfry.org first (UI-132).
