@@ -552,10 +552,12 @@ screen and every review starts from these rules; UI-71 is their first statement.
   leads to the open ones ("Looking for more to-dos? View open to-dos"). Live in the web app for several
   communities. (owner, 2026-12-30, through belfry-webapp; not in the owner's own words here.)
 - **UI-131** [apps] Messages has no button with the number of people asking to join: Today has it.
-  (owner, 2026-12-30, through belfry-webapp.) On a phone Contacts stands at the top of
-  Messages: under New message, "All contacts", it was too hidden. (owner, 2026-12-31.)
-  OPEN: later that day, of the iPhone app: "Why did you add a link to contacts?" The iPhone has it under
-  the plus of Messages and in All channels for now; app.openbelfry.org keeps its button until the owner says.
+  (owner, 2026-12-30, through belfry-webapp.)
+  "Contacts should only be when one needs to select someone eg to send a message to one or multiple people
+  and create a group, invite people, etc." So there is no Contacts button or row to browse: not in Messages,
+  All channels, New message or the round plus. The list of people opens inside the thing that needs someone
+  picked; everyone stays in the town square's Members. (owner, 2026-12-31, through belfry-ios; replaces the
+  button at the top of Messages of earlier that day.)
 - **UI-132** [apps] app.openbelfry.org is the reference for the iPhone and Android apps: "consider
   app.openbelfry.org as the html version of the Android and iPhone apps. So changes happen there first. Then
   each agent need to see how they can implement them while respecting the native requirements." A change to
