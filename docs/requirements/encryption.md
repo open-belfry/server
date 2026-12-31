@@ -342,3 +342,6 @@ approved." (owner, 2026-12-23.) Contract: docs/member-keys.md. Not built.
   written nowhere as a fact before ENC-106 and ENC-107 are built; and where the belfry's own software opens
   the message to do its work (an outside Nostr person, e-mail, an agent the belfry runs) the words must still
   say so (the lead, to be confirmed by the owner).
+- **ENC-119** [server] The groups relay refuses anything readable in a private group, whoever sends it: an old or
+  faulty app gets an error instead of posting in the clear. (owner's yes, 2026-12-31; infra/groups-relay/README.md,
+  patch 0007.)
