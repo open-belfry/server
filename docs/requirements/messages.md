@@ -387,3 +387,8 @@ Encryption rules are in encryption.md.
   added in a conversation between two people or in a group, and the people in it are invited from the start.
   In a group, whoever makes it can only take people off, not add others. (owner, 2026-12-27, review page.
   Not built; how a meeting in an encrypted conversation is written is to be worked out with the owner first.)
+- **MSG-117** [apps] The field for a message has the text, a paper clip, the microphone and send: no + and no word
+  for the kind. ("I'd remove the type from the bottom and add an attachment button icon before the microphone
+  to replace the plus button that shouldn't be there anymore.", owner, 2026-12-31, through belfry-webapp.) What
+  the + offered is behind "Add…" in the menu under the top bar: the web agent's proposal, to confirm by the
+  owner. app.openbelfry.org first (UI-132).

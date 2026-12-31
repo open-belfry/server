@@ -436,4 +436,9 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   communities are invited. All the data of that event should be in community 1 relay, but the data from
   community 2 members should also be in the relay of community 2." (owner, 2026-12-31.) This replaces one event
   per community and the list with several ticks (2026-12-30). The design is being worked out with the owner;
-  until it is built an event goes to one community, named in the title bar of the plus and changed there.
+  until it is built an event goes to one community.
+  How its communities are chosen: "The community should be defined like for creating a group. An event is after
+  all a group with a date time location. So it is when you select attendees/invitees that you get to filter
+  them by community and that the event gets assigned one or multiple communities (like for a new group). Don't
+  ask for the channel from that view. If it's an open event/meeting it should just be in the townhall of the
+  different communities attached to the event." (owner, 2026-12-31, through belfry-webapp.)
