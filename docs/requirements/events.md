@@ -442,3 +442,9 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   them by community and that the event gets assigned one or multiple communities (like for a new group). Don't
   ask for the channel from that view. If it's an open event/meeting it should just be in the townhall of the
   different communities attached to the event." (owner, 2026-12-31, through belfry-webapp.)
+- **EV-124** [apps] Changing an event's questions never overwrites another host's (found by Friedger,
+  chat PR 5; web live 2026-12-31; the phones when they get the editor). The questions are one form
+  (kind 30168) that is replaced whole, so an app reads it from the relay, signed in, before the
+  editor opens and again right before saving. If a read is incomplete, or the form is no longer
+  the one the editor opened with, nothing is saved: the app says why and offers a way forward
+  (try again, or close and open it again).
