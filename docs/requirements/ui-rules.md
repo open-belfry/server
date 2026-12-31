@@ -469,6 +469,8 @@ screen and every review starts from these rules; UI-71 is their first statement.
     owner's pictures.)
   - "If a section has no content, don't show it." No line that says that nothing is there; the
     empty to-do is always there, so Today is never blank.
+  In the app for several communities, and so in the phone apps that follow it (UI-132), Today has no
+  empty first row: the round plus opens on a to-do there. (lead, 2026-12-31; to confirm by the owner.)
 - **UI-112** [apps, new design] "In today, top right my avatar should open my profile. Then from there
   a settings icon to go to my account settings." My accounts and other belfries are reached from the
   settings. (owner, 2026-12-24)
@@ -552,6 +554,8 @@ screen and every review starts from these rules; UI-71 is their first statement.
 - **UI-131** [apps] Messages has no button with the number of people asking to join: Today has it.
   (owner, 2026-12-30, through belfry-webapp.) On a phone Contacts stands at the top of
   Messages: under New message, "All contacts", it was too hidden. (owner, 2026-12-31.)
+  OPEN: later that day, of the iPhone app: "Why did you add a link to contacts?" The iPhone has it under
+  the plus of Messages and in All channels for now; app.openbelfry.org keeps its button until the owner says.
 - **UI-132** [apps] app.openbelfry.org is the reference for the iPhone and Android apps: "consider
   app.openbelfry.org as the html version of the Android and iPhone apps. So changes happen there first. Then
   each agent need to see how they can implement them while respecting the native requirements." A change to
@@ -560,3 +564,9 @@ screen and every review starts from these rules; UI-71 is their first statement.
   only on the owner's word. (owner, 2026-12-31.)
 - **UI-133** [apps] The to-do list opens on "Nobody" only when some to-dos have no one on them. (owner,
   2026-12-31.)
+- **UI-134** [apps] The places of the bottom bar have one and the same top bar: the place's name at the
+  left with the community under it, the own picture at the right. Choosing something within a place (a
+  channel in Town) changes nothing about where the title stands. Today has no search. The calendar's row of
+  days follows the finger freely. (owner, 2026-12-31, to the iPhone agent: "Why is there a search in today?
+  I can't I properly swipe the calendar horizontally? … Why is townsquare title centered but not once a
+  channel is selected? Lot of inconsistencies.")
