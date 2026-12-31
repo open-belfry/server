@@ -571,3 +571,8 @@ home.
   community it was in (unless the todo was in a group in which case I expect it to be in the feed of that
   group)." (owner, 2026-12-31.) Not built: the web and app.openbelfry.org show only messages in the town
   square, and no app gives a comment a line.
+- **CH-140** [apps] Proposals are taken out of every + for now ("Remove proposals for now"). Those that exist
+  stay readable and can be voted on; proposals for the website in #website are not touched. An announcement
+  is for stewards only, "as a way to post a pinned message with special visibility and notification to all
+  members" (its look: CH-95). Changes CH-137's "Channels keep both". app.openbelfry.org first (UI-132).
+  (owner, 2026-12-31.)

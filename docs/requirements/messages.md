@@ -204,6 +204,8 @@ Encryption rules are in encryption.md.
   it (a greeting), it shows 8 lines. A message of 10 lines or less shows whole. One "Show more"
   opens all of it, in its place, also what follows a `---`, and also in Town of all communities.
   (How the owner's words were read by the web agent; web first, iPhone and Android on his word.)
+  iPhone and Android shorten the same way as app.openbelfry.org; the communities' own chats not yet. (owner,
+  2026-12-31.)
 - **MSG-93** [apps] Scrolling a conversation up puts the keyboard away, in a thread as in a
   channel. (Xavier, 2026-12-07; built on iPhone.)
 

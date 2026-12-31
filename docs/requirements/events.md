@@ -429,7 +429,11 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   is one, then it goes quick (show a preview to confirm or edit details)."; 2026-12-31, through
   belfry-webapp: "Go ahead and implement that. Ignore and delete the new canvas for adding events, the
   canvas with input types is much better including for adding events.")
-- **EV-123** [apps for several communities] One event goes to one community, named in the title bar of
-  the plus and changed there. TO CONFIRM by the owner: this is belfry-webapp's reading of the canvas
-  with input types. It replaces the list of communities with several ticks asked for the day before
-  (owner, 2026-12-30: "Multiple selections possible. Default to last one the user added an event to.").
+- **EV-123** [apps for several communities] An event exists ONCE, also when several communities are in it, so
+  that its details are changed once: "the event should be there once but published on multiple relays. So that
+  we can update the event details once. But indeed there should be a way to have a global chat for the event
+  and one per relay/community. … I could see a public event organized by community 1 where different
+  communities are invited. All the data of that event should be in community 1 relay, but the data from
+  community 2 members should also be in the relay of community 2." (owner, 2026-12-31.) This replaces one event
+  per community and the list with several ticks (2026-12-30). The design is being worked out with the owner;
+  until it is built an event goes to one community, named in the title bar of the plus and changed there.

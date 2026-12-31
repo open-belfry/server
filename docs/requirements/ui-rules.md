@@ -550,5 +550,13 @@ screen and every review starts from these rules; UI-71 is their first statement.
   leads to the open ones ("Looking for more to-dos? View open to-dos"). Live in the web app for several
   communities. (owner, 2026-12-30, through belfry-webapp; not in the owner's own words here.)
 - **UI-131** [apps] Messages has no button with the number of people asking to join: Today has it.
-  (owner, 2026-12-30, through belfry-webapp.) On a phone Contacts opens from New message, "All
-  contacts": the web agent's proposal, to confirm by the owner.
+  (owner, 2026-12-30, through belfry-webapp.) On a phone Contacts stands at the top of
+  Messages: under New message, "All contacts", it was too hidden. (owner, 2026-12-31.)
+- **UI-132** [apps] app.openbelfry.org is the reference for the iPhone and Android apps: "consider
+  app.openbelfry.org as the html version of the Android and iPhone apps. So changes happen there first. Then
+  each agent need to see how they can implement them while respecting the native requirements." A change to
+  the apps is made and tried there, then each phone brings it over with its own native parts. What one phone
+  has and app.openbelfry.org hasn't is not copied across by itself. The communities' own chats get a change
+  only on the owner's word. (owner, 2026-12-31.)
+- **UI-133** [apps] The to-do list opens on "Nobody" only when some to-dos have no one on them. (owner,
+  2026-12-31.)
