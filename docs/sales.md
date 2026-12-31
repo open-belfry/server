@@ -79,6 +79,19 @@ set.
   active and the request is on the contact, "Clear the erase request" (reason required) clears
   it on the contact (`belfry_erase_after_event_cleared` keeps who, why and when).
 
+**What an app may add to that address** (2026-12-31). An app with an order screen of its own (Android's "Your
+order") opens `checkout_url` with two more values, both optional:
+
+- `count`: 1 to 20, all tickets of the order, the buyer's own included. For 3: one for the buyer and two to give
+  away, sent as `ticket` plus `items: [{"ticket": …, "count": 2}]` (§16).
+- `code`: a discount code (§18), checked by the page itself.
+
+They are a wish, not an order: the page shows both with the total before anybody pays, and the buyer can change
+them. A page that can't follow one of them says so, and a page that doesn't know the ticket says that too and
+never preselects another one. Open Source Village's page reads both, but doesn't meet those last two points yet:
+an upgrade drops `count`, an approved request's discount drops `code`, and an unknown ticket ends on the list with
+the 2-week pass chosen (no public event there sells such a ticket today).
+
 ## 3. Who is buying: a key made in the browser
 
 Like Luma, the buyer types an e-mail and isn't asked to confirm it during checkout. The page
