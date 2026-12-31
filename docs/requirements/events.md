@@ -421,20 +421,15 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   one on that day. Moving the row lets go of the day. (owner, 2026-12-30, through belfry-webapp:
   "Tapping on a day in the calendar view should select it and show the date subtitle even if there is
   no event")
-- **EV-122** [apps] Adding an event asks first only whether it has a web page, with Next. With one, its
-  details are read and shown as a preview to confirm or edit; without one, or when nothing can be read,
-  the details are filled in by hand. The button is at the bottom and says Add, not Create. Live in the
-  web app for several communities; not in the communities' own chats, iPhone or Android. (owner,
-  2026-12-30, through belfry-webapp: "Create should be a button at the bottom. Not top right. Community
-  selection shouldn't be as a popover but as a question in the form. It shouldn't be create but add.
-  First only ask the question about the website url with a next button. Because if there is one, then it
-  goes quick (show a preview to confirm or edit details).")
-- **EV-123** [apps for several communities] Which community an event is for is a question in that form.
-  (owner, 2026-12-30, on the canvas, through belfry-webapp: "Show this as a list of communities with
-  their logo and name and number of members. Multiple selections possible. Default to last one the user
-  added an event to.")
-  belfry-webapp's choices in building it, not confirmed by the owner: each ticked community gets its own
-  separate event (own address, answers, chat and copy of the picture), tied to nothing in the others;
-  "last one" is the community of the person's own newest event, meetings not counted, and with none
-  nothing is ticked and the button is off; one community opens its event, several lead back to Calendar
-  with "Added to X and Y."
+- **EV-122** [apps] In the app for all communities an event is added from the round plus: first the
+  address of its web page, then a preview with Edit details, or Create a new event. When nothing can be
+  read, the details are filled in by hand. The word is Add, not Create. Live on app.openbelfry.org
+  since 2026-12-31; not in the communities' own chats, iPhone or Android. (owner, 2026-12-30, through
+  belfry-webapp: "First only ask the question about the website url with a next button. Because if there
+  is one, then it goes quick (show a preview to confirm or edit details)."; 2026-12-31, through
+  belfry-webapp: "Go ahead and implement that. Ignore and delete the new canvas for adding events, the
+  canvas with input types is much better including for adding events.")
+- **EV-123** [apps for several communities] One event goes to one community, named in the title bar of
+  the plus and changed there. TO CONFIRM by the owner: this is belfry-webapp's reading of the canvas
+  with input types. It replaces the list of communities with several ticks asked for the day before
+  (owner, 2026-12-30: "Multiple selections possible. Default to last one the user added an event to.").
