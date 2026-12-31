@@ -64,3 +64,17 @@ ENC-114. For a group whose metadata says `private`, a 9002 without the `private`
 is refused ("restricted: a private group stays private"), whoever signs it, the groups key included. The
 relay replaces a group's metadata as a whole, so an edit that only leaves the tag out would have opened
 the group too. A public group may still become private. Tests: `zooid/private_test.go` in the patch.
+
+### 0007: an encrypted group takes nothing people could read (2026-12-31)
+
+On encryption format 3 (`ENCRYPTED_FORMAT=3`, rendered as `[groups] encrypted_private`) a group whose metadata
+says `private` takes only the encryption's own kinds (8571, 8572, 28572) and what the relay or the belfry has to
+read: membership and metadata (9000, 9001, 9002, 9005, 9007, 9008, 9021, 9022), a deletion without words (5), the
+belfry's labels and a member's vouch (1985), the inbox setting and the read mark (30078). The one list is
+`encryptedGroupKinds` in `zooid/encrypted.go`. Everything else is refused, whoever signs it: "restricted: this
+group is encrypted". An event with several `h` tags is refused when any of them names a private group.
+
+Known limits: an event without any `h` (a hand-made reaction with only `e`) belongs to no group and passes; the
+answer in a 9021 and the words of a vouch stay readable; the import API (groups key only) isn't checked. Off on
+format 1: `infra/scripts/smoke.sh` writes readable messages in a private group (`agentcheck.py`) and fails with it on.
+Tests: `zooid/encrypted_test.go` in the patch.

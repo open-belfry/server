@@ -1103,6 +1103,7 @@ services:
       GROUPS_RELAY_URL: ${GROUPS_RELAY_URL:-ws://localhost:3190}
       GROUPS_API_PUBKEY: ${GROUPS_API_PUBKEY:?run scripts/gen-secrets.sh}
       GROUPS_RELAY_NAME: ${COMMUNITY_NAME:-Open Source Village}
+      ENCRYPTED_FORMAT: ${ENCRYPTED_FORMAT:-1}
       GROUPS_BRAND_ICON: ${ONBOARDING_PUBLIC_URL:-http://localhost:8100}/brand/apps/groups-192.png
     group_add: *secret-group
     secrets: [groups_relay_nsec, zooid_db_password]

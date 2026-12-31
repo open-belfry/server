@@ -526,3 +526,37 @@ screen and every review starts from these rules; UI-71 is their first statement.
   invitation link. "No list". (owner, 2026-12-27.)
 - **UI-124** [app.openbelfry.org] The app's icon: two or three bell towers, as it stands for several
   communities. To be drawn. (owner, 2026-12-27.)
+- **UI-125** [apps] Your profile across communities. The first community you joined is your home base, and the
+  profile there is your default one. In another community nothing is copied by itself: where you edit your
+  profile for the first time, the app offers "Copy my profile from <first community>" (name, words, picture),
+  and Save writes it there. An edit changes the community it is made in, no other. The face at the top right
+  opens Me, and from there the app's settings with Update. Each community's page writes with its own key; no
+  belfry learns of the others, and the picture is prepared anew for each (PRIV-56). (owner, 2026-12-28: "The very
+  first [community] you join is kind of your home base. That's your default profile. And then whenever you join
+  another community, you get to copy that profile. But … that shouldn't be automatic.")
+- **UI-126** [apps] Adding a community takes two steps, the same as the very first start: the community (its
+  address or its QR code), then your username there. (owner, 2026-12-28: "for the two-step, to add a new
+  community, go ahead and ship it".) Boards: multi/add-1, add-2, add-camera-off.
+- **UI-127** [apps] A top bar never has three lines. It shows the number of people and the number of agents,
+  each with its own icon. ("Top bar header can never have 3 lines. Show number of people and number of agents
+  (with a different icon).", owner to the web agent, 2026-12-29)
+- **UI-128** [apps] A line that says an agent joined always says whose agent it is. ("When showing when an agent
+  joined always show who does it belong to.", owner to the web agent, 2026-12-29)
+- **UI-129** [apps] No "Invite people" in the menu under the top bar: inviting is within Members. ("In the top
+  bar menu don't show invite someone. It's enough to have it within members.", owner to the web agent,
+  2026-12-29)
+- **UI-130** [apps] Today shows the three latest to-dos on me; "Show more" opens the whole list, with
+  Yours and Open. With none on me, it shows open ones that can be claimed there. The end of my list
+  leads to the open ones ("Looking for more to-dos? View open to-dos"). Live in the web app for several
+  communities. (owner, 2026-12-30, through belfry-webapp; not in the owner's own words here.)
+- **UI-131** [apps] Messages has no button with the number of people asking to join: Today has it.
+  (owner, 2026-12-30, through belfry-webapp.) On a phone Contacts stands at the top of
+  Messages: under New message, "All contacts", it was too hidden. (owner, 2026-12-31.)
+- **UI-132** [apps] app.openbelfry.org is the reference for the iPhone and Android apps: "consider
+  app.openbelfry.org as the html version of the Android and iPhone apps. So changes happen there first. Then
+  each agent need to see how they can implement them while respecting the native requirements." A change to
+  the apps is made and tried there, then each phone brings it over with its own native parts. What one phone
+  has and app.openbelfry.org hasn't is not copied across by itself. The communities' own chats get a change
+  only on the owner's word. (owner, 2026-12-31.)
+- **UI-133** [apps] The to-do list opens on "Nobody" only when some to-dos have no one on them. (owner,
+  2026-12-31.)

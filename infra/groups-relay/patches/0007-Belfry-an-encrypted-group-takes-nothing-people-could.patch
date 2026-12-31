@@ -1,0 +1,442 @@
+From c1a23716d22312027638b03609c618a09e0fb231 Mon Sep 17 00:00:00 2001
+From: Belfry <belfry@localhost>
+Date: Thu, 31 Dec 2026 07:24:42 +0100
+Subject: [PATCH] Belfry: an encrypted group takes nothing people could read
+
+With [groups] encrypted_private = true, a group whose metadata says `private` refuses every
+event but those of the list in encrypted.go, whoever signs it, when any `h` tag names it.
+
+Co-Authored-By: Claude Code <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01VBwxbHakpn87bGAgr3M5Ak
+---
+ zooid/config.go         |   3 +
+ zooid/encrypted.go      |  82 ++++++++++++
+ zooid/encrypted_test.go | 285 ++++++++++++++++++++++++++++++++++++++++
+ zooid/instance.go       |   9 +-
+ 4 files changed, 378 insertions(+), 1 deletion(-)
+ create mode 100644 zooid/encrypted.go
+ create mode 100644 zooid/encrypted_test.go
+
+diff --git a/zooid/config.go b/zooid/config.go
+index af7182e..6420db2 100644
+--- a/zooid/config.go
++++ b/zooid/config.go
+@@ -69,6 +69,9 @@ type Config struct {
+ 		// apply before they have anything here). Such a request never admits by itself: an admin
+ 		// decides (9000 / 9001). The relay owner may also hand in someone else's signed request.
+ 		Applicants bool `toml:"applicants" json:"applicants"`
++		// EncryptedPrivate refuses events people could read in a group whose metadata says
++		// `private`: such a group is end-to-end encrypted (see encrypted.go for what still goes in).
++		EncryptedPrivate bool `toml:"encrypted_private" json:"encrypted_private"`
+ 	} `toml:"groups" json:"groups"`
+ 
+ 	Push struct {
+diff --git a/zooid/encrypted.go b/zooid/encrypted.go
+new file mode 100644
+index 0000000..c637b0c
+--- /dev/null
++++ b/zooid/encrypted.go
+@@ -0,0 +1,82 @@
++package zooid
++
++import (
++	"slices"
++	"strings"
++
++	"fiatjaf.com/nostr"
++)
++
++// Belfry: what people say in a private group is end-to-end encrypted by their apps. With
++// [groups] encrypted_private = true the relay refuses an event people could read there, whoever
++// signs it: an app that is out of date, or wrong about the group, can't put it in the clear.
++
++const refusedInEncryptedGroup = "restricted: this group is encrypted"
++
++// encryptedGroupKinds is every kind a private group still takes, and on what condition (nil:
++// always). It is the apps' list of docs/encrypted.md §16.9: the encryption itself, and what the
++// relay or the belfry has to read. The relay's own 39000-39003 never come in this way.
++var encryptedGroupKinds = map[nostr.Kind]func(g *GroupStore, event nostr.Event) bool{
++	8571:  nil, // a group key, sealed for each device
++	8572:  nil, // an encrypted message
++	28572: nil, // typing, encrypted (ephemeral)
++
++	nostr.KindSimpleGroupPutUser:      nil, // 9000
++	nostr.KindSimpleGroupRemoveUser:   nil, // 9001
++	nostr.KindSimpleGroupEditMetadata: nil, // 9002
++	nostr.KindSimpleGroupDeleteEvent:  nil, // 9005
++	nostr.KindSimpleGroupCreateGroup:  nil, // 9007
++	nostr.KindSimpleGroupDeleteGroup:  nil, // 9008
++	nostr.KindSimpleGroupJoinRequest:  nil, // 9021
++	nostr.KindSimpleGroupLeaveRequest: nil, // 9022
++
++	// 5: the relay reads which events go; no words, and no tag but those our apps write
++	nostr.KindDeletion: func(g *GroupStore, event nostr.Event) bool {
++		return event.Content == "" && !slices.ContainsFunc(event.Tags, func(tag nostr.Tag) bool {
++			return len(tag) == 0 || !slices.Contains([]string{"e", "a", "k", "h", "client"}, tag[0])
++		})
++	},
++
++	// labels: the belfry's own (its groups key owns this relay), and a member's vouch
++	nostr.KindLabel: func(g *GroupStore, event nostr.Event) bool {
++		return g.Config.IsOwner(event.PubKey) || event.Tags.FindWithValue("L", "belfry/vouch") != nil
++	},
++
++	// settings the belfry reads, and how far a member has read
++	nostr.KindApplicationSpecificData: func(g *GroupStore, event nostr.Event) bool {
++		d := event.Tags.Find("d")
++
++		return d != nil && (strings.HasPrefix(d[1], "belfry:inbox:") || strings.HasPrefix(d[1], "seen:"))
++	},
++}
++
++func (g *GroupStore) allowedInEncryptedGroup(event nostr.Event) bool {
++	condition, listed := encryptedGroupKinds[event.Kind]
++
++	return listed && (condition == nil || condition(g, event))
++}
++
++// CheckEncrypted refuses an event people could read when any of its `h` tags names a private
++// group: a query by `#h` finds it under each of them. Only what clients send comes by here
++// (Instance.onEvent), never what the relay signs and stores itself.
++func (g *GroupStore) CheckEncrypted(event nostr.Event) string {
++	if !g.Config.Groups.Enabled || !g.Config.Groups.EncryptedPrivate || g.allowedInEncryptedGroup(event) {
++		return ""
++	}
++
++	private := func(tag nostr.Tag) bool {
++		if len(tag) < 2 || tag[0] != "h" {
++			return false
++		}
++
++		meta, found := g.GetMetadata(tag[1])
++
++		return found && HasTag(meta.Tags, "private")
++	}
++
++	if slices.ContainsFunc(event.Tags, private) {
++		return refusedInEncryptedGroup
++	}
++
++	return ""
++}
+diff --git a/zooid/encrypted_test.go b/zooid/encrypted_test.go
+new file mode 100644
+index 0000000..a7b4749
+--- /dev/null
++++ b/zooid/encrypted_test.go
+@@ -0,0 +1,285 @@
++package zooid
++
++import (
++	"fmt"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"fiatjaf.com/nostr"
++	"fiatjaf.com/nostr/khatru"
++)
++
++// Belfry: with [groups] encrypted_private a private group takes nothing people could read.
++
++type encryptedFixture struct {
++	*testing.T
++	instance                        *Instance
++	member, admin, belfry, stranger nostr.SecretKey
++	at                              nostr.Timestamp
++}
++
++func newEncryptedFixture(t *testing.T) *encryptedFixture {
++	t.Helper()
++	instance := createTestInstance()
++	instance.Config.Groups.Enabled = true
++	instance.Config.Groups.EncryptedPrivate = true
++	instance.Relay.OnEvent = instance.OnEvent
++	instance.Relay.StoreEvent = instance.StoreEvent
++	instance.Relay.ReplaceEvent = instance.ReplaceEvent
++	instance.Relay.OnEventSaved = instance.OnEventSaved
++	instance.Relay.OnEphemeralEvent = instance.OnEphemeralEvent
++
++	// createTestInstance makes the owner's key the relay's own too; on a belfry they are two
++	// keys: the owner is the groups key
++	belfry := nostr.Generate()
++	instance.Config.Info.Pubkey = belfry.Public().Hex()
++
++	f := &encryptedFixture{T: t, instance: instance, belfry: belfry,
++		member: nostr.Generate(), admin: nostr.Generate(), stranger: nostr.Generate(), at: nostr.Now() - 100}
++
++	for h, tags := range map[string][]string{
++		"house": {"private", "closed"}, "circle": {"private", "open"},
++		"closed": {"public", "closed"}, "open": {"public", "open"},
++	} {
++		createGroup(t, instance, h, tags...)
++		for _, key := range []nostr.SecretKey{f.member, f.admin} {
++			if err := instance.Groups.AddMember(h, key.Public()); err != nil {
++				t.Fatal(err)
++			}
++		}
++	}
++	for _, key := range []nostr.SecretKey{f.member, f.admin, f.stranger, f.belfry} {
++		if err := instance.Management.AllowPubkey(key.Public()); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if err := instance.Management.AssignMethod(f.admin.Public(), GROUP_ADMIN_METHOD); err != nil {
++		t.Fatal(err)
++	}
++
++	return f
++}
++
++// send takes an event the way the relay takes one from a websocket, up to its storage or its
++// broadcast, and returns the refusal.
++func (f *encryptedFixture) send(by nostr.SecretKey, event nostr.Event) string {
++	f.Helper()
++	f.at++
++	event.CreatedAt = f.at
++	if err := event.Sign(by); err != nil {
++		f.Fatal(err)
++	}
++	_, err := f.instance.Relay.AddEvent(khatru.ForceSetAuthed(f.Context(), by.Public()), event)
++	if err != nil {
++		return err.Error()
++	}
++
++	return ""
++}
++
++func (f *encryptedFixture) expect(by nostr.SecretKey, event nostr.Event, want string) {
++	f.Helper()
++	if got := f.send(by, event); got != want {
++		f.Errorf("kind %d %v: %q, want %q", event.Kind, event.Tags, got, want)
++	}
++}
++
++func (f *encryptedFixture) writers() map[string]nostr.SecretKey {
++	return map[string]nostr.SecretKey{"member": f.member, "admin": f.admin, "groups key": f.belfry}
++}
++
++var readableKinds = []nostr.Kind{9, 1111, 7, 1010, 2100, 2101, 2102, 2103, 2110, 30023, 31925, 1068, 1018, 20100, 38576, 16, 1059, 9009, 9010}
++
++func TestEncryptedGroup_RefusesWhatPeopleCouldRead(t *testing.T) {
++	f := newEncryptedFixture(t)
++
++	for who, key := range f.writers() {
++		for _, kind := range readableKinds {
++			event := func(h string) nostr.Event {
++				return nostr.Event{Kind: kind, Content: "hello", Tags: nostr.Tags{{"d", "x"}, {"h", h}}}
++			}
++			want := refusedInEncryptedGroup
++			moderation := kind == 9009 || kind == 9010
++			if moderation && who == "member" {
++				want = "restricted: you are not authorized to manage groups"
++			}
++			t.Run(fmt.Sprintf("%s/%d", who, kind), func(t *testing.T) {
++				g := *f
++				g.T = t
++				g.expect(key, event("house"), want)
++				g.expect(key, event("circle"), want)
++				if moderation && who == "member" {
++					return
++				}
++				g.expect(key, event("closed"), "")
++				g.expect(key, event("open"), "")
++				f.instance.Config.Groups.EncryptedPrivate = false
++				g.expect(key, event("house"), "")
++				f.instance.Config.Groups.EncryptedPrivate = true
++				f.at = g.at
++			})
++		}
++	}
++}
++
++func TestEncryptedGroup_TakesItsList(t *testing.T) {
++	f := newEncryptedFixture(t)
++	h := nostr.Tag{"h", "house"}
++	id := strings.Repeat("ab", 32)
++	person := nostr.Tag{"p", nostr.Generate().Public().Hex()}
++
++	for _, key := range f.writers() {
++		for _, event := range []nostr.Event{
++			{Kind: 8571, Tags: nostr.Tags{h, {"d", id}}, Content: "sealed"},
++			{Kind: 8572, Tags: nostr.Tags{h, {"d", id}}, Content: "sealed"},
++			{Kind: 28572, Tags: nostr.Tags{h, {"d", id}}, Content: "sealed"},
++			{Kind: 5, Tags: nostr.Tags{h, {"e", id}}},
++			{Kind: 5, Tags: nostr.Tags{h, {"e", id}, {"k", "7"}, {"client", "belfry-ios"}}},
++			{Kind: 5, Tags: nostr.Tags{h, {"e", id}, {"a", "30078:" + id + ":drop:x"}, {"client", "osv-village"}}},
++			{Kind: 1985, Tags: nostr.Tags{h, {"L", "belfry/vouch"}, {"l", "vouch", "belfry/vouch"}, {"e", id}}},
++			{Kind: 30078, Tags: nostr.Tags{h, {"d", "belfry:inbox:house"}}, Content: `{"on":true}`},
++			{Kind: 30078, Tags: nostr.Tags{h, {"d", "seen:house"}}},
++		} {
++			f.expect(key, event, "")
++		}
++	}
++
++	// moderation: the admin and the groups key
++	for _, key := range []nostr.SecretKey{f.admin, f.belfry} {
++		for _, event := range []nostr.Event{
++			{Kind: 9000, Tags: nostr.Tags{h, person}},
++			{Kind: 9001, Tags: nostr.Tags{h, person}},
++			{Kind: 9002, Tags: nostr.Tags{h, {"name", "House"}, {"private"}, {"closed"}}},
++			{Kind: 9005, Tags: nostr.Tags{h, {"e", id}}},
++		} {
++			f.expect(key, event, "")
++		}
++	}
++
++	f.expect(f.stranger, nostr.Event{Kind: 9021, Tags: nostr.Tags{h}, Content: "May I?"}, "")
++	f.expect(f.member, nostr.Event{Kind: 9022, Tags: nostr.Tags{h}}, "")
++
++	// a private group's whole life, its metadata as private from the first event
++	f.expect(f.belfry, nostr.Event{Kind: 9007, Tags: nostr.Tags{{"h", "new"}, {"closed"}, {"private"}}}, "")
++	f.expect(f.belfry, nostr.Event{Kind: 9, Tags: nostr.Tags{{"h", "new"}}, Content: "hello"}, refusedInEncryptedGroup)
++	f.expect(f.belfry, nostr.Event{Kind: 9008, Tags: nostr.Tags{{"h", "new"}}}, "")
++
++	// the relay's own events are signed and stored without a question
++	if err := f.instance.Groups.UpdateMembersList("house"); err != nil {
++		t.Fatal(err)
++	}
++	if err := f.instance.Groups.UpdateAdminsList("house"); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func TestEncryptedGroup_ConditionsOfItsList(t *testing.T) {
++	f := newEncryptedFixture(t)
++	h := nostr.Tag{"h", "house"}
++	id := strings.Repeat("ab", 32)
++	label := func(space string) nostr.Event {
++		return nostr.Event{Kind: 1985, Tags: nostr.Tags{h, {"L", space}, {"l", "x", space}, {"e", id}}}
++	}
++
++	for _, space := range []string{"belfry/pin", "belfry/inbox", "belfry/action", "belfry/mail-sender", "belfry/group-role"} {
++		f.expect(f.belfry, label(space), "")
++		f.expect(f.member, label(space), refusedInEncryptedGroup)
++		f.expect(f.admin, label(space), refusedInEncryptedGroup)
++	}
++
++	for _, key := range f.writers() {
++		for _, event := range []nostr.Event{
++			{Kind: 5, Tags: nostr.Tags{h, {"e", id}}, Content: "because of the party"},
++			{Kind: 5, Tags: nostr.Tags{h, {"e", id}, {"reason", "the party"}}},
++			{Kind: 5, Tags: nostr.Tags{h, {"e", id}, {"p", id}}},
++			{Kind: 5, Tags: nostr.Tags{h, {"e", id}, {}}},
++			{Kind: 30078, Tags: nostr.Tags{h, {"d", "belfry:web:house"}}},
++			{Kind: 30078, Tags: nostr.Tags{h, {"d", "belfry:inbox"}}},
++			{Kind: 30078, Tags: nostr.Tags{h, {"d", "drop:token"}}},
++			{Kind: 30078, Tags: nostr.Tags{h}},
++		} {
++			f.expect(key, event, refusedInEncryptedGroup)
++			event.Tags = append(nostr.Tags{{"h", "closed"}}, event.Tags[1:]...)
++			f.expect(key, event, "")
++		}
++	}
++}
++
++func TestEncryptedGroup_AnyOfItsTags(t *testing.T) {
++	f := newEncryptedFixture(t)
++
++	for _, tags := range []nostr.Tags{
++		{{"h", "open"}, {"h", "house"}},
++		{{"h", "house"}, {"h", "open"}},
++		{{"h", ""}, {"h", "house"}},
++		{{"h"}, {"h", "house"}},
++		{{"h", "open"}, {"t", "x"}, {"h", "closed"}, {"h", "circle"}},
++	} {
++		for _, kind := range []nostr.Kind{9, 20100} {
++			f.expect(f.member, nostr.Event{Kind: kind, Tags: tags, Content: "hello"}, refusedInEncryptedGroup)
++		}
++		f.expect(f.member, nostr.Event{Kind: 8572, Tags: tags, Content: "sealed"}, "")
++	}
++	f.expect(f.member, nostr.Event{Kind: 9, Tags: nostr.Tags{{"h", "open"}, {"h", "closed"}, {"h", "nowhere"}}}, "")
++	f.expect(f.member, nostr.Event{Kind: 9, Tags: nostr.Tags{{"t", "x"}}}, "")
++}
++
++// Who is refused today for another reason hears the same as before, setting on or off.
++func TestEncryptedGroup_TellsStrangersNothing(t *testing.T) {
++	f := newEncryptedFixture(t)
++	createGroup(t, f.instance, "secret", "private", "hidden", "closed")
++	outsider := nostr.Generate() // no member of the relay
++
++	for _, on := range []bool{false, true} {
++		f.instance.Config.Groups.EncryptedPrivate = on
++		say := func(h string) nostr.Event {
++			return nostr.Event{Kind: 9, Tags: nostr.Tags{{"h", h}}, Content: "hello"}
++		}
++		f.expect(f.stranger, say("house"), "restricted: you are not a member of that group")
++		f.expect(f.stranger, say("closed"), "restricted: you are not a member of that group")
++		f.expect(f.stranger, say("secret"), "invalid: group not found")
++		f.expect(f.stranger, say("nowhere"), "invalid: group not found")
++		for _, h := range []string{"house", "secret", "open", "nowhere"} {
++			f.expect(outsider, say(h), "restricted: you are not a member of this relay")
++		}
++	}
++}
++
++// Zap receipts and gift wraps skip the author's checks for their recipient's sake; not into an
++// encrypted group. Elsewhere they still do.
++func TestEncryptedGroup_NoWayAround(t *testing.T) {
++	f := newEncryptedFixture(t)
++	oneTime := nostr.Generate()
++	receipt := func(h string) nostr.Event {
++		return nostr.Event{Kind: nostr.KindZap, Tags: nostr.Tags{{"p", f.member.Public().Hex()}, {"h", h}}, Content: "hello"}
++	}
++
++	f.expect(oneTime, receipt("open"), "")
++	f.expect(oneTime, receipt("house"), "restricted: you are not a member of this relay")
++	f.expect(f.member, receipt("house"), refusedInEncryptedGroup)
++	f.expect(oneTime, nostr.Event{Kind: nostr.KindGiftWrap, Tags: nostr.Tags{{"p", f.member.Public().Hex()}}}, "")
++}
++
++func TestEncryptedGroup_Setting(t *testing.T) {
++	load := func(line string) bool {
++		t.Helper()
++		path := filepath.Join(t.TempDir(), "groups.toml")
++		key := nostr.Generate()
++		text := fmt.Sprintf("host = \"x.org\"\nschema = \"x\"\nsecret = \"%x\"\n[info]\npubkey = \"%s\"\n[groups]\nenabled = true\n%s\n", key[:], key.Public().Hex(), line)
++		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
++			t.Fatal(err)
++		}
++		config, err := LoadConfigFromPath(path)
++		if err != nil {
++			t.Fatal(err)
++		}
++
++		return config.Groups.EncryptedPrivate
++	}
++
++	if load("") || load("encrypted_private = false") || !load("encrypted_private = true") {
++		t.Fatal("encrypted_private: off unless it says true")
++	}
++}
+diff --git a/zooid/instance.go b/zooid/instance.go
+index 50f26bb..8ee4aef 100644
+--- a/zooid/instance.go
++++ b/zooid/instance.go
+@@ -458,7 +458,9 @@ func (instance *Instance) onEvent(ctx context.Context, event nostr.Event) (rejec
+ 		return true, "blocked: event author has been banned from this relay"
+ 	}
+ 
+-	if instance.AllowRecipientEvent(event) {
++	// Belfry: into an encrypted group nothing takes this way around the group's own rules; the
++	// usual checks below decide, and say, what they would say about any other event
++	if instance.Groups.CheckEncrypted(event) == "" && instance.AllowRecipientEvent(event) {
+ 		return false, ""
+ 	}
+ 
+@@ -497,6 +499,11 @@ func (instance *Instance) onEvent(ctx context.Context, event nostr.Event) (rejec
+ 		}
+ 	}
+ 
++	// Belfry: last, so whoever is refused for another reason still hears that one (see encrypted.go)
++	if err := instance.Groups.CheckEncrypted(event); err != "" {
++		return true, err
++	}
++
+ 	return false, ""
+ }
+ 
+-- 
+2.53.0
+

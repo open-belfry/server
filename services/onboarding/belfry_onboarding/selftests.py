@@ -382,6 +382,15 @@ def code_in(msg: Any) -> str:
 
 
 # ── the three tests ─────────────────────────────────────────────────────────────────────────
+def solved(challenge: str) -> str:
+    """CHALLENGE with a number that proves the work, as static/formproof.js finds it."""
+    free = 256 - int(challenge.split(".")[1])
+    n = 0
+    while int.from_bytes(hashlib.sha256(f"{challenge}:{n}".encode()).digest(), "big") >> free:
+        n += 1
+    return f"{challenge}:{n}"
+
+
 async def follow(t: T) -> None:
     from . import followers
 
@@ -390,8 +399,14 @@ async def follow(t: T) -> None:
     visitor, other = t.person(), t.person()
     found: dict[str, str] = {}
 
+    async def proof() -> str:
+        """As a website's page does it: a challenge asked for, and solved (formguard.py)."""
+        r = await t.client.get(t.base + "/api/form-challenge", params={"form": "follow"})
+        return await asyncio.to_thread(solved, expect(r, 200)["challenge"])
+
     async def form() -> None:
-        r = await t.client.post(site + "/follow", data={"email": visitor, "frequency": "weekly"})
+        data = {"email": visitor, "frequency": "weekly", "pow": await proof()}
+        r = await t.client.post(site + "/follow", data=data)
         if r.status_code != 303 or not r.headers.get("location", "").endswith("/follow/sent"):
             raise Fail(f"The form answered {r.status_code} instead of “Check your inbox”.")
 

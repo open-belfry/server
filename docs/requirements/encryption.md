@@ -317,3 +317,31 @@ approved." (owner, 2026-12-23.) Contract: docs/member-keys.md. Not built.
   devices." The belfry is the member's remote signer, and uses a member's key only for something signed by
   an approved device of that member (ENC-105…107). (owner, 2026-12-27. What an app does when a community's
   own key changes is still open.)
+- **ENC-117** [all] Any group of more than two people uses Belfry's own group format, private, closed or open,
+  inside a belfry and across several. No NIP-17 groups. (owner, 2026-12-28, replacing two answers of the same
+  day: "groups are not really well spread on Nostr, so it doesn't matter that much to follow the Nostr format
+  for groups … for groups of more than 2 people, we should have our own format".)
+  - Only an OPEN group is unencrypted: "unless the group is open, to always encrypt the group, the content of
+    the group". This changes PRIV-55 for closed groups, which every member of the belfry can read today.
+  - The group's members decide how people come in (they apply, or are invited) and whether a newcomer gets the
+    history: "It should be under the full control of the members of the group".
+  - Each group has a description and a kind of manifest; learn from chorus.community first.
+  - The group's stewards decide, the other members vouch by reacting. Closed groups that exist stay as they are;
+    their stewards can turn encryption on. No guests in an encrypted closed group until guests can hold keys.
+    Event chats stay as they are. (owner, same day: "Yrs only stewards and others vouch (react)", "Ok", "Ok".)
+  Go given for the web chat on openbelfry.org and app.openbelfry.org only (owner, same day: "Go ahead and update
+  webapp and app"). Contract being written: docs/closed-groups.md. Groups across belfries need ENC-106 and
+  ENC-107 first.
+- **ENC-118** [all] What is encrypted for members' identity keys is not described as readable by the belfry.
+  (owner, 2026-12-28, on the lock words "Your belfry can read this": "Update. It's not true that your belfry
+  can read it. Only people who have access to your private key can read it. And it is kept safe on the
+  belfry. It's like having your key in a key box in the belfry. Sure people can destroy the box and get your
+  key. But that would leave a trace and it's not the intent.") That an administrator could in theory reach a
+  key is a footnote in the docs, not a line in the apps (owner, same day). The new words are not chosen yet:
+  UI-89, MSG-104 and docs/expenses.md §5 change with them. Two limits until then: "would leave a trace" is
+  written nowhere as a fact before ENC-106 and ENC-107 are built; and where the belfry's own software opens
+  the message to do its work (an outside Nostr person, e-mail, an agent the belfry runs) the words must still
+  say so (the lead, to be confirmed by the owner).
+- **ENC-119** [server] The groups relay refuses anything readable in a private group, whoever sends it: an old or
+  faulty app gets an error instead of posting in the clear. (owner's yes, 2026-12-31; infra/groups-relay/README.md,
+  patch 0007.)

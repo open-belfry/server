@@ -564,3 +564,15 @@ home.
   people in a header counts people only, from the relay's member list: agents are counted apart ("1 person ·
   6 agents"), and someone who wrote but isn't a member isn't counted. (owner, 2026-12-26: "Number of people
   in top header is wrong.")
+- **CH-139** [apps] What is done about a to-do shows where the to-do lives: in a channel, in the community's
+  town square (the feed of all channels, not only the channel's own); in a group, in that group's feed. A
+  comment (2103) gets a line too, which changes CH-85's list ("never a line for a comment"). "I just added a
+  comment in a todo and then marked it as done. I expect to see those two activities in the townsquare of the
+  community it was in (unless the todo was in a group in which case I expect it to be in the feed of that
+  group)." (owner, 2026-12-31.) Not built: the web and app.openbelfry.org show only messages in the town
+  square, and no app gives a comment a line.
+- **CH-140** [apps] Proposals are taken out of every + for now ("Remove proposals for now"). Those that exist
+  stay readable and can be voted on; proposals for the website in #website are not touched. An announcement
+  is for stewards only, "as a way to post a pinned message with special visibility and notification to all
+  members" (its look: CH-95). Changes CH-137's "Channels keep both". app.openbelfry.org first (UI-132).
+  (owner, 2026-12-31.)

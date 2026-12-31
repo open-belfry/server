@@ -124,6 +124,20 @@ def test_following_passes_and_leaves_nothing(rsvc):
     assert last["status"] == "passed" and last["by"] == "a test"
 
 
+def test_following_passes_where_the_forms_ask_for_a_proof(rsvc):
+    # OSV, 2026-12-28: FORM_PROOF_REQUIRED was turned on and the test, which sent none, held every deploy
+    rsvc.settings.public_url = "https://belfry.test"
+    rsvc.settings.form_proof_required = True
+    rsvc.settings.confirm_mails_per_day = 0  # and a robot has used up the day
+    with TestClient(create_app(rsvc)) as c:
+        # everybody else: no proof is refused, and the day's cap holds on both ways in
+        assert c.post("/follow", data={"email": "ana@example.org"}).status_code == 422
+        r = c.post("/api/follow", json={"email": "ana@example.org"})
+        assert (r.status_code, r.json()["error"]) == (429, "too_many_today")
+        (res,) = go(c.app, "follow")
+    assert res.status == "passed", res.steps
+
+
 def test_applying_passes_tells_nobody_and_leaves_nothing(rsvc, published, monkeypatch):
     rsvc.settings.public_url = "https://belfry.test"
     told = []

@@ -408,3 +408,32 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   this ticket already buys only links. The event's own discount codes go with it
   (docs/sales.md §18.6); the discount of someone's own approved request doesn't, and the screen says so
   before paying.
+- **EV-121** [apps] Calendar starts with a row of days that moves sideways, back to earlier days
+  too. The first day on show decides what the list below starts with; events after the last day on
+  show are still listed. An event that is still running stands under the first day on show. An
+  invitation without an answer is a ring on its day. Live in the web app for several communities;
+  not in the communities' own chats, iPhone or Android. (owner, 2026-12-30, through
+  belfry-webapp: "a first row of upcoming days swipable horizontally (also left to go back to
+  previous days). Date range should filter events being shown below (just ignore end of date range
+  as we want to be able to see events happening later than visible date range)")
+  A tap on a day selects it: the row stays where it is and the list begins at that day, whose heading
+  is there also without an event, with "No event" and, for a day that is not over, a link to create
+  one on that day. Moving the row lets go of the day. (owner, 2026-12-30, through belfry-webapp:
+  "Tapping on a day in the calendar view should select it and show the date subtitle even if there is
+  no event")
+- **EV-122** [apps] In the app for all communities an event is added from the round plus: first the
+  address of its web page, then a preview with Edit details, or Create a new event. When nothing can be
+  read, the details are filled in by hand. The word is Add, not Create. Live on app.openbelfry.org
+  since 2026-12-31; not in the communities' own chats, iPhone or Android. (owner, 2026-12-30, through
+  belfry-webapp: "First only ask the question about the website url with a next button. Because if there
+  is one, then it goes quick (show a preview to confirm or edit details)."; 2026-12-31, through
+  belfry-webapp: "Go ahead and implement that. Ignore and delete the new canvas for adding events, the
+  canvas with input types is much better including for adding events.")
+- **EV-123** [apps for several communities] An event exists ONCE, also when several communities are in it, so
+  that its details are changed once: "the event should be there once but published on multiple relays. So that
+  we can update the event details once. But indeed there should be a way to have a global chat for the event
+  and one per relay/community. … I could see a public event organized by community 1 where different
+  communities are invited. All the data of that event should be in community 1 relay, but the data from
+  community 2 members should also be in the relay of community 2." (owner, 2026-12-31.) This replaces one event
+  per community and the list with several ticks (2026-12-30). The design is being worked out with the owner;
+  until it is built an event goes to one community, named in the title bar of the plus and changed there.

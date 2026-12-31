@@ -2,7 +2,7 @@
 # Renders zooid's config for the one virtual relay Belfry runs and starts zooid.
 # Inputs: GROUPS_RELAY_URL (the relay as browsers reach it; zooid serves the relay only on that
 # Host header), GROUPS_API_PUBKEY (the onboarding service's key: owner and the only API caller),
-# GROUPS_RELAY_NAME (the community's name), GROUPS_BRAND_ICON, and the secret files groups_relay_nsec (the relay's own key, hex) and
+# GROUPS_RELAY_NAME (the community's name), GROUPS_BRAND_ICON, ENCRYPTED_FORMAT, and the secret files groups_relay_nsec (the relay's own key, hex) and
 # zooid_db_password.
 set -eu
 
@@ -17,6 +17,10 @@ printf '%s' "$GROUPS_API_PUBKEY" | grep -Eq '^[0-9a-f]{64}$' || { echo "GROUPS_A
 # the community's name, as the relay introduces itself (NIP-11); quotes and backslashes left out
 name=$(printf '%s' "${GROUPS_RELAY_NAME:-Belfry}" | tr -d '"\\\n' | cut -c1-80)
 [ -n "$name" ] || name=Belfry
+
+# on encryption format 3 a private group takes nothing people could read (patch 0007)
+encrypted_private=false
+if [ "${ENCRYPTED_FORMAT:-1}" = 3 ]; then encrypted_private=true; fi
 
 mkdir -p "$CONFIG" "$MEDIA"
 # The schema names the relay's data and must never change; the file name is the API's relay id.
@@ -42,6 +46,8 @@ member_create = true
 guests = true
 # patch 0004: applications (9021/9022) from keys that are not relay members (Belfry events)
 applicants = true
+# patch 0007: private groups are end-to-end encrypted; anything readable is refused there
+encrypted_private = $encrypted_private
 
 [management]
 enabled = true
