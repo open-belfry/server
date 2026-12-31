@@ -555,7 +555,8 @@ screen and every review starts from these rules; UI-71 is their first statement.
   (owner, 2026-12-30, through belfry-webapp.)
   "Contacts should only be when one needs to select someone eg to send a message to one or multiple people
   and create a group, invite people, etc." So there is no Contacts button or row to browse: not in Messages,
-  All channels, New message or the round plus. The list of people opens inside the thing that needs someone
+  All channels, New message, the round plus or the side menu of a wide screen (the last by the lead, from
+  the same sentence). The list of people opens inside the thing that needs someone
   picked; everyone stays in the town square's Members. (owner, 2026-12-31, through belfry-ios; replaces the
   button at the top of Messages of earlier that day.)
 - **UI-132** [apps] app.openbelfry.org is the reference for the iPhone and Android apps: "consider
