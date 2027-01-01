@@ -427,6 +427,13 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   the iPhone agent: "Calendar should only move and be swipable horizontally. Remove the pull down to refresh there. Also when
   selecting any date I expect to see that date instead of 'later' (and remove that btw) with a link to add
   an event. By default it should be 'All communities' combined.")
+- **EV-127** [iPhone] An event is one page, without a drawer pulled from the top: scrolling down turns its
+  header into a compact one. Who hosts is one line, me included ("Hosted by you and Lina"); no second line
+  saying I am a co-host. (owner, 2027-01-01, to the iPhone agent: "Event view is also weird. Remove this
+  concept of drawer from the top. Just as people scroll down it should transition to a compact version of
+  the event info. Don't use two lines for the co-hosts and adding I'm a co-host. Use the new input method
+  there as well.") The input (lead's reading, to confirm by the owner): the event's chat has the message
+  field of any conversation (MSG-117); the round plus stands over its other parts.
 - **EV-122** [apps] In the app for all communities an event is added from the round plus: first the
   address of its web page, then a preview with Edit details, or Create a new event. When nothing can be
   read, the details are filled in by hand. The word is Add, not Create. Live on app.openbelfry.org
