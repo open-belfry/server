@@ -577,3 +577,8 @@ screen and every review starts from these rules; UI-71 is their first statement.
   Today's "Show more" is a link, not a row. (owner, 2027-01-01, to the iPhone agent, on 0.11.0: "There should
   be more margin at the top before the title of the screen. The screen list of todos shouldn't use the
   grouped rows, just rows. On today, the show more looks weird as a row. Should be maybe just a link?")
+- **UI-136** [iPhone] In Town one writes with the round plus, with all channels on show and with one picked:
+  no message field at the foot. The same over an event's four parts (EV-127). Groups, private conversations
+  and threads keep the field (MSG-117): the owner has not named those. (owner, 2027-01-01, to the iPhone
+  agent, with a picture of Town and its field: "Town square should use the new input.") The web app for
+  several communities has the field in Town (docs/panes.md): whether it follows is asked.
