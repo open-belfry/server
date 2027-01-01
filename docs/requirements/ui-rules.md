@@ -573,3 +573,7 @@ screen and every review starts from these rules; UI-71 is their first statement.
   days follows the finger freely. (owner, 2026-12-31, to the iPhone agent: "Why is there a search in today?
   I can't I properly swipe the calendar horizontally? … Why is townsquare title centered but not once a
   channel is selected? Lot of inconsistencies.")
+- **UI-135** [iPhone] More room above a screen's title. The to-do list is plain rows, not grouped in cards.
+  Today's "Show more" is a link, not a row. (owner, 2027-01-01, to the iPhone agent, on 0.11.0: "There should
+  be more margin at the top before the title of the screen. The screen list of todos shouldn't use the
+  grouped rows, just rows. On today, the show more looks weird as a row. Should be maybe just a link?")
