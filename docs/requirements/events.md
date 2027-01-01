@@ -434,6 +434,15 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   the event info. Don't use two lines for the co-hosts and adding I'm a co-host. Use the new input method
   there as well.") The new input is the round plus (UI-136), over all four parts, the chat
   included.
+- **EV-128** [apps] Adding an event offers two clearly separate ways: paste the address of an event that
+  exists, "or", create a new one. No date or time is shown at that step. (owner, 2027-01-01: "When adding an
+  event it should be more clear that you can either paste the url of an existing event -or- create a new event
+  (don't show the date time)")
+- **EV-129** [apps] The event's screen is being redesigned on a canvas (owner, 2027-01-01): "we need a better
+  way to show the long form description with all details and an automatic compacting to a short version below
+  which we can show the list of tabs (those tabs labels can only take one line …). Do a canvas on that event
+  screen and interactions. The top bar header should only be used for the menu related to that screen."
+  Nothing of it is built before the owner has seen the boards, except that a tab's label takes one line.
 - **EV-122** [apps] In the app for all communities an event is added from the round plus: first the
   address of its web page, then a preview with Edit details, or Create a new event. When nothing can be
   read, the details are filled in by hand. The word is Add, not Create. Live on app.openbelfry.org

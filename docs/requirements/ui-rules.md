@@ -582,3 +582,22 @@ screen and every review starts from these rules; UI-71 is their first statement.
   and threads keep the field (MSG-117): the owner has not named those. (owner, 2027-01-01, to the iPhone
   agent, with a picture of Town and its field: "Town square should use the new input.") The web app for
   several communities has the field in Town (docs/panes.md): whether it follows is asked.
+- **UI-137** [apps] The round plus opens on one card; the other types are cards behind it, each showing only
+  a few pixels of its colour. A tap anywhere on the title bar of the card in front, or on those edges, spreads
+  them, so that each says its type; a tap on one brings it to the front. No cross to close it: a tap outside,
+  a swipe down or Back closes it, and what was typed is kept (the ways to close: lead). (owner, 2027-01-01, on
+  Android: "I should be able to tap anywhere on the title bar of an input to reveal the cards of other types.
+  I'd already show the list of them behind but just a few pixels for each so we only see their color and we
+  need to tap to expand and see their type." "If the plus is bottom right it doesn't make sense anymore to have
+  the cross on the left to close it.")
+- **UI-138** [apps] Where a message is written there is ONE button at the right, always in the same place and
+  of the same size: a microphone while there is nothing to send, send as soon as there is text or an
+  attachment. Never a disabled send button, never two buttons; the field does not move or change its width.
+  Only for messages (channels, groups, private conversations, threads, the plus' Message card), not for
+  to-dos, events or meetings. Where a voice message can't be sent (an e-mail reply, an outside conversation)
+  the button is send alone. Changes the row of MSG-117 and UI-101. (owner, 2027-01-01: "On WhatsApp and
+  telegram the send button is first a microphone but turns into a send button as soon as we start typing
+  something. Do the same instead of having the send button disabled before we enter anything and the mic
+  removed (which makes the interface jump)." "Only relevant for messages, not for todos or events or
+  meetings."; the last sentence: lead.)
+

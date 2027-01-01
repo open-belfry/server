@@ -392,3 +392,10 @@ Encryption rules are in encryption.md.
   to replace the plus button that shouldn't be there anymore.", owner, 2026-12-31, through belfry-webapp.) What
   the + offered is behind "Add…" in the menu under the top bar: the web agent's proposal, to confirm by the
   owner. app.openbelfry.org first (UI-132).
+- **MSG-118** [apps] The list in Messages never says which community a conversation is in: a person's
+  communities stand on their profile, and only the ones we share. This replaces the community's name on the
+  rows of Messages in UI-117. The list also has no notice that earlier messages can be read now: they are
+  simply there. (owner, 2027-01-01, on Android: "In the list of messages don't show the waning that previously
+  hidden messages have been recovered. Also don't show the community. It's irrelevant there. Only show the
+  communities one is part of on their profile."; "only the ones we share": lead.)
+

@@ -345,3 +345,9 @@ approved." (owner, 2026-12-23.) Contract: docs/member-keys.md. Not built.
 - **ENC-119** [server] The groups relay refuses anything readable in a private group, whoever sends it: an old or
   faulty app gets an error instead of posting in the clear. (owner's yes, 2026-12-31; infra/groups-relay/README.md,
   patch 0007.)
+- **ENC-120** [all] Sharing earlier messages with a device is the whole answer: the card goes away on every
+  device, and nothing more is shown that asks for an OK, on the device that shared or on the one that
+  received. A device that failed to share says so on the same card, with Try again. The card about a NEW
+  device stays as it is until it is answered (ENC-112). (owner, 2027-01-01, on Android: "after sharing past
+  messages with another device, there is no need for another message that requires a ok."; the failure: lead.)
+
