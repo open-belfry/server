@@ -421,6 +421,12 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   one on that day. Moving the row lets go of the day. (owner, 2026-12-30, through belfry-webapp:
   "Tapping on a day in the calendar view should select it and show the date subtitle even if there is
   no event")
+- **EV-126** [apps] Calendar's row of days moves only sideways, and Calendar has no pull to refresh. The
+  list's headings are dates, never "This week", "Next week" or "Later". A picked day always shows its own
+  heading, with a link to add an event. Calendar opens on all communities together. (owner, 2027-01-01, to
+  the iPhone agent: "Calendar should only move and be swipable horizontally. Remove the pull down to refresh there. Also when
+  selecting any date I expect to see that date instead of 'later' (and remove that btw) with a link to add
+  an event. By default it should be 'All communities' combined.")
 - **EV-122** [apps] In the app for all communities an event is added from the round plus: first the
   address of its web page, then a preview with Edit details, or Create a new event. When nothing can be
   read, the details are filled in by hand. The word is Add, not Create. Live on app.openbelfry.org
