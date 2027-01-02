@@ -622,3 +622,19 @@ screen and every review starts from these rules; UI-71 is their first statement.
   silently. (owner, 2027-01-02: "The visibility should be just an icon in the title bar and a setting in the back
   of the card. Same for the saying / editing in which community it is. Same for More..."; the flip: owner,
   2026-12-31, "Instead of ... show a flip card icon.")
+- **UI-141** [apps] Hours are chosen with the system's own time picker, opened at once; no row of proposed hours
+  before it. (owner, 2027-01-02: "For setting the time also use directly the native component instead of
+  proposing a few options (when creating a meeting on android)."; on every platform that has one: lead.)
+- **UI-142** [apps] Turning a card of the round plus over: first the cards behind go away behind the front one,
+  then the card turns. Its back stands alone, no edge of another card shows; turned to the front again, they come
+  back after the turn. With reduced motion the two steps follow each other without movement. (owner, 2027-01-02:
+  "The flipping animation should first hide all the cards in the back then flip the card. When in the flip view no
+  need to show the rest of the stack."; the way back and reduced motion: lead.)
+- **UI-143** [apps] A card of the round plus opens with the keyboard up and the cursor in its first field for
+  free text. Changing to another card keeps the keyboard up, without closing in between, and puts the cursor in
+  that card's first field, so that the cards stay where they are. In a message without anybody chosen the first
+  field is "To"; of an event it is the address. Where the keyboard and the names of the cards don't fit together
+  (the largest text, a turned phone) the keyboard may go while they are spread, and comes back with the card
+  picked. (owner, 2027-01-02: "Autofocus to the first free text input and when switching card keep the keyboard
+  up and refocus on the new first input so that the cards don't move too much on the screen with keyboard going up
+  and down."; the last two sentences: lead.)
