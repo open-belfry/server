@@ -438,6 +438,12 @@ website's event page), docs/sales.md §10 (tickets through the checkout), docs/r
   exists, "or", create a new one. No date or time is shown at that step. (owner, 2027-01-01: "When adding an
   event it should be more clear that you can either paste the url of an existing event -or- create a new event
   (don't show the date time)")
+- **EV-130** [apps] A new meeting's "Where" is a fixed label with two chips, "In person" and "Online"; one or both
+  can be on. In person asks for the place, filled in with the last one used in that community (kept on the
+  device: lead). Online asks for the video link, filled in with a new Jitsi room, always editable; the last link is
+  never remembered. (owner, 2027-01-02: "the Where label should also be fixed with chips "in person" "online" so
+  both can be selected. When in person is selected ask for the place (remember the last one used per community),
+  when online is selected ask for video link (Jitsy by default but always editable, don't remember last one).")
 - **EV-129** [apps] The event's screen is being redesigned on a canvas (owner, 2027-01-01): "we need a better
   way to show the long form description with all details and an automatic compacting to a short version below
   which we can show the list of tabs (those tabs labels can only take one line …). Do a canvas on that event

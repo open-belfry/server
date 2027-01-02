@@ -590,6 +590,11 @@ screen and every review starts from these rules; UI-71 is their first statement.
   I'd already show the list of them behind but just a few pixels for each so we only see their color and we
   need to tap to expand and see their type." "If the plus is bottom right it doesn't make sense anymore to have
   the cross on the left to close it.")
+  Changed by the owner on 2027-01-02, on the iPhone: the round plus stands at the bottom right, on the iPhone too
+  ("For consistency I'd also put the plus on the right on iOS."), and so on the web. When the other cards come
+  out, the card in front does not move at all; only the others rise from behind it, like a deck of cards ("The
+  current card shouldn't move. Only the others should go up like a card deck."). Nothing in a card can be pulled
+  to refresh ("In the cards, there shouldn't be pull to refresh.").
 - **UI-138** [apps] Where a message is written there is ONE button at the right, always in the same place and
   of the same size: a microphone while there is nothing to send, send as soon as there is text or an
   attachment. Never a disabled send button, never two buttons; the field does not move or change its width.
@@ -600,4 +605,20 @@ screen and every review starts from these rules; UI-71 is their first statement.
   something. Do the same instead of having the send button disabled before we enter anything and the mic
   removed (which makes the interface jump)." "Only relevant for messages, not for todos or events or
   meetings."; the last sentence: lead.)
-
+- **UI-139** [apps] In the round plus' cards a question's label stays where it is, as in the header of an e-mail:
+  "To" (message), "For" (to-do), "With" (meeting, event), "Where". What is chosen stands after it. Choosing
+  people offers at most five suggestions, then "Someone else", which searches and also takes an e-mail address or
+  name@domain typed in full; an address is no suggestion of its own and never the first one. Somebody who can't
+  be reached that way is said in words (MSG-94). (owner, 2027-01-02: "it should be like an email header so the To
+  label stays fixed (same with With for events, etc.) and limit to 5 suggestions and then "someone else", which
+  should allow not only to search for someone but also to directly enter an email or nip05 (instead of having
+  email as first entry).")
+- **UI-140** [apps] A card's front has only what is needed to make the thing. Who can see it is an icon in the
+  card's title bar, and so is the community it goes to (its picture); both are changed on the back of the card,
+  with everything else that used to be behind "More…". The card turns over with the flip icon and back with Done;
+  there is no "More…" and no second form. The icons have their words for a screen reader, and a tap on one turns
+  the card. Lead: when the community or who sees it can't be known (people of several communities, EV-123), the
+  card asks on its front before anything is made; and a wider audience than the one on show is never chosen
+  silently. (owner, 2027-01-02: "The visibility should be just an icon in the title bar and a setting in the back
+  of the card. Same for the saying / editing in which community it is. Same for More..."; the flip: owner,
+  2026-12-31, "Instead of ... show a flip card icon.")
